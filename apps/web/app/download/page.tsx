@@ -56,7 +56,7 @@ export default async function DownloadPage() {
   );
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/download">
       <PageHeader title="下载" />
       {content.download.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.download.intro}</p>

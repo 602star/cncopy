@@ -25,7 +25,7 @@ export default async function ContactPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/contact">
       <PageHeader title={content.title || '联系我们'} />
       {content.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.intro}</p>

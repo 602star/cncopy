@@ -25,7 +25,7 @@ export default async function PrivacyPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/privacy">
       <PageHeader title={content.title || '隐私政策'} />
       {content.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.intro}</p>

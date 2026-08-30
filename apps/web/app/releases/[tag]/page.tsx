@@ -49,7 +49,7 @@ export default async function ReleaseDetailPage({
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path={`/releases/${encodeURIComponent(tag)}`}>
       <h1 className="text-2xl font-bold text-[var(--color-foreground)]">
         {release.name ?? release.tag}
       </h1>

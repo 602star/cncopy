@@ -24,7 +24,7 @@ export default async function SearchPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/search">
       <PageHeader title="搜索" />
       <Suspense fallback={<p className="text-sm text-[var(--color-muted-foreground)]">加载中…</p>}>
         <SearchClient />

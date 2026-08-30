@@ -25,7 +25,7 @@ export default async function FaqPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/faq">
       <PageHeader title="常见问题" />
       {content.faq.length === 0 ? (
         <p className="text-[var(--color-muted-foreground)]">暂无常见问题。</p>

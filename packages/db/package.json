@@ -14,6 +14,7 @@
     "generate": "drizzle-kit generate",
     "migrate": "drizzle-kit migrate",
     "seed": "tsx src/seed.ts",
+    "seed:ads-demo": "tsx src/seed-ads-demo.ts",
     "verify:m4": "tsx src/acceptance-m4.ts",
     "verify:m5": "tsx src/verify-m5.ts",
     "verify:m6": "tsx src/verify-m6.ts",

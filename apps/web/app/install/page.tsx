@@ -24,7 +24,7 @@ export default async function InstallPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/install">
       <PageHeader title="安装" />
       {content.install.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.install.intro}</p>

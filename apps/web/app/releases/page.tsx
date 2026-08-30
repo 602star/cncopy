@@ -25,7 +25,7 @@ export default async function ReleasesPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/releases">
       <PageHeader title="更新日志" />
       {releases.length === 0 ? (
         <p className="text-[var(--color-muted-foreground)]">暂无发布版本。</p>

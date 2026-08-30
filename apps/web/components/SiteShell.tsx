@@ -42,11 +42,14 @@ function buildThemeStyle(css: Record<string, string>, darkCss: Record<string, st
 export default async function SiteShell({
   site,
   breadcrumb,
+  path,
   children,
 }: {
   site: ResolvedSite;
   /** 可选：页面级面包屑，传入后生成 BreadcrumbList JSON-LD */
   breadcrumb?: BreadcrumbItem[];
+  /** 可选：当前页面路径(不含 query)，供页脚广告 page_rule 匹配。 */
+  path?: string;
   children: ReactNode;
 }) {
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
@@ -61,12 +64,12 @@ export default async function SiteShell({
   const darkCssVars = themeDarkToCssVars(theme);
   const themeStyle = buildThemeStyle(cssVars, darkCssVars);
 
-  // 广告 best-effort(透传 UA 供 device_rule 匹配)
+  // 广告 best-effort(透传 UA + path 供 device_rule / page_rule 匹配)
   let footerAd = null;
   try {
     const h = await headers();
     const userAgent = h.get('user-agent') ?? '';
-    footerAd = await getAdForSlot(site.id, AdSlotKey.FOOTER_PROMO, { userAgent });
+    footerAd = await getAdForSlot(site.id, AdSlotKey.FOOTER_PROMO, { path, userAgent });
     if (footerAd) void recordAdRendered(site.id, footerAd);
   } catch {
     footerAd = null;

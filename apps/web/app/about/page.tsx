@@ -25,7 +25,7 @@ export default async function AboutPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/about">
       <PageHeader title={content.title || '关于本站'} />
       {content.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.intro}</p>

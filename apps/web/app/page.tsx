@@ -45,7 +45,7 @@ export default async function Home() {
   const FEATURE_ICONS = [DownloadIcon, ShieldIcon, ZapIcon, RocketIcon, StarIcon, RefreshIcon];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb}>
+    <SiteShell site={site} breadcrumb={breadcrumb} path="/">
       {/* Hero —— 档案式:索引行 + 大标题 + 等宽元数据 */}
       <section className="relative border-b border-[var(--color-border)] pb-14 pt-8 sm:pb-20 sm:pt-14">
         {heroImage && (
