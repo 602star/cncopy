@@ -2,3 +2,6 @@
 * text=auto eol=lf
 *.sh text eol=lf
 *.go text eol=lf
+
+# GeoLite2 数据库为二进制文件,禁止任何换行/编码转换(否则会损坏 mmdb)。
+*.mmdb binary

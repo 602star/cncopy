@@ -27,7 +27,9 @@ cache/
 Thumbs.db
 
 # === SQLite (local dev data layer) ===
-data/
+# data/ 下默认全部忽略(运行时数据库/审计归档/上传);仅放行 MaxMind GeoLite2 数据文件。
+data/*
+!data/*.mmdb
 *.db
 *.db-shm
 *.db-wal
