@@ -1,0 +1,39 @@
+import { NextResponse } from 'next/server';
+import { resolvePrimarySiteForRoute } from '@/lib/site-context';
+import { getGithubRedirectUrl } from '@/lib/distributions';
+import { recordRedirectEvent } from '@/lib/events';
+
+export const runtime = 'nodejs';
+
+const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+
+/**
+ * GitHub 官方渠道跳转(依据 V1_IMPLEMENTATION_PLAN.md §20.2)。
+ *
+ * 目标来自 DB 中已审批的 GITHUB Distribution(回退到资产直链),绝不接受
+ * 用户 `?url=` 参数;目标 URL 经过 scheme/host 校验后才允许 302。
+ */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ assetId: string }> },
+): Promise<NextResponse> {
+  const site = await resolvePrimarySiteForRoute();
+  if (!site) {
+    return new NextResponse('not found', { status: 404, headers: NOINDEX });
+  }
+
+  const { assetId } = await params;
+  const id = Number(assetId);
+  if (!Number.isInteger(id) || id <= 0) {
+    return new NextResponse('not found', { status: 404, headers: NOINDEX });
+  }
+
+  const target = await getGithubRedirectUrl(site.projectId, id);
+  if (!target) {
+    return new NextResponse('not found', { status: 404, headers: NOINDEX });
+  }
+
+  recordRedirectEvent({ siteId: site.id, assetId: id, channel: 'github', request });
+
+  return NextResponse.redirect(target, { status: 302, headers: NOINDEX });
+}

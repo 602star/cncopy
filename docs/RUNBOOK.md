@@ -1,0 +1,170 @@
+# 运维 Runbook
+
+> 依据 `V1_IMPLEMENTATION_PLAN.md` §25.4 的至少覆盖场景。V1 数据层统一为 SQLite 单文件
+> (M11 起生产与本地一致)。
+
+## 1. GitHub rate limit(429)
+
+- 现象:github-sync 日志出现 `upstream_rate_limited` 或 GitHub 429;项目
+  `consecutive_failures` 上升。
+- 处理:
+  1. 确认 `GITHUB_TOKEN_PUBLIC` / `GITHUB_TOKEN_PRIVATE` 是否配置且未过期。
+  2. 等待指数退避(`backoff` 5min 起,封顶 1h);不要手动高频重试。
+  3. 若为私有仓,确认 `source_auth_mode` 与 token 匹配。
+- 恢复:下次 `next_sync_at` 到期自动重试;成功后 `consecutive_failures` 清零。
+
+## 2. Release removed / 404
+
+- 现象:某 release 状态流转为 `SUSPECTED_REMOVED`。
+- 处理:系统会 5min 内快速复查;确认上游已删除则转为 `REMOVED`,公开站自动隐藏。
+  不手动删除 DB 记录。
+
+## 3. Download disk / cache 水位
+
+- 现象:`CACHE_ROOT` 磁盘占用超 70/80/90%(M7 已接入 `/metrics` 的 `cache_disk_ratio`)。
+- 处理:缓存为可丢弃数据,可安全清理 `CACHE_ROOT` 下 partial/对象;服务按需回源重建。
+- 注意:不清理控制 DB(`DATABASE_URL`)。
+
+## 4. Cache corrupted / digest mismatch
+
+- 现象:digest 校验失败,缓存未进入 READY(M7 已实现:`digest_errors` 指标 + 告警)。
+- 处理:删除对应 cache 对象与 partial,下次请求回源重建;绝不手动把 partial 标 READY。
+
+## 5. Gateway crash loop
+
+- 现象:下载网关反复退出。
+- 处理:看结构化日志 JSON 的 `service=download-gateway`;检查 `GATEWAY_DATABASE_URL`
+  / `TICKET_SIGNING_SECRET`(缺失会快速失败退出并记录 `config_error`)、`CACHE_ROOT`/
+  `CACHE_META_DB` 可写、控制库连通。
+
+## 6. SQLite / DB unavailable
+
+- 现象:web/admin `/api/health` 返回 `db: down` 与 503。
+- 处理:确认 `data/cncopy.db` 文件存在且可写(单节点共享文件);恢复 DB 后 web/admin 自动
+  恢复。期间 web/admin 依赖 DB 的页面会 5xx,网关缓存 HIT 不受影响。
+- **部署边界**:控制库为 SQLite 单文件,`web` / `admin` / `download-gateway` / `github-sync`
+  必须**同机**共享同一份本地文件。禁止把 `DATABASE_URL` / `GATEWAY_DATABASE_URL` 指向
+  NFS/SMB/UNC 网络路径(SQLite 锁语义在网盘文件系统上不可靠)。网关启动会拒绝 UNC 路径
+  (报错指向本节;确需放行用 `ALLOW_REMOTE_SQLITE=1`)。若需跨机多节点,须另建数据面
+  (只读元数据同步 / 内部元数据 API + 事件 sink),属 V2 架构项。
+- **中文内容目录同机约束**:`content/sites/**` 是后台在线编辑直接写文件的内容源,
+  `web` 节点读它做 SSR。扩容多个 `web` replica 时,该目录必须与 SQLite 走同一份
+  **共享/同步卷**(或改为内容入 DB),否则会出现 A 节点改内容、B 节点读旧文件的内容
+  漂移。单机部署与 SQLite 同机天然满足此约束。
+
+## 6.1 站点内容「入 DB」迁移与回滚
+
+- **现状(V2)**:站点中文内容已双轨——DB `site_contents`(主事实源,按 `site_id` 存
+  `content_json`)+ 文件系统 `content/sites/<slug>/site-content.json`(回滚副本)。
+  - 读:DB 优先,缺行/损坏/迁移未应用时回退文件系统;
+  - 写:后台「内容编辑」保存时双写 DB + 文件系统。
+- **首次迁移**:应用 `0006` 迁移后,执行 `pnpm site:content-backfill` 把存量 JSON 导入
+  `site_contents`。幂等(重跑会以文件覆盖 DB,视为收敛到最近回滚副本)。
+- **回滚方案**:若需退回纯文件系统,停写者后清空 `site_contents` 表即可——web/admin
+  读路径会自动回退文件系统,无需改代码。
+- **多副本上线**:迁移后 `web` replica 读 DB 而不再依赖共享内容卷;但「回滚副本」的
+  文件写仍要求单写者(admin 单实例),否则文件副本与 DB 可能短暂不一致(读路径不受影响,
+  以 DB 为准)。
+
+## 7. Host routing error / unknown host
+
+- 现象:请求返回 404 而非站点内容。
+- 处理:确认 `site_hosts` 中该 hostname 存在且 `enabled=1`、site `status=ACTIVE`;
+  平台级 Host(admin/analytics)不会被当作租户解析。
+
+## 8. Redeem abuse / brute force
+
+- 现象:兑换失败率高。
+- 处理:已有 per-IP+site 固定窗口限流(429 + Retry-After);生产多实例需换 Redis
+  共享限流;必要时后台禁用 batch 或提升 `REDEEM_CODE_PEPPER` 轮换。
+
+## 9. Pan invalid
+
+- 现象:网盘跳转 404。
+- 处理:检查 `asset_distributions` 该 PAN 记录的 `status`(需 READY/AUTH_REQUIRED)与
+  `url`(仅 http/https);`provider` 决定展示的提取码。
+
+## 10. SEO accidental noindex
+
+- 现象:站点从搜索结果消失。
+- 处理:检查 `sites.seo_json` 的 `allow_gptbot`/`allow_oai_searchbot` 与 `robots.txt`;
+  确认敏感路径之外未被 disallow;sitemap 只含 canonical 公开 URL。
+
+## 11. Secret rotation
+
+- 涉及:`SESSION_SECRET`、`ADMIN_PASSWORD`、`REDEEM_CODE_PEPPER`、
+  `TICKET_SIGNING_SECRET`、GitHub Token。
+- 处理:轮换后重启对应服务;`REDEEM_CODE_PEPPER` 轮换会使旧码失效(码以 HMAC 存储),
+  需重新发码;`TICKET_SIGNING_SECRET` 轮换会使旧 Ticket 失效(10min TTL 内影响可控)。
+
+## 12. DB restore
+
+- 备份:控制库(SQLite 在线快照,`deploy/scripts/backup.sh`)+ 中文内容 `content/sites`。
+  后台配置存储于控制库内,已由快照覆盖;`.env`(Secret)不落备份。
+- 不备份:cache objects、partial、cache SQLite(均可重建)。
+- 恢复:`deploy/scripts/restore.sh <snapshot-dir>`(停写者 → 还原 DB 文件并清 `-wal`/`-shm`
+  → 恢复内容 → 重启写者);缓存自动回源重建。演练见 `verify:backup`。
+
+## 13. 健康检查
+
+- Web:`GET /api/health`;Admin:`GET /api/health`;Gateway:`GET /healthz` `/readyz` `/metrics`。
+- readyz 已实现(M7):校验 cache root 可写 / cache.db(SQLite)可用 / 控制库可连 /
+  必要配置齐全,任一失败返回 503 + 原因。
+
+## 14. nginx / CSP / CORS
+
+- 反代与安全头模板见 `deploy/nginx/`(站点→web、后台→admin、下载→gateway)。
+- CSP 统一在 `security-headers.conf` 注入;接入自托管 Umami 时把 `<UMAMI_HOST>` 替换为
+  实际域名,否则删除 `script-src`/`connect-src` 对应来源,避免误伤统计脚本。
+- CORS 默认同源不输出 `Access-Control-*`;确需跨域时按该文件内注释显式开启。
+
+## 15. 监控/告警
+
+- Prometheus 抓取与告警规则模板见 `deploy/monitoring/`(GatewayDown / readyz 失败 /
+  缓存盘 >90% / digest / upstream errors)。
+- readyz 探活告警依赖 blackbox_exporter;未部署时删除 `gateway-readyz` job 与对应告警。
+- **Alertmanager(V2)**:`deploy/monitoring/alertmanager.yml` 为通知路由模板,将上
+  述 Prometheus 告警路由到通用 Webhook(替换 `<WEBHOOK_URL>`)。`docker-compose.monitoring.yml`
+  已包含 alertmanager 服务;Prometheus 已通过 `alerting.alertmanagers` 指向它。
+- **应用内告警巡检(V2)**:admin 维护循环每轮检测「同步连续失败(≥3 次)/ 节点失联
+  (>10 分钟无心跳)/ 缓存盘 >90%」,命中且去抖(同内容 30 分钟)后通过后台
+  「设置 → 告警通知」配置的 Webhook 发送。支持钉钉 / 飞书 / 通用 Webhook,由
+  `lib/notify.ts` 格式化;开关与 URL 存于 `settings` 表(`alert.enabled` /
+  `alert.webhook_type` / `alert.webhook_url`)。
+
+## 16. 站点定义包导入失败
+
+- 现象:后台「导入站点」或 `pnpm site:import` 报 `validation_failed` / `409 conflict`
+  或内容文件写失败。
+- 处理:
+  1. `validation_failed`:按返回的 `details`(path/message)逐条修正 bundle;未知字段、
+     错误枚举、缺字段都会在此拦截。可用 `pnpm site:template` 重新生成模板对照。
+  2. `schema_version 不支持`:bundle 版本与当前实现不匹配,重新用模板生成。
+  3. `409 conflict`:project.key / site.domain / site.slug 已存在——换 key 或改用
+     `--on-conflict update` 覆盖更新(保留现有 status)。
+  4. 内容文件写失败(DB 已提交):`content/sites/<slug>/` 权限/磁盘问题,修复后重新
+     `site:import` 幂等重跑即可(DB 幂等,内容重写)。
+- 注意:导入的新站默认 DRAFT,不会自动上线;需后台「健康检查」通过后发布为 ACTIVE。
+  导入不删除 bundle 未列出的 host;精确复刻需额外 `reconcile_hosts`。
+
+## 17. 手动上传资产（自托管文件）
+
+- **机制**:后台「发布管理」新建 MANUAL 版本(`releases.source='MANUAL'`,
+  `github_release_id IS NULL`)后上传文件,落盘于 `UPLOAD_ROOT`(默认
+  `./data/uploads/{projectId}/{32hex}{ext}`)。资产 `browser_download_url` 存为
+  `local://{projectId}/{fileName}` 内部标记,**不对外暴露**;公开站不渲染
+  「GitHub 官方直链」按钮。下载仍走兑换码 → Ticket → 网关 `/d/{ticket}`(gated),
+  网关识别 `local://` 直接读本地磁盘(不进 GitHub 回源、不走缓存),响应带
+  `X-Cache: LOCAL`。
+- **同机约束**:`UPLOAD_ROOT` 必须与 `cncopy.db`、网关缓存同机共享同一份**本地**
+  文件系统,禁止 NFS/SMB(与 SQLite 同机约束一致);admin 写、网关读需指向同一路径。
+- **上传/删除**:
+  - 上传:`POST /api/releases/[id]/assets`(raw 二进制流,`X-File-Name` 头),超
+    `UPLOAD_MAX_BYTES` 返回 413 并清理临时文件;先写文件后写 DB,落库失败回滚文件。
+  - 删除:仅手动资产(`github_asset_id IS NULL`)可删,同时清理两表行 + 磁盘文件;
+    GitHub 资产由同步器管理,后台不可删。
+  - 每次上传/删除均写审计(`release.upload_asset` / `release.delete_asset`)。
+- **失败模式**:网关读不到 `UPLOAD_ROOT` 或文件缺失时返回 410(`LOCAL_FILE_MISSING`),
+  不 panic、不影响其它资产;手动资产删除后,既有未过期 Ticket 再下载得到 410(资产已不存在)。
+- **备份**:`UPLOAD_ROOT` 下的文件**不在** SQLite 快照内,需与 `content/sites` 一样
+  单独备份;删除资产后无法从 DB 恢复文件。

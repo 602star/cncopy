@@ -1,0 +1,120 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import DownloadClient from '@/components/DownloadClient';
+import type { AssetRow } from '@/components/AssetList';
+import SiteShell from '@/components/SiteShell';
+import PageHeader from '@/components/PageHeader';
+import AdSlot from '@/components/AdSlot';
+import { PinIcon } from '@/components/icons';
+import { buildSiteMetadata } from '@/lib/metadata';
+import { getDistributionsForAssets, getPanDistributionsForProject } from '@/lib/distributions';
+import { listPublicAssetsByProject, listPublicReleases } from '@/lib/releases';
+import { loadSiteContent } from '@/lib/site-content';
+import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
+import { type BreadcrumbItem } from '@/lib/structured-data';
+import { AdSlotKey, DistributionStatus, PAN_PROVIDER_LABELS } from '@cncopy/shared';
+
+export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await resolvePrimaryForMetadata();
+  if (!site) return {};
+  return buildSiteMetadata(site, { title: '下载', path: '/download' });
+}
+
+export default async function DownloadPage() {
+  const site = await requirePrimarySite();
+  const content = await loadSiteContent({ id: site.id, slug: site.slug });
+  const releases = await listPublicReleases(site.projectId);
+
+  // 批量读取全部公开版本的资产 + 渠道分布（2 次查询），内存组装供客户端切换。
+  const rows = await listPublicAssetsByProject(site.projectId);
+  const distMap = await getDistributionsForAssets(rows.map((r) => r.assetId));
+  const assetsByTag: Record<string, AssetRow[]> = {};
+  for (const r of rows) {
+    const list = assetsByTag[r.tag] ?? (assetsByTag[r.tag] = []);
+    list.push({
+      id: r.assetId,
+      name: r.name,
+      size: r.size,
+      content_type: r.content_type,
+      digest: r.digest,
+      distributions: distMap.get(r.assetId) ?? [],
+    });
+  }
+
+  const latest = releases[0];
+  const canonical = `https://${site.domain}`;
+  const breadcrumb: BreadcrumbItem[] = [
+    { name: '首页', url: canonical },
+    { name: '下载' },
+  ];
+
+  // 项目级网盘渠道(就绪/需授权才展示),固定陈列,与版本选择无关。
+  const panDists = (await getPanDistributionsForProject(site.projectId)).filter(
+    (d) => d.status === DistributionStatus.READY || d.status === DistributionStatus.AUTH_REQUIRED,
+  );
+
+  return (
+    <SiteShell site={site} breadcrumb={breadcrumb}>
+      <PageHeader title="下载" />
+      {content.download.intro ? (
+        <p className="mb-4 text-[var(--color-muted-foreground)]">{content.download.intro}</p>
+      ) : null}
+
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_TOP} />
+
+      {content.download.notes.length > 0 ? (
+        <ul className="mb-6 space-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 text-sm text-[var(--color-muted-foreground)]">
+          {content.download.notes.map((note) => (
+            <li key={note} className="flex items-start gap-2">
+              <PinIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-primary)]" />
+              <span>{note}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {/* 网盘下载(项目级渠道,固定陈列) */}
+      <section className="mt-6">
+        <h2 className="mb-3 text-lg font-semibold text-[var(--color-foreground)]">网盘下载</h2>
+        {panDists.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {panDists.map((d) => (
+              <a
+                key={d.id}
+                href={`/go/pan/${d.id}`}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center whitespace-nowrap rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:bg-[var(--color-border)]"
+              >
+                {PAN_PROVIDER_LABELS[d.provider] ?? '网盘'}
+                {d.accessCode ? ` · 提取码 ${d.accessCode}` : ''}
+              </a>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[var(--color-muted-foreground)]">网盘下载：暂未提供</p>
+        )}
+      </section>
+
+      <section className="mt-6">
+        <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">
+          {latest ? `最新版本 ${latest.tag}` : '下载文件'}
+        </h2>
+        {releases.length > 0 ? (
+          <DownloadClient
+            releases={releases.map((r) => ({ tag: r.tag, name: r.name, prerelease: r.prerelease }))}
+            assetsByTag={assetsByTag}
+            githubVisibility={site.githubVisibility}
+            downloadDomain={site.downloadDomain ?? site.domain}
+          />
+        ) : (
+          <p className="text-[var(--color-muted-foreground)]">
+            暂无发布版本，<Link href="/releases" className="text-[var(--color-primary)] hover:underline">查看更新日志</Link>。
+          </p>
+        )}
+      </section>
+    </SiteShell>
+  );
+}

@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+/*
+ * 档案风设计系统(后台)。
+ * 关键:将 Tailwind 默认冷灰 gray 色板整体映射到 stone 暖灰,
+ * 使全站 text-gray-900 / border-gray-200 / bg-gray-50 等硬编码色自动变档案风,
+ * 无需逐个修改 30+ 页面文件。blue 色板对齐档案风钴蓝。
+ */
+@theme {
+  --color-primary: #1d4ed8;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #ea580c;
+  --color-accent-foreground: #ffffff;
+  --color-background: #fafaf9;
+  --color-card-background: #ffffff;
+  --color-foreground: #1c1917;
+  --color-muted-foreground: #57534e;
+  --color-border: #e7e5e4;
+  --radius: 0.375rem;
+
+  /* gray 色板 → stone 暖灰(档案风核心) */
+  --color-gray-50: #fafaf9;
+  --color-gray-100: #f5f5f4;
+  --color-gray-200: #e7e5e4;
+  --color-gray-300: #d6d3d1;
+  --color-gray-400: #a8a29e;
+  --color-gray-500: #78716c;
+  --color-gray-600: #57534e;
+  --color-gray-700: #44403c;
+  --color-gray-800: #292524;
+  --color-gray-900: #1c1917;
+  --color-gray-950: #0c0a09;
+
+  /* blue 色板 → 档案风钴蓝(对齐 primary) */
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
+  --color-blue-400: #60a5fa;
+  --color-blue-500: #3b82f6;
+  --color-blue-600: #1d4ed8;
+  --color-blue-700: #1e40af;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans), 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans SC', system-ui, sans-serif;
+  font-feature-settings: 'tnum' 1, 'cv02' 1, 'cv03' 1;
+}
+
+/* 等宽数据字体(版本号/数字/编号/域名等"技术数据") */
+.font-data {
+  font-family: var(--font-mono), ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  font-feature-settings: 'tnum' 1;
+  letter-spacing: -0.01em;
+}
+
+/* 统一文本选区颜色,跟随品牌主色 */
+::selection {
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+
+/* 语义状态色(后台无暗色模式,仅亮色)。与 web 端保持一致命名。 */
+:root {
+  --color-success: #15803d;
+  --color-success-foreground: #ffffff;
+  --color-warning: #c2410c;
+  --color-warning-foreground: #ffffff;
+  --color-danger: #b91c1c;
+  --color-danger-foreground: #ffffff;
+  --color-info: #1d4ed8;
+  --color-info-foreground: #ffffff;
+
+  --color-success-soft: #dcfce7;
+  --color-success-soft-foreground: #166534;
+  --color-warning-soft: #ffedd5;
+  --color-warning-soft-foreground: #9a3412;
+  --color-danger-soft: #fee2e2;
+  --color-danger-soft-foreground: #991b1b;
+  --color-info-soft: #dbeafe;
+  --color-info-soft-foreground: #1e40af;
+
+  --color-code-background: #0d1117;
+  --color-code-foreground: #e6edf3;
+
+  --color-overlay: rgba(0, 0, 0, 0.5);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.4s ease-out;
+}

@@ -1,0 +1,47 @@
+# 带宽感知路由 — 多节点下载网关调度
+# 配合 scripts/router-update.sh 周期性更新 downstream 映射
+# 本文件由 router-update.sh 每 30s 从 Router API 拉取并重写
+
+# 动态 upstream 映射 (由 router-update.sh 自动生成)
+# upstream gateway_backend {
+#     server node1.example.com:8080 weight=5;
+#     server node2.example.com:8080 weight=3;
+# }
+
+# 下载域名虚拟主机:高速直链数据面,大文件流式转发。
+# <DOWNLOAD_DOMAIN> 对应站点 download_domain(与 ticket 下载域一致)。
+server {
+    listen 80;
+    listen [::]:80;
+    server_name <DOWNLOAD_DOMAIN>;
+
+    include /etc/nginx/security-headers.conf;
+
+    location / {
+        # 使用动态 upstream
+        proxy_pass http://gateway_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 大文件:关闭缓冲,边回源边发送;Range/断点续传透传(网关已实现 206)。
+        proxy_buffering off;
+        proxy_request_buffering off;
+
+        # 长连接/大文件超时调优。
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        send_timeout 600s;
+
+        # 故障转移: 如 upstream 不可用,尝试下一个节点
+        proxy_next_upstream error timeout invalid_header http_502 http_503;
+        proxy_next_upstream_tries 3;
+        proxy_next_upstream_timeout 30s;
+    }
+}
+
+# 健康检查 (可选,配合 nginx plus 或第三方模块)
+# 如使用 openresty/nginx plus,可用 health_check 指令
+# health_check uri=/healthz interval=15s;

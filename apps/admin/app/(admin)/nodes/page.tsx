@@ -1,0 +1,279 @@
+'use client';
+
+import { useState } from 'react';
+import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Table,
+  Modal,
+  ConfirmDialog,
+  showToast,
+  type Column,
+} from '@cncopy/ui';
+import { apiGet, apiPost, apiPatch, apiDelete, useApi } from '@/lib/api-client';
+import { validateFields, req, int, positive, type FieldErrors } from '@/lib/form-validation';
+
+interface NodeMetric {
+  bandwidth_usage: number | null;
+  cache_hit_ratio: number | null;
+  active_connections: number;
+  disk_usage: number | null;
+  healthy: boolean;
+  reported_at: string;
+}
+
+interface Node {
+  id: number;
+  node_id: string;
+  name: string;
+  endpoint: string;
+  region: string;
+  max_bandwidth_mbps: number;
+  weight: number;
+  enabled: boolean;
+  last_heartbeat_at: string | null;
+  latest: NodeMetric | null;
+}
+
+type NodeForm = {
+  node_id: string;
+  name: string;
+  endpoint: string;
+  region: string;
+  max_bandwidth_mbps: string;
+  weight: string;
+};
+
+const EMPTY_FORM: NodeForm = {
+  node_id: '',
+  name: '',
+  endpoint: '',
+  region: 'default',
+  max_bandwidth_mbps: '1000',
+  weight: '5',
+};
+
+function isOnline(n: Node): boolean {
+  if (!n.enabled) return false;
+  if (!n.last_heartbeat_at) return false;
+  return Date.now() - new Date(n.last_heartbeat_at).getTime() < 120_000;
+}
+
+export default function NodesPage() {
+  const { data, loading, reload } = useApi<{ nodes: Node[] }>(
+    () => apiGet('/api/nodes', { toast: false }),
+    [],
+  );
+  const nodes = data?.nodes ?? [];
+
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Node | null>(null);
+  const [form, setForm] = useState<NodeForm>(EMPTY_FORM);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [busy, setBusy] = useState(false);
+
+  const [historyTarget, setHistoryTarget] = useState<Node | null>(null);
+  const [history, setHistory] = useState<NodeMetric[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<Node | null>(null);
+
+  const onlineCount = nodes.filter(isOnline).length;
+  const unhealthyCount = nodes.filter((n) => n.enabled && !isOnline(n)).length;
+
+  function openCreate() {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setShowForm(true);
+  }
+
+  function openEdit(n: Node) {
+    setEditing(n);
+    setForm({
+      node_id: n.node_id,
+      name: n.name,
+      endpoint: n.endpoint,
+      region: n.region,
+      max_bandwidth_mbps: String(n.max_bandwidth_mbps),
+      weight: String(n.weight),
+    });
+    setErrors({});
+    setShowForm(true);
+  }
+
+  async function submit() {
+    const errs = validateFields(form, [
+      req('node_id', '节点 ID'),
+      req('name', '名称'),
+      req('endpoint', '地址'),
+      positive('max_bandwidth_mbps', '最大带宽'),
+      int('weight', '权重'),
+    ]);
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setBusy(true);
+    try {
+      const body = {
+        node_id: form.node_id,
+        name: form.name,
+        endpoint: form.endpoint,
+        region: form.region || 'default',
+        max_bandwidth_mbps: Number(form.max_bandwidth_mbps),
+        weight: Number(form.weight),
+      };
+      if (editing) {
+        await apiPatch(`/api/nodes/${editing.id}`, body);
+        showToast('节点已更新', 'success');
+      } else {
+        await apiPost('/api/nodes', body);
+        showToast('节点已添加', 'success');
+      }
+      setShowForm(false);
+      setEditing(null);
+      void reload();
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleNode(n: Node) {
+    setBusy(true);
+    try {
+      await apiPatch(`/api/nodes/${n.id}`, { enabled: !n.enabled });
+      showToast(n.enabled ? '节点已禁用' : '节点已启用', 'success');
+      void reload();
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openHistory(n: Node) {
+    setHistoryTarget(n);
+    setHistory(null);
+    setHistoryLoading(true);
+    try {
+      const data = await apiGet<{ metrics: NodeMetric[] }>(`/api/nodes/${n.id}/metrics?limit=60`, { toast: false });
+      setHistory(data.metrics ?? []);
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setBusy(true);
+    try {
+      await apiDelete(`/api/nodes/${deleteTarget.id}`);
+      showToast('节点已删除', 'success');
+      setDeleteTarget(null);
+      void reload();
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const columns: Column<Node>[] = [
+    { key: 'name', header: '节点', render: (n) => (<div><p className="font-medium text-gray-900">{n.name}</p><p className="text-xs text-gray-400">{n.endpoint}</p></div>) },
+    { key: 'region', header: '区域', render: (n) => <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">{n.region}</span> },
+    { key: 'health', header: '状态', render: (n) => <Badge dot variant={!n.enabled ? 'default' : isOnline(n) ? 'success' : 'danger'}>{!n.enabled ? '已禁用' : isOnline(n) ? '在线' : '离线'}</Badge> },
+    { key: 'bandwidth', header: '带宽', render: (n) => n.latest?.bandwidth_usage != null ? <span className="text-xs text-gray-700">{`${(n.latest.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-gray-400">—</span> },
+    { key: 'cache', header: '缓存命中', render: (n) => n.latest?.cache_hit_ratio != null ? <span className={`text-xs font-medium ${n.latest.cache_hit_ratio > 0.5 ? 'text-green-600' : 'text-amber-600'}`}>{`${(n.latest.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-gray-400">—</span> },
+    { key: 'weight', header: '权重', render: (n) => <span className="text-gray-700">{n.weight}</span> },
+    {
+      key: 'actions',
+      header: '操作',
+      render: (n) => (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => openEdit(n)}>编辑</Button>
+          <Button size="sm" variant="secondary" onClick={() => void openHistory(n)}>指标</Button>
+          <Button size="sm" variant="outline" onClick={() => void toggleNode(n)}>{n.enabled ? '禁用' : '启用'}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(n)}>删除</Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="animate-fade-in">
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">节点管理</h1>
+          <p className="mt-1 text-sm text-gray-500">Download Gateway 节点状态与带宽指标</p>
+        </div>
+        <Button onClick={openCreate}>添加节点</Button>
+      </div>
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <Card><p className="text-sm text-gray-500">节点总数</p><p className="mt-1 text-2xl font-bold text-gray-900">{nodes.length}</p></Card>
+        <Card><p className="text-sm text-gray-500">在线</p><p className="mt-1 text-2xl font-bold text-green-600">{onlineCount}</p></Card>
+        <Card><p className="text-sm text-gray-500">离线/异常</p><p className="mt-1 text-2xl font-bold text-red-600">{unhealthyCount}</p></Card>
+      </div>
+
+      {loading ? (
+        <p className="py-8 text-center text-gray-500">加载中…</p>
+      ) : nodes.length === 0 ? (
+        <Card><p className="py-8 text-center text-gray-500">暂无节点，点击「添加节点」注册第一个下载节点</p></Card>
+      ) : (
+        <Table columns={columns} data={nodes} rowKey={(n) => String(n.id)} />
+      )}
+
+      {/* 表单弹窗 */}
+      <Modal open={showForm} onClose={() => setShowForm(false)} title={editing ? `编辑节点 — ${editing.name}` : '添加节点'} footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={busy} onClick={() => void submit()}>{editing ? '保存' : '添加'}</Button></>}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input label="节点 ID" value={form.node_id} error={errors.node_id} onChange={(e) => setForm({ ...form, node_id: e.target.value })} placeholder="node-sh-01" disabled={!!editing} />
+          <Input label="名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="上海节点" />
+          <Input label="地址 (IP/域名)" value={form.endpoint} error={errors.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} placeholder="dl.example.cn" />
+          <Input label="区域" value={form.region} onChange={(e) => setForm({ ...form, region: e.target.value })} placeholder="beijing" />
+          <Input label="最大带宽 (Mbps)" value={form.max_bandwidth_mbps} error={errors.max_bandwidth_mbps} onChange={(e) => setForm({ ...form, max_bandwidth_mbps: e.target.value })} />
+          <Input label="权重 (1-10)" value={form.weight} error={errors.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} />
+        </div>
+      </Modal>
+
+      {/* 指标历史弹窗 */}
+      <Modal open={!!historyTarget} onClose={() => setHistoryTarget(null)} title={`指标历史 — ${historyTarget?.name ?? ''}`} size="xl">
+        {historyLoading ? (
+          <p className="py-8 text-center text-gray-500">加载中…</p>
+        ) : history && history.length > 0 ? (
+          <div className="space-y-4">
+            <Sparkline label="带宽使用率 (%)" data={history.map((m) => (m.bandwidth_usage ?? 0) * 100)} color="#2563eb" />
+            <Sparkline label="缓存命中率 (%)" data={history.map((m) => (m.cache_hit_ratio ?? 0) * 100)} color="#16a34a" />
+            <Sparkline label="活跃连接数" data={history.map((m) => m.active_connections)} color="#ea580c" />
+          </div>
+        ) : (
+          <p className="py-8 text-center text-gray-500">暂无指标数据</p>
+        )}
+      </Modal>
+
+      <ConfirmDialog open={!!deleteTarget} title="删除节点" message={deleteTarget ? `确定删除节点「${deleteTarget.name}」吗?` : ''} confirmText="删除" loading={busy} onConfirm={() => void confirmDelete()} onCancel={() => setDeleteTarget(null)} />
+    </div>
+  );
+}
+
+function Sparkline({ label, data, color }: { label: string; data: number[]; color: string }) {
+  const chartData = data.map((value, i) => ({ i, value }));
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-gray-600">{label}</p>
+      <div className="h-20 w-full rounded border border-gray-100 bg-gray-50">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={chartData} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
+            <YAxis hide domain={[0, 'auto']} />
+            <Line type="monotone" dataKey="value" stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}

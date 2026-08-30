@@ -1,0 +1,3 @@
+export { indexNowSubmitUrl, indexNowKeyLocation, indexNowHost, baiduPushUrl } from './submit';
+export type { SubmitResult } from './submit';
+export { STATIC_PATHS, canonicalUrl, siteSitemap } from './sitemap';

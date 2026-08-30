@@ -1,0 +1,239 @@
+import { and, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import {
+  codePrefix,
+  DEFAULT_MAX_REQUESTS,
+  ErrorCode,
+  generateCode,
+  generateTicketToken,
+  hashCode,
+  hashTicketToken,
+  isCodeInValidityWindow,
+  normalizeCode,
+  scopeMatches,
+  TICKET_TTL_MS,
+  ticketExpiresAt,
+  type RedeemScopeType,
+} from '@cncopy/shared';
+import type { Db } from './client';
+import { downloadTickets, redeemBatches, redeemCodes, releaseAssets } from './schema';
+
+/**
+ * 兑换码 → Download Ticket 的事务编排(依据 V1_IMPLEMENTATION_PLAN.md §8.3 / §21.4)。
+ *
+ * 关键不变量:
+ * - 单事务内完成 lookup → validate → atomic used_count+1 → create ticket;
+ * - used_count 递增用「条件 UPDATE + changes 判断」实现原子门闩,禁止
+ *   SELECT→判断→UPDATE 的竞态路径(§8.3);
+ * - 完整兑换码/Ticket 明文只在本函数返回时出现一次,DB 只存 HMAC 摘要。
+ */
+
+export interface RedeemInput {
+  db: Db;
+  projectId: number;
+  siteId: number;
+  assetId: number;
+  /** 已归一化(大写、去分隔符)的兑换码。 */
+  normalizedCode: string;
+  /** HMAC pepper(§8.2),仅存于环境/Secret Manager。 */
+  codePepper: string;
+  /** Ticket 签名密钥,仅存于环境/Secret Manager。 */
+  ticketSecret: string;
+  now?: Date;
+  ttlMs?: number;
+  maxRequests?: number;
+}
+
+export type RedeemOutcome =
+  | {
+      kind: 'ok';
+      /** 明文 Ticket token,只在此处返回一次。 */
+      ticket: string;
+      expiresAt: Date;
+      maxRequests: number;
+      ticketId: number;
+      codeId: number;
+      assetId: number;
+    }
+  | { kind: 'error'; code: ErrorCode };
+
+export function redeemCode(input: RedeemInput): RedeemOutcome {
+  const {
+    db,
+    projectId,
+    siteId,
+    assetId,
+    normalizedCode,
+    codePepper,
+    ticketSecret,
+  } = input;
+  const now = input.now ?? new Date();
+  const ttlMs = input.ttlMs ?? TICKET_TTL_MS;
+  const maxRequests = input.maxRequests ?? DEFAULT_MAX_REQUESTS;
+  const codeHash = hashCode(codePepper, normalizedCode);
+
+  return db.transaction((tx) => {
+    // 资产归属校验:asset 必须属于当前站点所属 project(§0.3 #12 跨租户隔离)。
+    const asset = tx
+      .select({
+        id: releaseAssets.id,
+        release_id: releaseAssets.release_id,
+        project_id: releaseAssets.project_id,
+      })
+      .from(releaseAssets)
+      .where(eq(releaseAssets.id, assetId))
+      .get();
+    if (!asset || asset.project_id !== projectId) {
+      return { kind: 'error', code: ErrorCode.ASSET_NOT_FOUND } as RedeemOutcome;
+    }
+
+    const code = tx.select().from(redeemCodes).where(eq(redeemCodes.code_hash, codeHash)).get();
+    if (!code) {
+      return { kind: 'error', code: ErrorCode.REDEEM_INVALID } as RedeemOutcome;
+    }
+
+    if (!isCodeInValidityWindow(code, now)) {
+      const expired = code.expires_at !== null && now.getTime() > code.expires_at.getTime();
+      return {
+        kind: 'error',
+        code: expired ? ErrorCode.REDEEM_EXPIRED : ErrorCode.REDEEM_INVALID,
+      } as RedeemOutcome;
+    }
+    // product 范围是“项目级”授权,跨站点有效;只有非 product 码才受 site_id 约束。
+    // (scopeMatches 已对 product 校验 code.scope_id === target.projectId)
+    if (code.scope_type !== 'product' && code.site_id !== siteId) {
+      return { kind: 'error', code: ErrorCode.REDEEM_SCOPE_MISMATCH } as RedeemOutcome;
+    }
+    if (!scopeMatches(code, { siteId, assetId, releaseId: asset.release_id, projectId })) {
+      return { kind: 'error', code: ErrorCode.REDEEM_SCOPE_MISMATCH } as RedeemOutcome;
+    }
+
+    // 原子门闩:满足全部条件才 +1;changes=0 说明次数已耗尽或状态已变。
+    const updated = tx
+      .update(redeemCodes)
+      .set({ used_count: sql`${redeemCodes.used_count} + 1` })
+      .where(
+        and(
+          eq(redeemCodes.id, code.id),
+          eq(redeemCodes.enabled, true),
+          or(isNull(redeemCodes.valid_from), lte(redeemCodes.valid_from, now)),
+          or(isNull(redeemCodes.expires_at), gt(redeemCodes.expires_at, now)),
+          or(isNull(redeemCodes.max_uses), lt(redeemCodes.used_count, redeemCodes.max_uses)),
+        ),
+      )
+      .run();
+    if (updated.changes !== 1) {
+      return { kind: 'error', code: ErrorCode.REDEEM_LIMIT_REACHED } as RedeemOutcome;
+    }
+
+    const token = generateTicketToken();
+    const expiresAt = ticketExpiresAt(now, ttlMs);
+    const inserted = tx
+      .insert(downloadTickets)
+      .values({
+        token_hash: hashTicketToken(ticketSecret, token),
+        code_id: code.id,
+        site_id: siteId,
+        asset_id: assetId,
+        expires_at: expiresAt,
+        max_requests: maxRequests,
+        status: 'ACTIVE',
+      })
+      .returning({ id: downloadTickets.id })
+      .get();
+
+    if (!inserted) {
+      return { kind: 'error', code: ErrorCode.TICKET_INVALID } as RedeemOutcome;
+    }
+
+    return {
+      kind: 'ok',
+      ticket: token,
+      expiresAt,
+      maxRequests,
+      ticketId: inserted.id,
+      codeId: code.id,
+      assetId,
+    } as RedeemOutcome;
+  });
+}
+
+export interface CreateBatchInput {
+  db: Db;
+  name: string;
+  quantity: number;
+  siteId: number;
+  maxUses: number | null;
+  validFrom: Date | null;
+  expiresAt: Date | null;
+  scopeType: RedeemScopeType;
+  scopeId: number | null;
+  /** 可选:码前缀(如 VIP),生成 `VIP-XXXX-...` 格式;留空则纯随机 hex。 */
+  codePrefix?: string | null;
+  salesChannel: string | null;
+  note: string | null;
+  createdBy: string | null;
+  codePepper: string;
+}
+
+export interface CreateBatchResult {
+  batchId: number;
+  /** 明文兑换码,只在本次创建返回一次,后续不可恢复。 */
+  codes: string[];
+}
+
+/**
+ * 生成一批兑换码并入库(依据 §21.2 / §21.3)。
+ * DB 只存 HMAC 摘要与 prefix;明文仅通过返回值一次性交付给调用方(后台导出)。
+ */
+export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
+  const { db, codePepper, ...rest } = input;
+  return db.transaction((tx) => {
+    const inserted = tx
+      .insert(redeemBatches)
+      .values({
+        name: rest.name,
+        quantity: rest.quantity,
+        sales_channel: rest.salesChannel,
+        note: rest.note,
+        created_by: rest.createdBy,
+      })
+      .returning({ id: redeemBatches.id })
+      .get();
+
+    if (!inserted) {
+      throw new Error('create_redeem_batch_failed');
+    }
+    const batchId = inserted.id;
+
+    const codes: string[] = [];
+    const validFrom = rest.validFrom ?? new Date();
+    const rows: typeof redeemCodes.$inferInsert[] = [];
+    for (let i = 0; i < rest.quantity; i += 1) {
+      const plaintext = generateCode(16, rest.codePrefix);
+      const normalized = normalizeCode(plaintext);
+      codes.push(plaintext);
+      rows.push({
+        site_id: rest.siteId,
+        code_hash: hashCode(codePepper, normalized),
+        code_prefix: codePrefix(normalized),
+        max_uses: rest.maxUses,
+        valid_from: validFrom,
+        expires_at: rest.expiresAt,
+        scope_type: rest.scopeType,
+        scope_id: rest.scopeId,
+        enabled: true,
+        batch_id: batchId,
+      });
+    }
+
+    // 单次多行 INSERT,避免逐条插入在大批量下的 O(N) 往返与写锁开销。
+    // 分块插入:SQLite 单条语句参数数量有上限(~32766),5000 行 × 10 列会超限。
+    const CHUNK = 1000; // 每块 1000 行 × 10 列 = 10000 参数,远低于上限。
+    for (let start = 0; start < rows.length; start += CHUNK) {
+      tx.insert(redeemCodes).values(rows.slice(start, start + CHUNK)).run();
+    }
+
+    return { batchId, codes };
+  });
+}
+

@@ -1,0 +1,281 @@
+'use client';
+
+import { Card, Badge, Skeleton, Table, type Column } from '@cncopy/ui';
+import { apiGet, useApi } from '@/lib/api-client';
+import {
+  SearchIcon,
+  TrendingIcon,
+  HardDriveIcon,
+  AlertIcon,
+  BanIcon,
+  CheckCircleIcon,
+  RefreshIcon,
+} from './_components/icons';
+
+interface SiteHealth {
+  id: number; domain: string; name_zh: string | null; brand_name: string | null;
+  status: string; project_name: string | null; project_status: string | null;
+  last_sync_at: string | null; sync_status: string | null; consecutive_failures: number;
+  last_error: string | null; release_count: number; sync_ok: boolean; has_releases: boolean;
+}
+
+interface SyncError {
+  id: number; key: string; name: string; github_owner: string | null;
+  github_repo: string | null; sync_status: string | null; consecutive_failures: number;
+  last_error: string | null; last_sync_at: string | null;
+}
+
+interface ChannelStat { channel: string; n: number; total_bytes: number; }
+
+interface SiteDownloadStat {
+  site_id: number;
+  domain: string | null;
+  name_zh: string | null;
+  brand_name: string | null;
+  n: number;
+}
+
+interface NodeStatus {
+  id: number; node_id: string; name: string; endpoint: string; region: string;
+  enabled: boolean; last_heartbeat: string | null; healthy: boolean | null;
+  disk_usage: number | null; bandwidth_usage: number | null; cache_hit_ratio: number | null;
+  active_connections: number;
+}
+
+interface DashboardData {
+  overview: { projects: number; sites: number; releases: number; disabled_sites: number };
+  site_health: SiteHealth[];
+  todos: { pending_pan: number; sync_errors: SyncError[]; disabled_sites: number };
+  today: { downloads: { total: number; by_channel: ChannelStat[]; by_site: SiteDownloadStat[]; total_bytes: number }; redeems: { total: number; success: number; failed: number; active_batches: number }; ads: { impressions: number; clicks: number; viewable: number; ctr: string } };
+  nodes: NodeStatus[];
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatTime(ts: string | null): string {
+  if (!ts) return '—';
+  const diff = Date.now() - new Date(ts).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return '刚刚';
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
+}
+
+/** 档案式统计卡:等宽数字 + 细分隔线 + 主色竖条。 */
+function StatCard({ label, value, sub, trend }: { label: string; value: string | number; sub?: string; trend?: 'up' | 'down' }) {
+  return (
+    <div className="border border-[var(--color-border)] bg-[var(--color-card-background)] p-5">
+      <p className="font-data text-xs font-medium uppercase tracking-wider text-[var(--color-muted-foreground)]">
+        {label}
+      </p>
+      <div className="mt-2 flex items-baseline gap-2">
+        <p className="font-data text-3xl font-bold text-[var(--color-foreground)]">{value}</p>
+        {trend && (
+          <span className={`font-data text-xs ${trend === 'up' ? 'text-[var(--color-success)]' : 'text-[var(--color-danger)]'}`}>
+            {trend === 'up' ? '↑' : '↓'}
+          </span>
+        )}
+      </div>
+      {sub && <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">{sub}</p>}
+    </div>
+  );
+}
+
+function ProgressBar({ value, max }: { value: number; max: number }) {
+  const pct = Math.min(100, Math.max(0, (value / max) * 100));
+  const color = value > 0.8 ? 'bg-[var(--color-danger)]' : value > 0.6 ? 'bg-[var(--color-warning)]' : 'bg-[var(--color-success)]';
+  return (
+    <div className="h-1.5 w-full rounded-full bg-[var(--color-border)]">
+      <div className={`h-1.5 rounded-full ${color}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/** 档案式区块标题:主色竖条 + 标题。 */
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-[var(--color-foreground)]">
+      <span className="h-4 w-0.5 rounded-full bg-[var(--color-primary)]" />
+      {children}
+    </h2>
+  );
+}
+
+export function DashboardClient() {
+  const { data, loading, error, reload } = useApi<DashboardData>(
+    () => apiGet('/api/dashboard', { toast: false }),
+    [],
+  );
+
+  if (loading) {
+    return (
+      <div className="animate-fade-in space-y-6">
+        <div className="mb-8"><h1 className="text-2xl font-bold text-[var(--color-foreground)]">控制台</h1><p className="mt-1 text-sm text-[var(--color-muted-foreground)]">多站点中文软件分发平台管理</p></div>
+        <div className="grid gap-4 sm:grid-cols-4">{[1, 2, 3, 4].map((i) => (<Card key={i}><Skeleton variant="text" width="5rem" /><Skeleton variant="title" width="3rem" height="2rem" /></Card>))}</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (<div className="animate-fade-in"><h1 className="text-2xl font-bold text-[var(--color-foreground)]">控制台</h1><Card className="mt-4"><p className="text-[var(--color-danger)]">加载失败: {error}</p></Card></div>);
+  }
+
+  if (!data) return null;
+
+  const { overview, site_health, todos, today, nodes } = data;
+  const todoCount = todos.pending_pan + todos.sync_errors.length + todos.disabled_sites;
+  const activeSites = site_health.filter((s) => s.status === 'ACTIVE').length;
+  const draftSites = site_health.filter((s) => s.status === 'DRAFT').length;
+  const healthyNodes = nodes.filter((n) => n.healthy !== false).length;
+  const unhealthyNodes = nodes.filter((n) => n.healthy === false).length;
+
+  const siteColumns: Column<SiteHealth>[] = [
+    { key: 'domain', header: '站点', render: (s) => (<><p className="font-medium text-[var(--color-foreground)]">{s.name_zh ?? s.domain}</p><p className="font-data text-xs text-[var(--color-muted-foreground)]">{s.domain}</p></>) },
+    { key: 'project_name', header: '项目', render: (s) => <span className="text-[var(--color-foreground)]">{s.project_name ?? '—'}</span> },
+    { key: 'release_count', header: 'Release', render: (s) => <Badge variant={s.has_releases ? 'success' : 'default'}>{s.has_releases ? String(s.release_count) : '无'}</Badge> },
+    { key: 'sync', header: '同步', render: (s) => <Badge dot variant={s.sync_ok ? 'success' : 'danger'}>{s.sync_status === 'error' ? '异常' : s.last_sync_at ? formatTime(s.last_sync_at) : '未同步'}</Badge> },
+    { key: 'status', header: '状态', render: (s) => <Badge variant={s.status === 'ACTIVE' ? 'success' : s.status === 'DRAFT' ? 'warning' : 'danger'}>{s.status}</Badge> },
+    { key: 'health', header: '健康', render: (s) => s.status === 'DRAFT' ? <span className="text-xs text-[var(--color-muted-foreground)]">未上线</span> : s.sync_ok && s.has_releases ? <span className="inline-flex items-center gap-1 text-xs text-[var(--color-success)]"><CheckCircleIcon className="h-3.5 w-3.5" />正常</span> : <span className="inline-flex items-center gap-1 text-xs text-[var(--color-warning)]"><AlertIcon className="h-3.5 w-3.5" />注意</span> },
+  ];
+
+  const nodeColumns: Column<NodeStatus>[] = [
+    { key: 'name', header: '节点', render: (n) => (<><p className="font-medium text-[var(--color-foreground)]">{n.name}</p><p className="font-data text-xs text-[var(--color-muted-foreground)]">{n.endpoint}</p></>) },
+    { key: 'region', header: '区域', render: (n) => <span className="rounded bg-[var(--color-border)] px-1.5 py-0.5 font-data text-xs text-[var(--color-muted-foreground)]">{n.region}</span> },
+    { key: 'health', header: '健康', render: (n) => <Badge dot variant={n.healthy === true ? 'success' : n.healthy === false ? 'danger' : 'default'}>{n.healthy === true ? '正常' : n.healthy === false ? '异常' : '未知'}</Badge> },
+    { key: 'disk', header: '磁盘', render: (n) => n.disk_usage != null ? <ProgressBar value={n.disk_usage} max={1} /> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'bandwidth', header: '带宽', render: (n) => n.bandwidth_usage != null ? <span className="font-data text-xs text-[var(--color-foreground)]">{`${(n.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'cache', header: '缓存命中', render: (n) => n.cache_hit_ratio != null ? <span className={`font-data text-xs font-medium ${n.cache_hit_ratio > 0.5 ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>{`${(n.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'connections', header: '连接', render: (n) => <span className="font-data text-[var(--color-foreground)]">{n.active_connections}</span> },
+  ];
+
+  return (
+    <div className="animate-fade-in space-y-6">
+      <div className="mb-8 flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--color-foreground)]">控制台</h1>
+          <p className="mt-1 font-data text-sm text-[var(--color-muted-foreground)]">
+            多站点中文软件分发平台管理 · {overview.projects} 项目 · {overview.sites} 站点
+          </p>
+        </div>
+        <button
+          onClick={() => void reload()}
+          className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-1.5 text-sm font-medium text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-border)]"
+        >
+          <RefreshIcon className="h-4 w-4" /> 刷新
+        </button>
+      </div>
+
+      <div><SectionTitle>概览</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label="项目总数" value={overview.projects} />
+          <StatCard label="站点总数" value={overview.sites} sub={`活跃 ${activeSites} · 草稿 ${draftSites} · 禁用 ${overview.disabled_sites}`} />
+          <StatCard label="Release 总数" value={overview.releases} />
+          <StatCard label="待办事项" value={todoCount} sub={todoCount === 0 ? '暂无待办' : '需处理'} />
+        </div>
+      </div>
+
+      <div><SectionTitle>今日统计</SectionTitle>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label="下载次数" value={today.downloads.total} sub={formatBytes(today.downloads.total_bytes)} />
+          <StatCard label="兑换" value={today.redeems.total} sub={`成功 ${today.redeems.success} · 失败 ${today.redeems.failed}`} />
+          <StatCard label="广告展示" value={today.ads.impressions} sub={`点击 ${today.ads.clicks} · CTR ${today.ads.ctr}%`} />
+          <StatCard label="节点" value={nodes.length} sub={`健康 ${healthyNodes} · 异常 ${unhealthyNodes}`} />
+        </div>
+        {today.downloads.by_site.length > 0 && (
+          <Card className="mt-4">
+            <p className="mb-3 text-sm font-medium text-[var(--color-muted-foreground)]">今日下载 · 分站点 Top {today.downloads.by_site.length}</p>
+            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+              {today.downloads.by_site.map((s) => (
+                <div key={s.site_id} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm text-[var(--color-foreground)]">
+                    {s.brand_name ?? s.name_zh ?? s.domain ?? `站点 #${s.site_id}`}
+                  </span>
+                  <span className="shrink-0 rounded bg-[var(--color-info-soft)] px-2 py-0.5 font-data text-xs font-medium text-[var(--color-primary)]">{s.n}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+      </div>
+
+      <div><SectionTitle>搜索 / SEO <span className="ml-2 font-data text-sm font-normal text-[var(--color-muted-foreground)]">站内搜索已启用 · 索引数据请前往各搜索平台查看</span></SectionTitle>
+        <Card>
+          <div className="space-y-3">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 text-[var(--color-primary)]"><SearchIcon className="h-4 w-4" /></span>
+              <div className="flex-1">
+                <p className="font-medium text-[var(--color-foreground)]">站内搜索</p>
+                <p className="text-sm text-[var(--color-muted-foreground)]">
+                  各站点已提供 <code className="font-data rounded bg-[var(--color-border)] px-1">/search</code> 入口，可检索版本、下载文件与常见问题；搜索结果按站点隔离。
+                </p>
+              </div>
+              <Badge variant="success">已启用</Badge>
+            </div>
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 text-[var(--color-muted-foreground)]"><TrendingIcon className="h-4 w-4" /></span>
+              <div className="flex-1">
+                <p className="font-medium text-[var(--color-foreground)]">搜索点击与索引</p>
+                <p className="text-sm text-[var(--color-muted-foreground)]">
+                  搜索点击、曝光与索引状态请前往 Google Search Console、必应 Webmaster、百度搜索资源平台查看（spec §13.2 允许外部平台查看/导入）。
+                </p>
+              </div>
+            </div>
+            {activeSites > 0 && (
+              <div className="border-t border-[var(--color-border)] pt-3">
+                <p className="mb-2 text-xs font-medium text-[var(--color-muted-foreground)]">站点搜索入口</p>
+                <div className="flex flex-wrap gap-2">
+                  {site_health
+                    .filter((s) => s.status === 'ACTIVE')
+                    .map((s) => (
+                      <a
+                        key={s.id}
+                        href={`https://${s.domain}/search`}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] px-2.5 py-1 font-data text-xs text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                      >
+                        {s.domain}/search ↗
+                      </a>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {todoCount > 0 && (
+        <div><SectionTitle>待办 <span className="ml-2 rounded-full bg-[var(--color-warning-soft)] px-2 py-0.5 font-data text-xs font-medium text-[var(--color-warning-soft-foreground)]">{todoCount}</span></SectionTitle>
+          <div className="space-y-3">
+            {todos.pending_pan > 0 && (
+              <Card><div className="flex items-start gap-3"><span className="mt-0.5 text-[var(--color-warning)]"><HardDriveIcon className="h-4 w-4" /></span><div className="flex-1"><p className="font-medium text-[var(--color-foreground)]">待上传网盘文件</p><p className="text-sm text-[var(--color-muted-foreground)]">有 {todos.pending_pan} 个 PAN Distribution 处于 PENDING 状态</p></div><Badge variant="warning">{todos.pending_pan}</Badge></div></Card>
+            )}
+            {todos.sync_errors.map((err) => (
+              <Card key={err.id}><div className="flex items-start gap-3"><span className="mt-0.5 text-[var(--color-danger)]"><AlertIcon className="h-4 w-4" /></span><div className="flex-1"><p className="font-medium text-[var(--color-foreground)]">GitHub 同步异常 — {err.name}</p><p className="text-sm text-[var(--color-muted-foreground)]">{err.github_owner}/{err.github_repo}{err.last_error && ` · ${err.last_error}`}</p><p className="mt-0.5 font-data text-xs text-[var(--color-muted-foreground)]">连续失败 {err.consecutive_failures} 次 · 最后同步 {formatTime(err.last_sync_at)}</p></div><Badge variant="danger">错误</Badge></div></Card>
+            ))}
+            {todos.disabled_sites > 0 && (
+              <Card><div className="flex items-start gap-3"><span className="mt-0.5 text-[var(--color-muted-foreground)]"><BanIcon className="h-4 w-4" /></span><div className="flex-1"><p className="font-medium text-[var(--color-foreground)]">禁用站点</p><p className="text-sm text-[var(--color-muted-foreground)]">有 {todos.disabled_sites} 个站点处于 DISABLED 状态</p></div><Badge variant="warning">{todos.disabled_sites}</Badge></div></Card>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div><SectionTitle>站点健康 <span className="ml-2 font-data text-sm font-normal text-[var(--color-muted-foreground)]">({activeSites} 活跃)</span></SectionTitle>
+        <Table columns={siteColumns} data={site_health} rowKey={(s) => String(s.id)} emptyText="暂无站点" />
+      </div>
+
+      {nodes.length > 0 && (
+        <div><SectionTitle>下载节点</SectionTitle>
+          <Table columns={nodeColumns} data={nodes} rowKey={(n) => String(n.id)} emptyText="暂无节点" />
+        </div>
+      )}
+    </div>
+  );
+}

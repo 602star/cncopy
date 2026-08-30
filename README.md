@@ -1,0 +1,154 @@
+# 多站点中文软件分发平台
+
+一套核心代码承载多个已获授权的软件中文站:通过 HTTP `Host` 解析 `site_id`,共享 Site Engine、Admin、GitHub Release 元数据同步、网盘分发、兑换码高速直链、SEO/AI Search、统计与广告。数据层为 SQLite 单文件,本地与生产一致。
+
+> 架构事实源: [`AI_DEVELOPMENT_SPEC.md`](AI_DEVELOPMENT_SPEC.md)
+> 实施规格: [`V1_IMPLEMENTATION_PLAN.md`](V1_IMPLEMENTATION_PLAN.md)
+> 开发完成报告: [`docs/V1_COMPLETION.md`](docs/V1_COMPLETION.md)
+> 验收清单: [`docs/V1_ACCEPTANCE.md`](docs/V1_ACCEPTANCE.md)
+> 运维手册: [`docs/RUNBOOK.md`](docs/RUNBOOK.md)
+> 文档索引: [`docs/INDEX.md`](docs/INDEX.md)
+
+## 环境要求
+
+| 工具 | 版本 |
+| --- | --- |
+| Node.js | 24 LTS(本地如为 20.x 也可先跑,CI 以 24 LTS 为准) |
+| pnpm | 通过 `package.json` 的 `packageManager` 字段锁定 |
+| Go | 1.26.x(仅 `apps/download-gateway` 需要) |
+| SQLite | 唯一数据层(better-sqlite3,本地与生产一致,无需 DB 服务器) |
+| Docker | 可选,用于本地编排 |
+
+> **部署约束**:控制库为 SQLite 单文件,`web` / `admin` / `download-gateway` / `github-sync`
+> 必须共享同一份**本地**文件(同机部署)。禁止将 `DATABASE_URL` / `GATEWAY_DATABASE_URL`
+> 指向 NFS/SMB 等网络共享路径(SQLite 锁语义不可靠);网关启动时会拒绝 UNC 路径
+> (可用 `ALLOW_REMOTE_SQLITE=1` 显式豁免)。多节点需另行设计数据面。
+> 同理,手动上传资产目录 `UPLOAD_ROOT`(admin 写、网关读)也必须与上述数据同机共享
+> 同一份本地文件系统,禁止跨机网络共享。
+
+## 目录结构
+
+```
+apps/
+  web/                 # Next.js 多站点前台(首页/下载/更新日志/安装/FAQ + Host 解析 + SEO + /go 渠道重定向)
+  admin/               # Next.js 后台(鉴权 + Project/Site/Host CRUD + audit)
+  download-gateway/    # Go 下载网关(高速直链数据面)
+packages/
+  shared/              # 枚举 / 错误码 / DTO / 结构化日志 / Host 解析 / 资产分类纯逻辑
+  db/                  # Drizzle schema + migrations + typed client + seed
+  seo/                 # robots.txt / sitemap / llms.txt 生成
+  site-config/         # 多租户站点配置模型(ResolvedSite / SEO 配置 / 品牌解析)
+  analytics/           # Umami 分析配置
+  ui/                  # 共享设计系统组件(Card / Badge / Button / Input / Skeleton)
+content/
+  sites/               # 各站点中文内容(结构化 JSON,SSR 服务端读取)
+workers/
+  github-sync/         # GitHub Release 元数据同步(条件请求 + upsert + removal)
+  seo-submit/          # IndexNow/百度主动提交(Release 新增/更新时 best-effort 推送)
+deploy/docker-compose/ # core(migrate+web+admin) / download(gateway) profiles
+.github/workflows/     # CI
+```
+
+## 快速开始
+
+```bash
+# 1. 安装依赖(首次)
+pnpm install
+
+# 2. 准备环境变量
+cp .env.example .env
+# 编辑 .env,至少填入 DATABASE_URL
+
+# 3. 执行迁移 + seed(默认写入仓库根 data/cncopy.db,自动创建)
+pnpm --filter @cncopy/db migrate
+pnpm --filter @cncopy/db seed
+
+# 4. 启动服务
+pnpm dev
+```
+
+启动后健康检查:
+
+- Web:`GET http://localhost:3000/api/health`
+- Admin:`GET http://localhost:3001/api/health`
+- Gateway:`GET http://localhost:8080/healthz`
+
+> Gateway 是独立 Go 服务(非 pnpm 包):`cd apps/download-gateway && go run .`(默认监听 8080)。
+
+## 常用命令
+
+所有命令通过根 `package.json` 的 scripts 提供,是跨平台的正式入口;Unix/CI 环境下也可用 `make`(见 `Makefile`)。
+
+| 命令 | 说明 |
+| --- | --- |
+| `pnpm dev` | 开发模式启动 web + admin |
+| `pnpm build` | 构建全部应用 |
+| `pnpm lint` | ESLint 检查 |
+| `pnpm typecheck` | TypeScript 类型检查 |
+| `pnpm test` | 运行测试 |
+| `pnpm verify` | 本地完整 CI(lint+typecheck+test+build,等价 GitHub Actions) |
+| `pnpm --filter @cncopy/db migrate` | 应用数据库迁移 |
+| `pnpm --filter @cncopy/db generate` | 依据 schema 生成新迁移 |
+| `pnpm --filter @cncopy/db seed` | 写入演示 Project/Site/Host |
+| `pnpm --filter @cncopy/db verify:m4` | M4 多站点/跨站隔离运行时验收 |
+| `pnpm --filter @cncopy/db verify:m5` | M5 Distribution 重定向/跨租户运行时验收 |
+| `pnpm --filter @cncopy/db verify:m6` | M6 兑换码并发/事务/范围/TTL 运行时验收 |
+| `pnpm --filter @cncopy/db verify:m9` | M9 广告投放/事件/跨租户运行时验收 |
+| `pnpm --filter @cncopy/db verify:backup` | 备份/恢复运行时验收(快照→销毁→还原) |
+| `pnpm --filter @cncopy/github-sync sync` | 同步到期项目的 GitHub Release 元数据 |
+| `pnpm site:template -- --out <file>` | 生成站点定义包空模板(供 AI 填充) |
+| `pnpm site:validate -- <file>` | 校验站点定义包 JSON(导入前门禁) |
+| `pnpm site:import -- <file> [--on-conflict error\|update]` | 导入站点定义包,一键建站 |
+| `pnpm site:export -- <domainOrId> [--out <file>]` | 导出站点定义包 |
+| `pnpm --filter @cncopy/site-bundle test` | 站点定义包单测(schema + round-trip) |
+| `pnpm --filter @cncopy/site-bundle verify:site-bundle` | 站点导入/导出运行时验收 |
+
+## 部署
+
+### 开发环境一键启动
+
+| 平台 | 命令 |
+|------|------|
+| Windows (cmd) | 双击 `scripts\start.cmd` |
+| Windows (PowerShell) | `.\scripts\start.ps1` |
+| Linux / macOS | `bash scripts/start.sh` |
+
+首次运行自动完成：创建 `.env` → 安装依赖 → 数据库迁移 → seed 数据 → 启动服务。
+
+### 生产部署 (Linux)
+
+```bash
+# 一键部署（构建 + 迁移 + seed + 安装 systemd 服务 + 生成 nginx 配置）
+bash deploy/scripts/deploy.sh --services --nginx
+
+# 启动服务
+sudo systemctl start cncopy-web cncopy-admin cncopy-gateway
+
+# 或使用脚本管理
+bash deploy/scripts/start-services.sh    # 启动
+bash deploy/scripts/stop-services.sh     # 停止
+```
+
+详见 [`deploy/systemd/README.md`](deploy/systemd/README.md)。
+
+### Docker 部署
+
+```bash
+# 核心服务 (web + admin)
+docker compose --profile core up -d
+
+# 含下载网关
+docker compose --profile core --profile download up -d
+```
+
+## 环境变量
+
+见 `.env.example`。**禁止提交任何真实 Secret**。当前消费项:`DATABASE_URL`(本地为 SQLite 文件路径,如 `file:./data/cncopy.db`)、`SESSION_SECRET`、`ADMIN_PASSWORD`;`GITHUB_TOKEN_PUBLIC`/`GITHUB_TOKEN_PRIVATE` 用于 GitHub 同步(私有仓/限流);`UPLOAD_ROOT`/`UPLOAD_MAX_BYTES` 用于后台手动上传资产(admin 写、网关读,须同机),其余为后续里程碑占位。
+
+## CI
+
+GitHub Actions(`.github/workflows/ci.yml`)对 push 与 PR 运行:
+
+1. JS:`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`
+2. Go:`go test ./...` → `go vet ./...` → `go build ./...`
+3. Migration smoke test:迁移(SQLite)→ seed → backup → 启动三服务健康检查

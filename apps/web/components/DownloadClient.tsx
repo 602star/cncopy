@@ -1,0 +1,201 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { classifyAsset, isPortableAsset, ProjectVisibility } from '@cncopy/shared';
+import AssetList, { type AssetRow } from './AssetList';
+import { CheckCircleIcon } from './icons';
+
+interface ReleaseOption {
+  tag: string;
+  name: string | null;
+  prerelease: boolean;
+}
+
+interface DownloadClientProps {
+  releases: ReleaseOption[];
+  assetsByTag: Record<string, AssetRow[]>;
+  githubVisibility: ProjectVisibility;
+  downloadDomain: string;
+}
+
+type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'other';
+type ArchFilter = 'all' | 'x64' | 'x86' | 'arm64' | 'universal' | 'other';
+
+const PLATFORM_TABS: { key: PlatformFilter; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'windows', label: 'Windows' },
+  { key: 'macos', label: 'macOS' },
+  { key: 'linux', label: 'Linux' },
+  { key: 'other', label: '其他' },
+];
+
+const ARCH_TABS: { key: ArchFilter; label: string }[] = [
+  { key: 'all', label: '全部架构' },
+  { key: 'x64', label: 'x64' },
+  { key: 'arm64', label: 'ARM64' },
+  { key: 'x86', label: 'x86' },
+  { key: 'universal', label: '通用' },
+  { key: 'other', label: '其他' },
+];
+
+/** 依据 UA 检测当前系统,返回 platform 过滤键(仅 client 端可用)。 */
+function detectPlatform(): PlatformFilter {
+  if (typeof navigator === 'undefined') return 'all';
+  const ua = navigator.userAgent;
+  const platform = navigator.platform ?? '';
+  if (/Mac|iPhone|iPad|iPod/i.test(platform) || /Macintosh/i.test(ua)) return 'macos';
+  if (/Win/i.test(platform) || /Windows/i.test(ua)) return 'windows';
+  if (/Linux|X11/i.test(platform) || /Linux/i.test(ua)) return 'linux';
+  return 'all';
+}
+
+/** 依据 UA 检测当前 CPU 架构,返回 arch 过滤键(仅 client 端可用)。 */
+function detectArch(): ArchFilter {
+  if (typeof navigator === 'undefined') return 'all';
+  const ua = navigator.userAgent;
+  if (/aarch64|arm64|armv[89]/i.test(ua)) return 'arm64';
+  if (/x86_64|amd64|x64|win64|wow64/i.test(ua)) return 'x64';
+  if (/i[3-6]86|\bx86\b/i.test(ua)) return 'x86';
+  return 'all';
+}
+
+export default function DownloadClient({
+  releases,
+  assetsByTag,
+  githubVisibility,
+  downloadDomain,
+}: DownloadClientProps) {
+  // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
+  const defaultTag = releases.find((r) => !r.prerelease)?.tag ?? releases[0]?.tag ?? '';
+  const [tag, setTag] = useState(defaultTag);
+  const [platform, setPlatform] = useState<PlatformFilter>('all');
+  const [arch, setArch] = useState<ArchFilter>('all');
+  const [detected, setDetected] = useState<PlatformFilter | null>(null);
+  const [detectedArch, setDetectedArch] = useState<ArchFilter | null>(null);
+
+  // 从 URL ?tag= 进入时自动选中对应版本(供站内搜索落点跳转)。
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tag');
+    if (t && releases.some((r) => r.tag === t)) setTag(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 首屏自动检测当前系统并预筛,免去手动点「检测当前系统」这一步。
+  useEffect(() => {
+    autoDetect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const assets = assetsByTag[tag] ?? [];
+
+  const filtered = useMemo(() => {
+    return assets.filter((a) => {
+      // 跨平台/源码包(归档、tarball、源码)在任何筛选下都保留,避免「找不到文件」。
+      if (isPortableAsset(a.name)) return true;
+      const c = classifyAsset(a.name);
+      if (platform !== 'all' && c.platform !== platform) return false;
+      if (arch !== 'all' && c.arch !== arch) return false;
+      return true;
+    });
+  }, [assets, platform, arch]);
+
+  function autoDetect() {
+    const p = detectPlatform();
+    const a = detectArch();
+    setDetected(p);
+    setDetectedArch(a);
+    if (p !== 'all') setPlatform(p);
+    if (a !== 'all') setArch(a);
+  }
+
+  const current = releases.find((r) => r.tag === tag);
+
+  return (
+    <div>
+      {/* 版本选择 */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <label className="text-sm text-[var(--color-muted-foreground)]">版本</label>
+        <select
+          value={tag}
+          onChange={(e) => setTag(e.target.value)}
+          className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm text-[var(--color-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+        >
+          {releases.map((r) => (
+            <option key={r.tag} value={r.tag}>
+              {r.name ?? r.tag}
+              {r.prerelease ? ' (预发布)' : ''}
+            </option>
+          ))}
+        </select>
+        {current && (
+          <span className="text-sm text-[var(--color-muted-foreground)]">
+            {current.name ?? current.tag}
+          </span>
+        )}
+      </div>
+
+      {/* 平台 + 架构筛选 + 系统检测 */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm text-[var(--color-muted-foreground)]">平台</span>
+        {PLATFORM_TABS.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setPlatform(t.key)}
+            className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+              platform === t.key
+                ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
+                : 'border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-border)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm text-[var(--color-muted-foreground)]">架构</span>
+        {ARCH_TABS.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setArch(t.key)}
+            className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+              arch === t.key
+                ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
+                : 'border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-border)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+        <button
+          onClick={autoDetect}
+          className="ml-auto rounded-md border border-[var(--color-primary)] px-3 py-1.5 text-sm text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
+        >
+          检测当前系统
+        </button>
+      </div>
+
+      {detected && detected !== 'all' && (
+        <p className="mb-4 flex items-center gap-1.5 text-sm text-[var(--color-muted-foreground)]">
+          <CheckCircleIcon className="h-4 w-4 text-[var(--color-primary)]" />
+          已为你筛选{' '}
+          <span className="font-medium text-[var(--color-foreground)]">{PLATFORM_TABS.find((t) => t.key === detected)?.label ?? detected}</span>
+          {detectedArch && detectedArch !== 'all' && (
+            <>
+              {' '}平台 ·{' '}
+              <span className="font-medium text-[var(--color-foreground)]">{ARCH_TABS.find((t) => t.key === detectedArch)?.label ?? detectedArch}</span>
+              {' '}架构
+            </>
+          )}
+          {(!detectedArch || detectedArch === 'all') && ' 平台'}
+        </p>
+      )}
+
+      <AssetList
+        assets={filtered}
+        githubVisibility={githubVisibility}
+        downloadDomain={downloadDomain}
+      />
+    </div>
+  );
+}

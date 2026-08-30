@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `authorization_expires_at` integer;

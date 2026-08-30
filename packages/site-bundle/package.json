@@ -1,0 +1,32 @@
+{
+  "name": "@cncopy/site-bundle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "site:export": "tsx src/cli.ts export",
+    "site:import": "tsx src/cli.ts import",
+    "site:validate": "tsx src/cli.ts validate",
+    "site:template": "tsx src/cli.ts template",
+    "site:content-backfill": "tsx src/cli.ts content-backfill",
+    "verify:site-bundle": "tsx src/verify-site-bundle.ts",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/schema.test.ts src/roundtrip.test.ts"
+  },
+  "dependencies": {
+    "@cncopy/db": "workspace:*",
+    "@cncopy/shared": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "tsx": "^4.23.12",
+    "typescript": "^5.9.3"
+  }
+}

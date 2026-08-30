@@ -1,0 +1,26 @@
+[Unit]
+Description=CN Copy Platform - Database Migration (oneshot)
+After=network.target
+Before=cncopy-web.service cncopy-admin.service
+
+[Service]
+Type=oneshot
+User=cncopy
+Group=cncopy
+WorkingDirectory=REPO_ROOT_PLACEHOLDER
+EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
+ExecStart=/usr/bin/pnpm --filter @cncopy/db migrate
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cncopy-migrate
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data
+ReadOnlyPaths=REPO_ROOT_PLACEHOLDER
+
+[Install]
+WantedBy=multi-user.target

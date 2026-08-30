@@ -1,0 +1,29 @@
+[Unit]
+Description=CN Copy Platform - Download Gateway (Go)
+After=network.target
+# 控制库由 web/admin 的 migrate 服务初始化;此处仅声明依赖顺序
+After=cncopy-migrate.service
+
+[Service]
+Type=simple
+User=cncopy
+Group=cncopy
+WorkingDirectory=REPO_ROOT_PLACEHOLDER
+EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
+ExecStart=REPO_ROOT_PLACEHOLDER/apps/download-gateway/gateway
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cncopy-gateway
+
+# 网关需要网络 + 控制库只读访问 + 缓存目录写入
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data /var/cache/release-gateway
+ReadOnlyPaths=REPO_ROOT_PLACEHOLDER
+
+[Install]
+WantedBy=multi-user.target

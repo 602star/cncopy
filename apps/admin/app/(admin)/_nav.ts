@@ -1,0 +1,89 @@
+/** 后台导航的单一事实源，供侧边栏与 ⌘K 命令面板共用。 */
+import type { ComponentType, SVGProps } from 'react';
+import {
+  DashboardIcon,
+  PackageIcon,
+  GlobeIcon,
+  FileTextIcon,
+  LinkIcon,
+  RocketIcon,
+  RefreshIcon,
+  HardDriveIcon,
+  TicketIcon,
+  MegaphoneIcon,
+  ServerIcon,
+  ChartIcon,
+  AuditIcon,
+  LogsIcon,
+  WorkersIcon,
+  WrenchIcon,
+  SlidersIcon,
+} from './_components/icons';
+
+export type NavIcon = ComponentType<SVGProps<SVGSVGElement>>;
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: NavIcon;
+}
+
+export interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    title: '总览',
+    items: [{ href: '/', label: '仪表盘', icon: DashboardIcon }],
+  },
+  {
+    title: '运营',
+    items: [
+      { href: '/projects', label: '项目', icon: PackageIcon },
+      { href: '/sites', label: '站点', icon: GlobeIcon },
+      { href: '/content', label: '内容', icon: FileTextIcon },
+      { href: '/hosts', label: '域名', icon: LinkIcon },
+      { href: '/releases', label: '发布', icon: RocketIcon },
+      { href: '/sync', label: '同步', icon: RefreshIcon },
+    ],
+  },
+  {
+    title: '分发',
+    items: [
+      { href: '/pan', label: '网盘', icon: HardDriveIcon },
+      { href: '/redeem', label: '兑换码', icon: TicketIcon },
+      { href: '/ads', label: '广告', icon: MegaphoneIcon },
+      { href: '/nodes', label: '节点', icon: ServerIcon },
+    ],
+  },
+  {
+    title: '数据',
+    items: [
+      { href: '/stats', label: '统计', icon: ChartIcon },
+      { href: '/audit', label: '审计', icon: AuditIcon },
+      { href: '/logs', label: '日志', icon: LogsIcon },
+    ],
+  },
+  {
+    title: '系统',
+    items: [
+      { href: '/workers', label: '任务', icon: WorkersIcon },
+      { href: '/ops', label: '运维', icon: WrenchIcon },
+      { href: '/settings', label: '设置', icon: SlidersIcon },
+    ],
+  },
+];
+
+/** 展平为命令面板使用的全量命令(带分组标题)。 */
+export interface Command {
+  group: string;
+  label: string;
+  icon: NavIcon;
+  href: string;
+}
+
+export const ALL_COMMANDS: Command[] = NAV_GROUPS.flatMap((g) =>
+  g.items.map((item) => ({ group: g.title, label: item.label, icon: item.icon, href: item.href })),
+);

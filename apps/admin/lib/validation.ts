@@ -1,0 +1,136 @@
+import { z } from 'zod';
+import type {
+  AdSlotKey,
+  HostType,
+  ProjectStatus,
+  ProjectVisibility,
+  RedeemScopeType,
+  SiteStatus,
+  SourceAuthMode,
+} from '@cncopy/shared';
+import {
+  AD_SLOT_KEY_VALUES,
+  HOST_TYPE_VALUES,
+  PROJECT_STATUS_VALUES,
+  PROJECT_VISIBILITY_VALUES,
+  REDEEM_SCOPE_TYPE_VALUES,
+  SITE_STATUS_VALUES,
+  SOURCE_AUTH_MODE_VALUES,
+} from '@cncopy/shared';
+
+/** 兼容 zod v3/v4 的错误详情结构。 */
+export function zodIssues(error: z.ZodError): unknown {
+  const e = error as z.ZodError & { issues?: unknown[]; errors?: unknown[] };
+  return e.issues ?? e.errors ?? error.message;
+}
+
+export const projectCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  key: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9-]+$/, 'key 只能包含小写字母、数字、连字符'),
+  official_url: z.string().url().nullish(),
+  github_owner: z.string().max(200).nullish(),
+  github_repo: z.string().max(200).nullish(),
+  github_visibility: z
+    .enum(PROJECT_VISIBILITY_VALUES as [ProjectVisibility, ...ProjectVisibility[]])
+    .default('PUBLIC'),
+  source_auth_mode: z
+    .enum(SOURCE_AUTH_MODE_VALUES as [SourceAuthMode, ...SourceAuthMode[]])
+    .default('NONE'),
+  license_name: z.string().nullish(),
+  authorization_expires_at: z.string().datetime({ offset: true }).nullish(),
+  authorization_note: z.string().nullish(),
+});
+
+export const projectUpdateSchema = projectCreateSchema.partial().extend({
+  status: z.enum(PROJECT_STATUS_VALUES as [ProjectStatus, ...ProjectStatus[]]).optional(),
+});
+
+export const siteCreateSchema = z.object({
+  project_id: z.number().int().positive(),
+  domain: z.string().min(1).max(253),
+  www_domain: z.string().max(253).nullish(),
+  download_domain: z.string().max(253).nullish(),
+  name_zh: z.string().nullish(),
+  brand_name: z.string().nullish(),
+  slug: z.string().max(100).nullish(),
+  locale: z.string().max(32).default('zh-CN'),
+  logo_url: z.string().nullish(),
+  theme_json: z.record(z.string(), z.unknown()).default({}),
+  seo_json: z.record(z.string(), z.unknown()).default({}),
+  analytics_json: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const siteUpdateSchema = siteCreateSchema.partial().extend({
+  status: z.enum(SITE_STATUS_VALUES as [SiteStatus, ...SiteStatus[]]).optional(),
+});
+
+export const hostCreateSchema = z.object({
+  site_id: z.number().int().positive(),
+  hostname: z.string().min(1).max(253),
+  host_type: z.enum(HOST_TYPE_VALUES as [HostType, ...HostType[]]),
+  is_canonical: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+});
+
+export const hostUpdateSchema = hostCreateSchema.partial();
+
+export const redeemBatchCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  quantity: z.number().int().min(1).max(5000),
+  site_id: z.number().int().positive(),
+  max_uses: z.number().int().min(1).max(1_000_000).nullish(),
+  valid_from: z.string().datetime({ offset: true }).nullish(),
+  expires_at: z.string().datetime({ offset: true }).nullish(),
+  scope_type: z
+    .enum(REDEEM_SCOPE_TYPE_VALUES as [RedeemScopeType, ...RedeemScopeType[]])
+    .default('site'),
+  scope_id: z.number().int().positive().nullish(),
+  code_prefix: z
+    .string()
+    .max(16)
+    .regex(/^[a-zA-Z0-9]+$/, '前缀只能包含字母和数字')
+    .nullish(),
+  sales_channel: z.string().max(200).nullish(),
+  note: z.string().max(2000).nullish(),
+});
+
+export const adCampaignCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  target_url: z.string().url().nullish(),
+  creative: z.record(z.string(), z.unknown()).default({}),
+  start_at: z.string().datetime({ offset: true }).nullish(),
+  end_at: z.string().datetime({ offset: true }).nullish(),
+  priority: z.number().int().min(-1000).max(1000).default(0),
+  weight: z.number().int().min(1).max(1_000_000).default(1),
+});
+
+export const adCampaignUpdateSchema = adCampaignCreateSchema.partial().extend({
+  enabled: z.boolean().optional(),
+});
+
+export const adPlacementCreateSchema = z.object({
+  campaign_id: z.number().int().positive(),
+  site_id: z.number().int().positive(),
+  slot_key: z
+    .enum(AD_SLOT_KEY_VALUES as [AdSlotKey, ...AdSlotKey[]]),
+  page_rule: z.string().max(500).nullish(),
+  device_rule: z.string().max(500).nullish(),
+});
+
+export const adPlacementUpdateSchema = adPlacementCreateSchema.partial();
+
+export const nodeCreateSchema = z.object({
+  node_id: z.string().min(1).max(128).regex(/^[a-zA-Z0-9-]+$/, 'node_id 只能包含字母、数字、连字符'),
+  name: z.string().min(1).max(200),
+  endpoint: z.string().min(1).max(253),
+  region: z.string().max(64).default('default'),
+  max_bandwidth_mbps: z.number().positive().max(1_000_000).default(1000),
+  weight: z.number().int().min(1).max(10).default(5),
+  enabled: z.boolean().default(true),
+});
+
+export const nodeUpdateSchema = nodeCreateSchema.partial();

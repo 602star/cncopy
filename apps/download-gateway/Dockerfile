@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# M7 下载网关:multi-stage,CGO-free(modernc.org/sqlite 纯 Go)。
+# golang:1.26-alpine 编译 → 精简运行时。
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+
+# 先复制 go.mod/go.sum,利用 layer 缓存依赖下载。
+COPY apps/download-gateway/go.mod apps/download-gateway/go.sum ./
+RUN go mod download
+
+COPY apps/download-gateway/ ./
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /out/gateway .
+
+FROM alpine:3.20 AS runner
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
+COPY --from=build /out/gateway ./
+# 手动上传资产根目录(默认 ./data/uploads,须与 SQLite 控制库同机;部署时挂载持久卷)
+ENV UPLOAD_ROOT=/app/data/uploads
+VOLUME ["/app/data/uploads"]
+EXPOSE 8080
+ENTRYPOINT ["/app/gateway"]

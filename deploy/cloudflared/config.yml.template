@@ -1,0 +1,19 @@
+# Cloudflare Tunnel ingress 模板(替换域名/服务后使用)。
+# 用法: cloudflared tunnel --config config.yml run <tunnel-name>
+tunnel: <TUNNEL_ID>
+credentials-file: <CREDENTIALS_PATH>
+
+ingress:
+  # 站点(多站点各一条;Host→site 的最终解析由 web 的 Site Engine 完成)
+  - hostname: <SITE_DOMAIN>
+    service: http://localhost:3000
+  - hostname: www.<SITE_DOMAIN>
+    service: http://localhost:3000
+  # 后台(不外宣,可在 CF Access 配 IP/身份策略)
+  - hostname: <ADMIN_HOST>
+    service: http://localhost:3001
+  # 下载直链(大文件流式,由 gateway 处理)
+  - hostname: <DOWNLOAD_DOMAIN>
+    service: http://localhost:8080
+  # 兜底:拒绝未声明域名
+  - service: http_status:404

@@ -1,0 +1,260 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const maxTicketLength = 512
+
+// resolvedDownload 校验通过后的下载上下文。
+type resolvedDownload struct {
+	ticket   *Ticket
+	asset    *Asset
+	site     *Site
+	cacheKey string
+}
+
+// cacheKeyForAsset 生成缓存键:基于全局唯一的 release_assets.id。
+func cacheKeyForAsset(assetID int64) string {
+	return fmt.Sprintf("asset:%d", assetID)
+}
+
+// handleDownload 处理 GET/HEAD /d/{ticket}(§22.2/§22.3/§22.4)。
+func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	// 排水模式:拒绝新请求
+	if s.draining.Load() == 1 {
+		w.Header().Set("Retry-After", "30")
+		writeError(w, http.StatusServiceUnavailable, "DRAINING", "server is draining, please retry")
+		return
+	}
+
+	// 连接限流:达到并发上限时拒绝,保护管理通道
+	if !s.limiter.acquire() {
+		s.metrics.downloadThrottledTotal.Add(1)
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "TOO_MANY_REQUESTS", "download capacity reached, please retry")
+		return
+	}
+	defer s.limiter.release()
+
+	// 禁止客户端提交 url/target/upstream 参数(SSRF/open-proxy 防护)。
+	if hasForbiddenQueryParam(r) {
+		writeError(w, http.StatusBadRequest, "INVALID_QUERY", "url/target/upstream query parameters are not allowed")
+		return
+	}
+
+	token := r.PathValue("ticket")
+	if token == "" || len(token) > maxTicketLength {
+		writeError(w, http.StatusBadRequest, "INVALID_TICKET", "malformed ticket")
+		return
+	}
+
+	rd, err := s.resolveDownload(r.Context(), requestHost(r), token)
+	if err != nil {
+		var he *httpError
+		if errors.As(err, &he) {
+			writeError(w, he.status, he.code, he.msg)
+		} else {
+			slog.Error("download_resolve_error", "request_id", requestIDFrom(r.Context()), "error", err.Error())
+			writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
+		}
+		return
+	}
+
+	// 请求额度原子扣减(§8.4):仅真实下载 GET 计入;HEAD 探测不扣。
+	// resolveDownload 已通过 MaxRequests>0 校验,此处再原子扣减,并发安全;
+	// 扣尽即失效。ticketDB 为 nil(测试/最小 server)时 consumeRequest 内部降级放行。
+	if r.Method == http.MethodGet {
+		if err := s.consumeRequest(r.Context(), rd.ticket); err != nil {
+			writeError(w, http.StatusForbidden, "TICKET_EXHAUSTED", "ticket request quota exhausted")
+			return
+		}
+	}
+
+	s.metrics.activeDownloads.Add(1)
+	defer s.metrics.activeDownloads.Add(-1)
+
+	// 外层计数包裹器:统计本请求发送给客户端的字节数(用于事件 bytes_sent)。
+	cw := &countingWriter{ResponseWriter: w}
+	w = cw
+
+	originBefore := s.metrics.originBytes.Load()
+	cacheBefore := s.metrics.cacheHitBytes.Load()
+
+	// 事件上报上下文(best-effort):由各 serve 路径设置 cache_mode/outcome。
+	res := downloadResult{
+		siteID:    rd.site.ID,
+		assetID:   rd.asset.ID,
+		ticketID:  rd.ticket.ID,
+		codeID:    rd.ticket.CodeID,
+		channel:   "direct",
+		ipHash:    hashIP(clientIP(r)),
+		requests:  1,
+		startedAt: time.Now(),
+	}
+	if r.Header.Get("Range") != "" {
+		res.ranges = 1
+	}
+	res.userAgentClass = classifyUserAgent(r.Header.Get("User-Agent"))
+	if s.geoip != nil {
+		cip := clientIP(r)
+		res.country = s.geoip.lookupCountry(cip)
+		res.city = s.geoip.lookupCity(cip)
+		res.asnOrg = s.geoip.lookupASNOrg(cip)
+	}
+	// 将结果指针注入 context,供 serveMiss/passthroughRange 精确回写 outcome。
+	r = r.WithContext(withResult(r.Context(), &res))
+	defer func() {
+		res.bytesSent = cw.n
+		res.originBytes = s.metrics.originBytes.Load() - originBefore
+		res.cacheBytes = s.metrics.cacheHitBytes.Load() - cacheBefore
+		s.recordDownload(res)
+	}()
+
+	// 手动上传资产：local:// 直接读本地磁盘，不进 GitHub 回源、也不走缓存。
+	if isLocalAsset(rd.asset) {
+		res.cacheMode = "LOCAL"
+		res.outcome = "success"
+		s.serveLocal(w, r, rd)
+		return
+	}
+
+	// 缓存 HIT 判定(§22.5):READY && 文件存在 && 未过期。
+	obj, err := s.cache.Get(r.Context(), rd.cacheKey)
+	if err == nil && obj.Status == "READY" && !time.Now().After(obj.ExpiresAt) && fileExists(obj.Path) {
+		res.cacheMode = "HIT"
+		res.outcome = "success"
+		s.serveHit(w, r, rd, obj)
+		return
+	}
+	s.metrics.cacheMissTotal.Add(1)
+	res.cacheMode = "MISS"
+	if err == nil {
+		// READY 但过期 / 文件缺失 / 损坏 → invalidate → MISS。
+		if invErr := s.cache.Invalidate(r.Context(), rd.cacheKey); invErr != nil {
+			slog.Warn("cache_invalidate_error", "cache_key", rd.cacheKey, "error", invErr.Error())
+		}
+	}
+	// MISS 非零 Range → passthrough_no_cache(§22.10)。
+	if r.Header.Get("Range") != "" {
+		res.cacheMode = "BYPASS"
+		res.outcome = "success"
+		s.passthroughRange(w, r, rd)
+		return
+	}
+	res.outcome = "success"
+	s.serveMiss(w, r, rd)
+}
+
+// resolveDownload 执行完整校验链,返回下载上下文。
+func (s *server) resolveDownload(ctx context.Context, host, token string) (*resolvedDownload, error) {
+	hash := hashTicketToken(s.cfg.TicketSigningSecret, token)
+	tk, err := s.repo.FindTicketByTokenHash(ctx, hash)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, httpErrorf(http.StatusNotFound, "TICKET_NOT_FOUND", "ticket not found")
+		}
+		return nil, err
+	}
+
+	if err := validateTicket(tk, time.Now()); err != nil {
+		return nil, ticketHTTPError(err)
+	}
+
+	asset, err := s.repo.FindAssetByID(ctx, tk.AssetID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, httpErrorf(http.StatusNotFound, "ASSET_NOT_FOUND", "asset not found")
+		}
+		return nil, err
+	}
+
+	site, err := s.repo.FindSiteByID(ctx, tk.SiteID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, httpErrorf(http.StatusNotFound, "SITE_NOT_FOUND", "site not found")
+		}
+		return nil, err
+	}
+	if site.Status != "ACTIVE" {
+		return nil, httpErrorf(http.StatusForbidden, "SITE_INACTIVE", "site is not active")
+	}
+
+	// 跨租户:asset 必须属于 ticket 站点的 project。
+	if asset.ProjectID != site.ProjectID {
+		return nil, httpErrorf(http.StatusForbidden, "ASSET_SCOPE_MISMATCH", "asset does not belong to site project")
+	}
+
+	// Download Host 与 Ticket Site 一致性(§22.3)。
+	hosts, err := s.repo.FindDownloadHostsBySiteID(ctx, tk.SiteID)
+	if err != nil {
+		return nil, err
+	}
+	if !hostAllowed(hosts, host) {
+		return nil, httpErrorf(http.StatusForbidden, "DOWNLOAD_HOST_MISMATCH", "download host does not match ticket site")
+	}
+
+	return &resolvedDownload{
+		ticket:   tk,
+		asset:    asset,
+		site:     site,
+		cacheKey: cacheKeyForAsset(asset.ID),
+	}, nil
+}
+
+func ticketHTTPError(err error) *httpError {
+	switch err {
+	case errTicketExpired:
+		return httpErrorf(http.StatusGone, "TICKET_EXPIRED", "ticket expired")
+	case errTicketInactive:
+		return httpErrorf(http.StatusForbidden, "TICKET_INACTIVE", "ticket inactive")
+	case errTicketConsumed:
+		return httpErrorf(http.StatusForbidden, "TICKET_CONSUMED", "ticket consumed")
+	case errTicketExhausted:
+		return httpErrorf(http.StatusForbidden, "TICKET_EXHAUSTED", "ticket exhausted")
+	default:
+		return httpErrorf(http.StatusForbidden, "TICKET_INVALID", "ticket invalid")
+	}
+}
+
+// requestHost 归一化请求 Host(去端口、小写)。
+func requestHost(r *http.Request) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSpace(host))
+}
+
+func hostAllowed(hosts []DownloadHost, host string) bool {
+	for _, h := range hosts {
+		if h.Hostname == host {
+			return true
+		}
+	}
+	return false
+}
+
+func hasForbiddenQueryParam(r *http.Request) bool {
+	for key := range r.URL.Query() {
+		switch strings.ToLower(key) {
+		case "url", "target", "upstream":
+			return true
+		}
+	}
+	return false
+}
+
+func nullableString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

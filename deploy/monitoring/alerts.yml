@@ -1,0 +1,46 @@
+# Prometheus 告警规则模板(D8)。覆盖 §25.4 的下载网关核心场景。
+groups:
+  - name: download-gateway
+    rules:
+      - alert: GatewayDown
+        expr: up{job="download-gateway"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "下载网关不可用"
+          description: "gateway 抓取失败已持续 1 分钟。"
+
+      - alert: GatewayReadyzFailing
+        expr: probe_success{job="gateway-readyz"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "网关 readyz 依赖校验失败"
+          description: "readyz 返回非 2xx(控制库/cache 不可用或配置缺失)已持续 2 分钟。"
+
+      - alert: CacheDiskHigh
+        expr: cache_disk_ratio > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "缓存磁盘水位过高"
+          description: "cache_disk_ratio={{ $value }},超过 90%,建议清理可重建的缓存对象。"
+
+      - alert: DigestErrors
+        expr: increase(digest_errors[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "出现 digest 校验失败"
+          description: "近 5 分钟 digest_errors 增加 {{ $value }},缓存未进入 READY。"
+
+      - alert: UpstreamErrors
+        expr: increase(upstream_errors[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "出现上游回源错误"
+          description: "近 5 分钟 upstream_errors 增加 {{ $value }},回源失败。"

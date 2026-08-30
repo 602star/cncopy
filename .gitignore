@@ -1,0 +1,62 @@
+# === Dependencies ===
+node_modules/
+.pnpm-store/
+
+# === Build outputs ===
+.next/
+out/
+dist/
+build/
+.turbo/
+tsconfig.tsbuildinfo
+
+# === Env & secrets ===
+.env
+.env.*
+!.env.example
+*.local
+
+# === Sync lock ===
+.github-sync.lock
+
+# === Cache & temp (download cache is disposable data) ===
+cache/
+*.part
+*.tmp
+.DS_Store
+Thumbs.db
+
+# === SQLite (local dev data layer) ===
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# === Backups ===
+backups/
+
+# === Logs ===
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# === Go ===
+apps/download-gateway/bin/
+*.test
+*.exe
+*.exe~
+*~
+
+# === IDE / OS ===
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# === Coverage ===
+coverage/
+
+# === Agent workspace (not project source) ===
+.opensquilla/
+memory/

@@ -1,0 +1,137 @@
+import { createHash } from 'node:crypto';
+import { createDb, downloadEvents } from '@cncopy/db';
+import { createLogger } from '@cncopy/shared';
+import { getPool } from './db';
+
+const logger = createLogger('web');
+
+/**
+ * best-effort 记录一次渠道跳转/兑换事件(依据 V1_IMPLEMENTATION_PLAN.md §20.2 / §24.2)。
+ *
+ * 为降低单机 SQLite 的写锁热点、并避免统计写入拖慢跳转响应,这里采用
+ * 内存缓冲 + 定时批量 flush:调用方立即返回,事件在后台合并为一次
+ * 多行 INSERT。统计失败仅 log,绝不改变跳转/兑换结果,也不应抛错。
+ */
+
+interface PendingEvent {
+  site_id: number;
+  asset_id: number | null;
+  channel: string;
+  ip_hash: string;
+  referrer: string | null;
+}
+
+const buffer: PendingEvent[] = [];
+const FLUSH_MS = 1000;
+const MAX_BUFFER = 500;
+
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let flushing = false;
+
+async function flush(): Promise<void> {
+  if (buffer.length === 0) return;
+  if (flushing) return; // 已有 flush 在进行,下一轮定时器会继续清空。
+  flushing = true;
+  try {
+    const batch = buffer.splice(0, buffer.length);
+    const db = createDb(getPool());
+    await db.insert(downloadEvents).values(batch);
+  } catch (err) {
+    logger.warn('event_flush_failed', {
+      count: buffer.length,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    flushing = false;
+  }
+}
+
+function scheduleFlush(): void {
+  if (flushTimer) return;
+  if (buffer.length >= MAX_BUFFER) {
+    void flush();
+    return;
+  }
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flush();
+  }, FLUSH_MS);
+}
+
+function enqueue(event: PendingEvent): void {
+  buffer.push(event);
+  scheduleFlush();
+}
+
+/** 提取客户端 IP(优先 X-Forwarded-For 首跳)。 */
+function requestIp(request: Request): string {
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0]?.trim() ?? 'unknown';
+  return request.headers.get('x-real-ip') ?? 'unknown';
+}
+
+/** SHA256(ip),与 download-gateway 的 hashIP 约定一致(不落明文 IP)。 */
+function hashIp(ip: string): string {
+  return createHash('sha256').update(ip).digest('hex');
+}
+
+/** 仅保留 referrer 的 hostname,避免记录含敏感查询参数的完整 URL。 */
+function requestReferrer(request: Request): string | null {
+  const raw = request.headers.get('referer');
+  if (!raw) return null;
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return null;
+  }
+}
+
+export function recordRedirectEvent(input: {
+  siteId: number;
+  assetId: number | null;
+  channel: 'github' | 'pan';
+  /** 网盘供应商(channel=pan 时),编码进 channel 便于统计细分具体网盘。 */
+  provider?: string;
+  request: Request;
+}): void {
+  enqueue({
+    site_id: input.siteId,
+    asset_id: input.assetId,
+    channel:
+      input.channel === 'pan' ? `pan:${input.provider ?? 'NONE'}` : input.channel,
+    ip_hash: hashIp(requestIp(input.request)),
+    referrer: requestReferrer(input.request),
+  });
+}
+
+export function recordRedeemEvent(input: {
+  siteId: number;
+  assetId: number;
+  outcome: 'success' | 'fail';
+  /** 失败原因(ErrorCode),便于后续分析兑换失败分布;仅 fail 时有效。 */
+  errorCode?: string;
+  request: Request;
+}): void {
+  enqueue({
+    site_id: input.siteId,
+    asset_id: input.assetId,
+    channel:
+      input.outcome === 'success'
+        ? 'redeem_success'
+        : `redeem_fail:${input.errorCode ?? 'unknown'}`,
+    ip_hash: hashIp(requestIp(input.request)),
+    referrer: requestReferrer(input.request),
+  });
+}
+
+// 进程退出前尽力 flush 一次,减少事件丢失(仍属 best-effort,不阻塞退出)。
+if (typeof process !== 'undefined' && process.on) {
+  process.on('beforeExit', () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    // better-sqlite3 为同步驱动,flush 的写入会立即执行。
+    void flush();
+  });
+}

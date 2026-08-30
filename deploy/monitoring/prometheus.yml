@@ -1,0 +1,38 @@
+# Prometheus 抓取配置模板(D8)。替换 gateway 地址/标签后接入。
+# 用法: 放到 Prometheus 配置目录,或作为 --config.file 的一部分。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "alerts.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # 下载网关业务指标(/metrics)。
+  - job_name: "download-gateway"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:8080"]
+        labels:
+          service: download-gateway
+
+  # readyz 探活(依赖 blackbox_exporter,module http_2xx)。
+  # 用于 DbUnavailable / GatewayReadyzFailing 告警;未部署 blackbox_exporter 时可删本段。
+  - job_name: "gateway-readyz"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://gateway:8080/readyz"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

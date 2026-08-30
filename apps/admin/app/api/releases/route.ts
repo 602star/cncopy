@@ -1,0 +1,136 @@
+import { NextResponse } from 'next/server';
+import { and, count, createDb, desc, eq, projects, releaseAssets, releases } from '@cncopy/db';
+import type { ReleaseStatus } from '@cncopy/shared';
+import { ReleaseSource } from '@cncopy/shared';
+import { getPool } from '@/lib/db';
+import { isAuthenticated, clientIp } from '@/lib/auth';
+import { writeAudit } from '@/lib/audit';
+
+export const runtime = 'nodejs';
+
+function unauthorized(): NextResponse {
+  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+}
+
+/**
+ * GET /api/releases?project_id=&status=
+ * 后台 Release 列表(带项目名与资产数),按发布时间倒序。
+ */
+export async function GET(request: Request): Promise<NextResponse> {
+  if (!(await isAuthenticated(request))) return unauthorized();
+
+  const url = new URL(request.url);
+  const projectIdRaw = url.searchParams.get('project_id');
+  const statusRaw = url.searchParams.get('status');
+
+  const db = createDb(getPool());
+
+  const conditions = [];
+  if (projectIdRaw) {
+    const n = Number(projectIdRaw);
+    if (Number.isInteger(n)) conditions.push(eq(releases.project_id, n));
+  }
+  if (statusRaw) conditions.push(eq(releases.status, statusRaw as ReleaseStatus));
+
+  const rows = await db
+    .select({
+      id: releases.id,
+      project_id: releases.project_id,
+      project_name: projects.name,
+      github_release_id: releases.github_release_id,
+      tag: releases.tag,
+      name: releases.name,
+      published_at: releases.published_at,
+      prerelease: releases.prerelease,
+      draft: releases.draft,
+      status: releases.status,
+      source: releases.source,
+      asset_count: count(releaseAssets.id),
+    })
+    .from(releases)
+    .innerJoin(projects, eq(releases.project_id, projects.id))
+    .leftJoin(releaseAssets, eq(releaseAssets.release_id, releases.id))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .groupBy(releases.id, projects.name)
+    .orderBy(desc(releases.published_at), desc(releases.id))
+    .limit(500);
+
+  return NextResponse.json({ releases: rows });
+}
+
+/**
+ * POST /api/releases
+ * 手动创建 Release(source=MANUAL)。body: { project_id, tag, name?, body?, prerelease? }。
+ */
+export async function POST(request: Request): Promise<NextResponse> {
+  if (!(await isAuthenticated(request))) return unauthorized();
+
+  const body = await request.json().catch(() => null) as {
+    project_id?: unknown;
+    tag?: unknown;
+    name?: unknown;
+    body?: unknown;
+    prerelease?: unknown;
+  } | null;
+
+  const projectId = Number(body?.project_id);
+  const tag = typeof body?.tag === 'string' ? body.tag.trim() : '';
+  const name = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : null;
+  const bodyText = typeof body?.body === 'string' && body.body.trim() ? body.body.trim() : null;
+  const prerelease = body?.prerelease === true;
+
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    return NextResponse.json({ error: 'invalid_project_id' }, { status: 400 });
+  }
+  if (!tag) {
+    return NextResponse.json({ error: 'validation_failed', message: 'tag 不能为空' }, { status: 400 });
+  }
+
+  const db = createDb(getPool());
+
+  const project = (await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1))[0];
+  if (!project) {
+    return NextResponse.json({ error: 'project_not_found' }, { status: 404 });
+  }
+
+  // 同项目内 tag 唯一（应用层查重；手动版本无 github_release_id 唯一键）。
+  const dup = (await db
+    .select({ id: releases.id })
+    .from(releases)
+    .where(and(eq(releases.project_id, projectId), eq(releases.tag, tag)))
+    .limit(1))[0];
+  if (dup) {
+    return NextResponse.json({ error: 'duplicate_tag', message: '该项目的 tag 已存在' }, { status: 409 });
+  }
+
+  const inserted = await db
+    .insert(releases)
+    .values({
+      project_id: projectId,
+      github_release_id: null,
+      tag,
+      name,
+      body: bodyText,
+      published_at: new Date(),
+      prerelease,
+      draft: false,
+      status: 'ACTIVE',
+      source: ReleaseSource.MANUAL,
+    })
+    .returning();
+
+  const row = inserted[0];
+  if (!row) {
+    return NextResponse.json({ error: 'create_failed' }, { status: 500 });
+  }
+
+  await writeAudit({
+    action: 'release.create_manual',
+    entity_type: 'release',
+    entity_id: row.id,
+    after: { project_id: projectId, tag, source: 'MANUAL' },
+    ip: clientIp(request),
+  });
+
+  return NextResponse.json(row, { status: 201 });
+}

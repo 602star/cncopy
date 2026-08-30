@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  js:
+    name: JS (lint / typecheck / test / build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @cncopy/db verify:m5
+      - run: pnpm --filter @cncopy/db verify:m6
+      - run: pnpm --filter @cncopy/db verify:m9
+      - run: pnpm --filter @cncopy/db verify:backup
+      - run: pnpm build
+
+  go:
+    name: Go (test / vet / build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/download-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: go build ./...
+
+  migration-smoke:
+    name: Migration smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate
+        run: pnpm --filter @cncopy/db migrate
+        env:
+          DATABASE_URL: file:./data/cncopy.db
+      - name: Seed
+        run: pnpm --filter @cncopy/db seed
+        env:
+          DATABASE_URL: file:./data/cncopy.db
+      - name: Backup (snapshot + shell orchestration)
+        run: bash deploy/scripts/backup.sh
+        env:
+          DATABASE_URL: file:./data/cncopy.db
+      - name: M4 multi-site acceptance
+        run: pnpm --filter @cncopy/db verify:m4
+        env:
+          DATABASE_URL: file:./data/cncopy.db
+      - name: Build apps
+        run: pnpm build
+      - name: Boot + health check
+        run: bash deploy/scripts/smoke.sh
+        env:
+          DATABASE_URL: file:./data/cncopy.db
+          GATEWAY_DATABASE_URL: file:./data/cncopy.db
+          TICKET_SIGNING_SECRET: smoke-secret
+          ADMIN_PASSWORD: smoke-pass
+          SESSION_SECRET: smoke-secret

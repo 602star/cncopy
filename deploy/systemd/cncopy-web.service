@@ -1,0 +1,31 @@
+[Unit]
+Description=CN Copy Platform - Web (Next.js)
+After=network.target cncopy-migrate.service
+Wants=cncopy-migrate.service
+
+[Service]
+Type=simple
+User=cncopy
+Group=cncopy
+WorkingDirectory=REPO_ROOT_PLACEHOLDER
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=0.0.0.0
+EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
+ExecStart=/usr/bin/pnpm --filter @cncopy/web start
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cncopy-web
+
+# 安全加固
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data
+ReadOnlyPaths=REPO_ROOT_PLACEHOLDER
+
+[Install]
+WantedBy=multi-user.target

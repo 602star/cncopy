@@ -1,0 +1,77 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import AssetList from '@/components/AssetList';
+import SiteShell from '@/components/SiteShell';
+import AdSlot from '@/components/AdSlot';
+import { ReleaseBody } from '@/components/ReleaseBody';
+import { formatDate } from '@/lib/format';
+import { attachDistributions } from '@/lib/distributions';
+import { buildSiteMetadata } from '@/lib/metadata';
+import { getPublicReleaseByTag } from '@/lib/releases';
+import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
+import { Badge } from '@cncopy/ui';
+import { AdSlotKey } from '@cncopy/shared';
+import { type BreadcrumbItem } from '@/lib/structured-data';
+
+export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ tag: string }>;
+}): Promise<Metadata> {
+  const site = await resolvePrimaryForMetadata();
+  if (!site) return {};
+  const { tag } = await params;
+  return buildSiteMetadata(site, { title: tag, path: `/releases/${encodeURIComponent(tag)}` });
+}
+
+export default async function ReleaseDetailPage({
+  params,
+}: {
+  params: Promise<{ tag: string }>;
+}) {
+  const site = await requirePrimarySite();
+  const { tag } = await params;
+  const detail = await getPublicReleaseByTag(site.projectId, tag);
+
+  if (!detail) {
+    notFound();
+  }
+
+  const { release, assets } = detail;
+  const assetsWithChannels = await attachDistributions(assets);
+  const canonical = `https://${site.domain}`;
+  const breadcrumb: BreadcrumbItem[] = [
+    { name: '首页', url: canonical },
+    { name: '更新日志', url: `${canonical}/releases` },
+    { name: release.name ?? release.tag },
+  ];
+
+  return (
+    <SiteShell site={site} breadcrumb={breadcrumb}>
+      <h1 className="text-2xl font-bold text-[var(--color-foreground)]">
+        {release.name ?? release.tag}
+      </h1>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+        <code className="rounded bg-[var(--color-border)] px-1.5 py-0.5 text-xs">{release.tag}</code>
+        {release.published_at ? <span>{formatDate(release.published_at)}</span> : null}
+        {release.prerelease ? <Badge variant="warning">预发布</Badge> : null}
+      </div>
+
+      {release.body ? (
+        <section className="my-6 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-6">
+          <h2 className="mb-3 text-lg font-semibold text-[var(--color-foreground)]">更新说明</h2>
+          <ReleaseBody body={release.body} />
+        </section>
+      ) : null}
+
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_AFTER_INFO} />
+
+      <section className="mt-6">
+        <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">下载文件</h2>
+        <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadDomain={site.downloadDomain ?? site.domain} />
+      </section>
+    </SiteShell>
+  );
+}

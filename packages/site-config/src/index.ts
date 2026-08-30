@@ -1,0 +1,54 @@
+import type { ProjectVisibility } from '@cncopy/shared';
+
+/**
+ * 渲染一个站点页面所需的完整上下文(来自 DB,跨站绝不串数据)。
+ * 提取到独立包供 web/admin 及其他消费者复用。
+ */
+export interface ResolvedSite {
+  id: number;
+  projectId: number;
+  /** 内容目录键:优先 sites.slug,回退 projects.key。 */
+  slug: string;
+  projectKey: string;
+  projectName: string;
+  domain: string;
+  /** 下载域名(sites.download_domain),为空时回退 domain。用于高速直链入口。 */
+  downloadDomain: string | null;
+  nameZh: string | null;
+  brandName: string | null;
+  locale: string;
+  /** 项目 GitHub 可见性,决定「官方下载」按钮语义(§10 / §20.5)。 */
+  githubVisibility: ProjectVisibility;
+  theme: Record<string, unknown>;
+  seo: Record<string, unknown>;
+  analytics: Record<string, unknown>;
+}
+
+/**
+ * 站点级 SEO 配置(依据 §23.6):从 sites.seo_json 读取 AI 爬虫开关与索引开关。
+ */
+export interface SiteSeoConfig {
+  allowGptBot: boolean;
+  allowOaiSearchBot: boolean;
+  /** 站点级 noindex 开关(seo_json.noindex === true 时禁止收录)。 */
+  noindex: boolean;
+}
+
+export function seoConfigFor(site: ResolvedSite): SiteSeoConfig {
+  const seo = site.seo ?? {};
+  return {
+    allowGptBot: seo.allow_gptbot !== false,
+    allowOaiSearchBot: seo.allow_oai_searchbot !== false,
+    noindex: seo.noindex === true,
+  };
+}
+
+export function brandOf(site: ResolvedSite): string {
+  return site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
+}
+
+export function descriptionOf(site: ResolvedSite): string {
+  const seo = site.seo ?? {};
+  if (typeof seo.description === 'string' && seo.description.length > 0) return seo.description;
+  return `${brandOf(site)} 官方中文站:软件下载、更新日志、安装教程与常见问题。`;
+}

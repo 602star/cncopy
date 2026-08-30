@@ -1,0 +1,35 @@
+# Alertmanager 配置模板（V2）。
+#
+# 将 Prometheus 告警规则（见同目录 alerts.yml：GatewayDown / GatewayReadyzFailing /
+# CacheDiskHigh / DigestErrors / UpstreamErrors）路由到通知接收器。
+#
+# 通知渠道可选：
+#   - 通用 Webhook：直接使用下方 webhook_configs（接收 Alertmanager 标准 JSON）。
+#   - 钉钉 / 飞书：需在 admin「设置 → 告警通知」中配置 webhook_url，由应用侧
+#     lib/notify.ts 直接发送（走应用内告警巡检，无需 Alertmanager 桥接）。
+#
+# 将 <WEBHOOK_URL> 替换为实际接收地址。
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: 'default-webhook'
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: 'default-webhook'
+    webhook_configs:
+      - url: '<WEBHOOK_URL>'
+        send_resolved: true
+
+# 抑制：磁盘水位告警抑制同节点的 digest/upstream 告警（磁盘满常是根因）。
+inhibit_rules:
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['instance']

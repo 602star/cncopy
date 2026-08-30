@@ -1,0 +1,80 @@
+import { NextResponse } from 'next/server';
+import { ErrorCode } from '@cncopy/shared';
+import { resolvePrimarySiteForRoute } from '@/lib/site-context';
+import { redeemForSite } from '@/lib/redeem';
+import { checkRateLimit } from '@/lib/rate-limit';
+import { recordRedeemEvent } from '@/lib/events';
+
+export const runtime = 'nodejs';
+
+const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+
+const REDEEM_LIMIT_PER_IP = 30;
+const REDEEM_WINDOW_MS = 60_000;
+
+function clientIp(request: Request): string {
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0]?.trim() ?? 'unknown';
+  return request.headers.get('x-real-ip') ?? 'unknown';
+}
+
+function statusFor(code: string): number {
+  switch (code) {
+    case ErrorCode.ASSET_NOT_FOUND:
+      return 404;
+    case ErrorCode.REDEEM_SCOPE_MISMATCH:
+    case ErrorCode.REDEEM_LIMIT_REACHED:
+      return 403;
+    case ErrorCode.REDEEM_INVALID:
+    case ErrorCode.REDEEM_EXPIRED:
+      return 400;
+    case ErrorCode.UPSTREAM_UNAVAILABLE:
+      return 503;
+    default:
+      return 500;
+  }
+}
+
+/**
+ * POST /api/redeem(依据 V1_IMPLEMENTATION_PLAN.md §21.4)。
+ * body: { asset_id, code }。站点上下文来自 Host 解析;兑换在 db 层单事务内完成。
+ */
+export async function POST(request: Request): Promise<NextResponse> {
+  const site = await resolvePrimarySiteForRoute();
+  if (!site) {
+    return new NextResponse('not found', { status: 404, headers: NOINDEX });
+  }
+
+  const body = await request.json().catch(() => null);
+  const assetId = Number((body as { asset_id?: unknown } | null)?.asset_id);
+  const code = typeof (body as { code?: unknown } | null)?.code === 'string' ? (body as { code: string }).code : '';
+  if (!Number.isInteger(assetId) || assetId <= 0 || code.trim().length === 0) {
+    return NextResponse.json({ error: ErrorCode.INVALID_ARGUMENT }, { status: 400, headers: NOINDEX });
+  }
+
+  const ip = clientIp(request);
+  const rl = checkRateLimit(`redeem:${site.id}:${ip}`, REDEEM_LIMIT_PER_IP, REDEEM_WINDOW_MS);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: ErrorCode.RATE_LIMITED },
+      { status: 429, headers: { ...NOINDEX, 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) } },
+    );
+  }
+
+  const result = redeemForSite({ projectId: site.projectId, siteId: site.id, assetId, code });
+  if (result.kind === 'ok') {
+    recordRedeemEvent({ siteId: site.id, assetId, outcome: 'success', request });
+    return NextResponse.json(
+      {
+        ticket: result.ticket,
+        expires_at: result.expiresAt.toISOString(),
+        max_requests: result.maxRequests,
+        asset_id: result.assetId,
+      },
+      { headers: NOINDEX },
+    );
+  }
+
+  recordRedeemEvent({ siteId: site.id, assetId, outcome: 'fail', errorCode: result.code, request });
+  return NextResponse.json({ error: result.code }, { status: statusFor(result.code), headers: NOINDEX });
+}

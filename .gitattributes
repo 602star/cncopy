@@ -1,0 +1,4 @@
+# 统一行尾为 LF,保证 Linux CI runner 上 shell 脚本与工具链正常工作。
+* text=auto eol=lf
+*.sh text eol=lf
+*.go text eol=lf

@@ -1,0 +1,395 @@
+'use client';
+
+import { useState } from 'react';
+import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, showToast, type Column } from '@cncopy/ui';
+import { apiGet, apiPatch, apiPost, useApi, messageForError } from '@/lib/api-client';
+import { useDataTable } from '@/lib/use-data-table';
+import { validateFields, req, type FieldErrors } from '@/lib/form-validation';
+import { DEFAULT_THEME, type SiteTheme } from '@cncopy/ui/theme';
+import { GlobeIcon } from '../_components/icons';
+import { SiteWizardModal } from './_components/SiteWizardModal';
+import { ThemeEditorModal } from './_components/ThemeEditorModal';
+import { SeoEditorModal } from './_components/SeoEditorModal';
+import { HealthCheckModal } from './_components/HealthCheckModal';
+import { ImportModal } from './_components/ImportModal';
+import { EditSiteModal } from './_components/EditSiteModal';
+import type { EditForm, HealthCheckResponse, ProjectOption, SeoForm, Site } from './_components/types';
+
+export default function SitesPage() {
+  const { data, loading, reload } = useApi<{ sites: Site[] }>(
+    () => apiGet('/api/sites', { toast: false }),
+    [],
+  );
+  const sites = data?.sites ?? [];
+  const { data: projectData } = useApi<{ projects: ProjectOption[] }>(
+    () => apiGet('/api/projects', { toast: false }),
+    [],
+  );
+  const projectsList = projectData?.projects ?? [];
+
+  const [showWizard, setShowWizard] = useState(false);
+  const [themeEditor, setThemeEditor] = useState<{ site: Site; theme: SiteTheme } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [editing, setEditing] = useState<Site | null>(null);
+  const [editForm, setEditForm] = useState<EditForm | null>(null);
+  const [editErrors, setEditErrors] = useState<FieldErrors>({});
+  const [disableTarget, setDisableTarget] = useState<Site | null>(null);
+  const [toggling, setToggling] = useState(false);
+
+  const [seoEditor, setSeoEditor] = useState<Site | null>(null);
+  const [seoForm, setSeoForm] = useState<SeoForm | null>(null);
+
+  const [healthTarget, setHealthTarget] = useState<Site | null>(null);
+  const [healthResult, setHealthResult] = useState<HealthCheckResponse | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+
+  const [showImport, setShowImport] = useState(false);
+
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkLoading, setBulkLoading] = useState(false);
+
+  const table = useDataTable<Site>({
+    data: sites,
+    pageSize: 10,
+    searchText: (s) => `${s.domain} ${s.name_zh ?? ''} ${s.slug ?? ''}`,
+    sortValue: (s, key) => {
+      if (key === 'id') return s.id;
+      if (key === 'domain') return s.domain;
+      if (key === 'name_zh') return s.name_zh ?? '';
+      if (key === 'status') return s.status;
+      return null;
+    },
+    initialSort: { key: 'id', dir: 'asc' },
+  });
+
+  async function saveTheme() {
+    if (!themeEditor) return;
+    setSaving(true);
+    try {
+      await apiPatch(`/api/sites/${themeEditor.site.id}`, { theme_json: themeEditor.theme });
+      showToast('主题已保存', 'success');
+      setThemeEditor(null);
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理。
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function startEdit(s: Site) {
+    setEditing(s);
+    setEditForm({
+      domain: s.domain,
+      www_domain: s.www_domain ?? '',
+      download_domain: s.download_domain ?? '',
+      name_zh: s.name_zh ?? '',
+      brand_name: s.brand_name ?? '',
+      locale: s.locale ?? 'zh-CN',
+      logo_url: s.logo_url ?? '',
+    });
+    setEditErrors({});
+  }
+
+  async function saveEdit() {
+    if (!editing || !editForm) return;
+    const errs = validateFields({ domain: editForm.domain }, [req('domain', '域名')]);
+    setEditErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setSaving(true);
+    try {
+      await apiPatch(`/api/sites/${editing.id}`, {
+        domain: editForm.domain,
+        www_domain: editForm.www_domain || null,
+        download_domain: editForm.download_domain || null,
+        name_zh: editForm.name_zh || null,
+        brand_name: editForm.brand_name || null,
+        locale: editForm.locale,
+        logo_url: editForm.logo_url || null,
+      });
+      showToast('站点已更新', 'success');
+      setEditing(null);
+      setEditForm(null);
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理。
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleStatus() {
+    if (!disableTarget) return;
+    setToggling(true);
+    try {
+      const next = disableTarget.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
+      await apiPatch(`/api/sites/${disableTarget.id}`, { status: next });
+      showToast(next === 'ACTIVE' ? '站点已启用' : '站点已停用', 'success');
+      setDisableTarget(null);
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理。
+    } finally {
+      setToggling(false);
+    }
+  }
+
+  function openSeoEditor(s: Site) {
+    const seo = (s.seo_json ?? {}) as Record<string, unknown>;
+    const analytics = (s.analytics_json ?? {}) as Record<string, unknown>;
+    setSeoEditor(s);
+    setSeoForm({
+      allowGptBot: seo.allow_gptbot !== false,
+      allowOaiSearchBot: seo.allow_oai_searchbot !== false,
+      description: typeof seo.description === 'string' ? seo.description : '',
+      umamiWebsiteId: typeof analytics.umami_website_id === 'string' ? analytics.umami_website_id : '',
+      umamiScriptUrl: typeof analytics.umami_script_url === 'string' ? analytics.umami_script_url : '',
+    });
+  }
+
+  async function saveSeo() {
+    if (!seoEditor || !seoForm) return;
+    setSaving(true);
+    try {
+      await apiPatch(`/api/sites/${seoEditor.id}`, {
+        seo_json: {
+          allow_gptbot: seoForm.allowGptBot,
+          allow_oai_searchbot: seoForm.allowOaiSearchBot,
+          description: seoForm.description,
+        },
+        analytics_json: {
+          umami_website_id: seoForm.umamiWebsiteId,
+          umami_script_url: seoForm.umamiScriptUrl,
+        },
+      });
+      showToast('SEO/分析配置已保存', 'success');
+      setSeoEditor(null);
+      setSeoForm(null);
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理。
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runHealthCheck(s: Site) {
+    setHealthTarget(s);
+    setHealthResult(null);
+    setHealthLoading(true);
+    try {
+      const res = await apiGet<HealthCheckResponse>(`/api/sites/${s.id}/health`, { toast: false });
+      setHealthResult(res);
+    } catch (e) {
+      showToast(messageForError(e, '健康检查失败'), 'error');
+    } finally {
+      setHealthLoading(false);
+    }
+  }
+
+  function toggleSelect(id: number) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectPage() {
+    setSelected((prev) => {
+      const pageIds = table.rows.map((s) => s.id);
+      const allSelected = pageIds.length > 0 && pageIds.every((id) => prev.has(id));
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }
+
+  async function applyBulkStatus(status: 'ACTIVE' | 'DISABLED') {
+    if (selected.size === 0) return;
+    setBulkLoading(true);
+    try {
+      await apiPost('/api/sites/batch-status', { ids: Array.from(selected), status });
+      showToast(`已${status === 'ACTIVE' ? '启用' : '停用'} ${selected.size} 个站点`, 'success');
+      setSelected(new Set());
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理。
+    } finally {
+      setBulkLoading(false);
+    }
+  }
+
+  async function downloadSite(s: Site) {
+    try {
+      const res = await fetch(`/api/sites/${s.id}/export`, { method: 'GET' });
+      if (res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      if (!res.ok) {
+        let msg = '导出失败';
+        try {
+          const b = (await res.json()) as { message?: string; error?: string };
+          msg = b.message ?? b.error ?? msg;
+        } catch {
+          // 忽略非 JSON 错误体。
+        }
+        showToast(msg, 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const cd = res.headers.get('content-disposition') ?? '';
+      const m = /filename="?([^"]+)"?/.exec(cd);
+      a.download = m?.[1] ?? `${s.domain}.site-bundle.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('站点定义包已导出', 'success');
+    } catch (e) {
+      showToast(messageForError(e, '导出失败'), 'error');
+    }
+  }
+
+  const columns: Column<Site>[] = [
+    {
+      key: 'select',
+      header: '',
+      render: (s) => (
+        <input
+          type="checkbox"
+          checked={selected.has(s.id)}
+          onChange={() => toggleSelect(s.id)}
+          aria-label={`选择站点 ${s.domain}`}
+        />
+      ),
+    },
+    { key: 'id', header: 'ID', sortable: true, render: (s) => <span className="text-gray-500">#{s.id}</span> },
+    { key: 'domain', header: '域名', sortable: true, render: (s) => <span className="font-medium text-gray-900">{s.domain}</span> },
+    { key: 'name_zh', header: '中文名', sortable: true, render: (s) => <span className="text-gray-700">{s.name_zh ?? '-'}</span> },
+    { key: 'theme', header: '主题色', render: (s) => { const t = s.theme_json ?? DEFAULT_THEME; return <div className="flex items-center gap-1.5"><span className="inline-block h-4 w-4 rounded-full border border-gray-300" style={{ backgroundColor: t.primary }} /><span className="text-xs text-gray-500">{t.primary}</span></div>; } },
+    { key: 'status', header: '状态', sortable: true, render: (s) => <Badge variant={s.status === 'ACTIVE' ? 'success' : s.status === 'DRAFT' ? 'warning' : 'danger'}>{s.status}</Badge> },
+    {
+      key: 'actions',
+      header: '操作',
+      render: (s) => (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => startEdit(s)}>编辑</Button>
+          <Button size="sm" variant="secondary" onClick={() => setThemeEditor({ site: s, theme: { ...DEFAULT_THEME, ...(s.theme_json ?? {}) } })}>主题</Button>
+          <Button size="sm" variant="secondary" onClick={() => openSeoEditor(s)}>SEO</Button>
+          <Button size="sm" variant="secondary" onClick={() => runHealthCheck(s)}>健康检查</Button>
+          <Button size="sm" variant="secondary" onClick={() => void downloadSite(s)}>导出</Button>
+          <Button size="sm" variant={s.status === 'ACTIVE' ? 'outline' : 'secondary'} onClick={() => setDisableTarget(s)}>
+            {s.status === 'ACTIVE' ? '停用' : '启用'}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="animate-fade-in">
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">站点管理</h1>
+          <p className="mt-1 text-sm text-gray-500">管理项目下的站点与域名</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input value={table.query} onChange={(e) => table.setQuery(e.target.value)} placeholder="搜索域名 / 中文名 / Slug" className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+          <Button variant="secondary" onClick={() => setShowImport(true)}>导入站点</Button>
+          <Button onClick={() => setShowWizard(true)}>新建站点</Button>
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="py-8 text-center text-gray-500">加载中…</p>
+      ) : sites.length === 0 ? (
+        <EmptyState icon={<GlobeIcon className="h-5 w-5" />} title="暂无站点" description="创建第一个站点开始使用" />
+      ) : (
+        <>
+          {selected.size > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
+              <span className="text-sm font-medium text-blue-700">已选 {selected.size} 个站点</span>
+              <Button size="sm" variant="secondary" onClick={toggleSelectPage}>
+                {table.rows.length > 0 && table.rows.every((s) => selected.has(s.id)) ? '取消全选本页' : '全选本页'}
+              </Button>
+              <Button size="sm" onClick={() => void applyBulkStatus('ACTIVE')} loading={bulkLoading}>批量启用</Button>
+              <Button size="sm" variant="danger" onClick={() => void applyBulkStatus('DISABLED')} loading={bulkLoading}>批量停用</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>清除</Button>
+            </div>
+          )}
+          <Table columns={columns} data={table.rows} rowKey={(s) => String(s.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
+          <Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" />
+        </>
+      )}
+
+      <SiteWizardModal
+        open={showWizard}
+        projectsList={projectsList}
+        onClose={() => setShowWizard(false)}
+        onCreated={() => void reload()}
+      />
+
+      <ThemeEditorModal
+        editor={themeEditor}
+        saving={saving}
+        onClose={() => setThemeEditor(null)}
+        onChange={setThemeEditor}
+        onSave={() => void saveTheme()}
+      />
+
+      <EditSiteModal
+        site={editing}
+        form={editForm}
+        errors={editErrors}
+        saving={saving}
+        onClose={() => setEditing(null)}
+        onChange={setEditForm}
+        onSave={() => void saveEdit()}
+      />
+
+      <ConfirmDialog
+        open={!!disableTarget}
+        title={disableTarget?.status === 'ACTIVE' ? '停用站点' : '启用站点'}
+        message={disableTarget ? `确定${disableTarget.status === 'ACTIVE' ? '停用' : '启用'}站点「${disableTarget.domain}」吗?` : ''}
+        confirmText={disableTarget?.status === 'ACTIVE' ? '停用' : '启用'}
+        loading={toggling}
+        danger={disableTarget?.status === 'ACTIVE'}
+        onConfirm={() => void toggleStatus()}
+        onCancel={() => setDisableTarget(null)}
+      />
+
+      <SeoEditorModal
+        site={seoEditor}
+        form={seoForm}
+        saving={saving}
+        onClose={() => setSeoEditor(null)}
+        onChange={setSeoForm}
+        onSave={() => void saveSeo()}
+      />
+
+      <HealthCheckModal
+        site={healthTarget}
+        result={healthResult}
+        loading={healthLoading}
+        onClose={() => setHealthTarget(null)}
+        onRerun={(s) => void runHealthCheck(s)}
+      />
+
+      <ImportModal
+        open={showImport}
+        onClose={() => setShowImport(false)}
+        onImported={() => void reload()}
+      />
+    </div>
+  );
+}

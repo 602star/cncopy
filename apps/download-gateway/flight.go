@@ -1,0 +1,40 @@
+package main
+
+import (
+	"sync"
+)
+
+// fetchCoordinator 按 cache_key 协调 MISS 回源,保证同一时刻只有一个 owner fetch。
+type fetchCoordinator struct {
+	mu      sync.Mutex
+	entries map[string]*fetchEntry
+}
+
+type fetchEntry struct {
+	key  string
+	done chan struct{}
+}
+
+func newFetchCoordinator() *fetchCoordinator {
+	return &fetchCoordinator{entries: make(map[string]*fetchEntry)}
+}
+
+// acquire 返回 (entry, isOwner)。isOwner=true 表示调用者应执行回源;否则为 waiter。
+func (c *fetchCoordinator) acquire(key string) (*fetchEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[key]; ok {
+		return e, false
+	}
+	e := &fetchEntry{key: key, done: make(chan struct{})}
+	c.entries[key] = e
+	return e, true
+}
+
+// release 唤醒等待者并移除 entry。仅 owner 调用,close 恰好一次。
+func (c *fetchCoordinator) release(e *fetchEntry) {
+	close(e.done)
+	c.mu.Lock()
+	delete(c.entries, e.key)
+	c.mu.Unlock()
+}

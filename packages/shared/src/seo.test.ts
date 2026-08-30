@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml, escapeXml } from './seo';
+
+test('robots.txt disallows sensitive paths', () => {
+  const txt = buildRobotsTxt({ allowGptBot: true, allowOaiSearchBot: true, sitemapUrl: 'https://a.cn/sitemap.xml' });
+  assert.match(txt, /User-agent: \*/);
+  assert.match(txt, /Disallow: \/go\//);
+  assert.match(txt, /Disallow: \/api\//);
+  assert.match(txt, /Disallow: \/d\//);
+  assert.match(txt, /Disallow: \/admin/);
+  assert.match(txt, /Disallow: \/redeem/);
+  assert.match(txt, /Sitemap: https:\/\/a\.cn\/sitemap\.xml/);
+});
+
+test('robots.txt blocks AI bots when disallowed', () => {
+  const txt = buildRobotsTxt({ allowGptBot: false, allowOaiSearchBot: false, sitemapUrl: 'https://a.cn/sitemap.xml' });
+  assert.match(txt, /User-agent: GPTBot\nDisallow: \//);
+  assert.match(txt, /User-agent: OAI-SearchBot\nDisallow: \//);
+});
+
+test('robots.txt allows AI bots by default', () => {
+  const txt = buildRobotsTxt({ allowGptBot: true, allowOaiSearchBot: true, sitemapUrl: 'https://a.cn/sitemap.xml' });
+  assert.doesNotMatch(txt, /User-agent: GPTBot/);
+});
+
+test('sitemap XML escapes and formats entries', () => {
+  const xml = buildSitemapXml([
+    { loc: 'https://a.cn/', lastmod: '2026-08-16' },
+    { loc: 'https://a.cn/download?a=1&b=2' },
+  ]);
+  assert.match(xml, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+  assert.match(xml, /<loc>https:\/\/a\.cn\/<\/loc>/);
+  assert.match(xml, /<lastmod>2026-08-16<\/lastmod>/);
+  assert.match(xml, /<loc>https:\/\/a\.cn\/download\?a=1&amp;b=2<\/loc>/);
+});
+
+test('escapeXml escapes special chars', () => {
+  assert.equal(escapeXml('<a href="x">&</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;');
+});
+
+test('llms.txt lists main pages', () => {
+  const txt = buildLlmsTxt({ siteName: 'Demo 中文站', description: '官方下载', baseUrl: 'https://a.cn/' });
+  assert.match(txt, /# Demo 中文站/);
+  assert.match(txt, /- \[下载\]\(https:\/\/a\.cn\/download\)/);
+  assert.match(txt, /- \[更新日志\]\(https:\/\/a\.cn\/releases\)/);
+});

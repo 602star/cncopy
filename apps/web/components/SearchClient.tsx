@@ -1,0 +1,199 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Badge } from '@cncopy/ui';
+
+interface SearchHit {
+  type: 'release' | 'asset' | 'faq';
+  title: string;
+  snippet: string;
+  href: string;
+}
+
+const TYPE_LABEL: Record<SearchHit['type'], string> = {
+  release: '版本',
+  asset: '文件',
+  faq: 'FAQ',
+};
+
+const TYPE_VARIANT: Record<SearchHit['type'], 'info' | 'success' | 'default'> = {
+  release: 'info',
+  asset: 'success',
+  faq: 'default',
+};
+
+const SUGGESTIONS = ['Windows', 'macOS', '版本', '安装', '常见问题'];
+
+/** 将命中文本中的关键词高亮(不区分大小写)。 */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const q = query.trim();
+  if (!q) return <>{text}</>;
+  const lower = text.toLowerCase();
+  const ql = q.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let i = 0;
+  let idx = lower.indexOf(ql);
+  let key = 0;
+  while (idx !== -1) {
+    if (idx > i) parts.push(<span key={key++}>{text.slice(i, idx)}</span>);
+    parts.push(
+      <mark key={key++} className="rounded bg-[var(--color-accent)]/30 px-0.5 text-[var(--color-foreground)]">
+        {text.slice(idx, idx + q.length)}
+      </mark>,
+    );
+    i = idx + q.length;
+    idx = lower.indexOf(ql, i);
+  }
+  if (i < text.length) parts.push(<span key={key++}>{text.slice(i)}</span>);
+  return <>{parts}</>;
+}
+
+export default function SearchClient() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const initialQuery = params.get('q') ?? '';
+
+  const [query, setQuery] = useState(initialQuery);
+  const [results, setResults] = useState<SearchHit[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(initialQuery.length > 0);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  async function doSearch(q: string) {
+    if (!q.trim()) {
+      setResults([]);
+      setSearched(false);
+      return;
+    }
+    setLoading(true);
+    setSearched(true);
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+      if (!res.ok) throw new Error('search_failed');
+      const data = (await res.json()) as { results: SearchHit[] };
+      setResults(data.results ?? []);
+    } catch {
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // 初始 query(如从 URL 进入)立即检索。
+  useEffect(() => {
+    if (initialQuery.trim()) void doSearch(initialQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
+
+  // 输入防抖。
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      if (query.trim()) {
+        void doSearch(query);
+        const sp = new URLSearchParams();
+        sp.set('q', query.trim());
+        router.replace(`/search?${sp.toString()}`, { scroll: false });
+      } else {
+        setResults([]);
+        setSearched(false);
+        router.replace('/search', { scroll: false });
+      }
+    }, 300);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
+  return (
+    <div>
+      <div className="mb-6">
+        <div className="relative">
+          <svg
+            className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--color-muted-foreground)]"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"
+            />
+          </svg>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索版本、下载文件或常见问题…"
+            autoFocus
+            className="w-full rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] py-3 pl-11 pr-4 text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+          />
+        </div>
+      </div>
+
+      {loading && <p className="text-sm text-[var(--color-muted-foreground)]">搜索中…</p>}
+
+      {!loading && searched && results && (
+        <>
+          <p className="mb-4 text-sm text-[var(--color-muted-foreground)]">
+            找到 {results.length} 条结果
+          </p>
+          {results.length === 0 ? (
+            <div className="py-8 text-center">
+              <p className="text-[var(--color-muted-foreground)]">
+                未找到与「{query.trim()}」相关的内容。
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <span className="text-xs text-[var(--color-muted-foreground)]">试试:</span>
+                {SUGGESTIONS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setQuery(s)}
+                    className="rounded-md border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {results.map((hit, i) => (
+                <li key={`${hit.type}-${i}`}>
+                  <Link
+                    href={hit.href}
+                    className="block rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 no-underline transition-colors hover:border-[var(--color-primary)]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Badge variant={TYPE_VARIANT[hit.type]}>{TYPE_LABEL[hit.type]}</Badge>
+                      <span className="font-semibold text-[var(--color-foreground)]">
+                        <Highlight text={hit.title} query={query} />
+                      </span>
+                    </div>
+                    {hit.snippet && (
+                      <p className="mt-1.5 text-sm text-[var(--color-muted-foreground)]">
+                        <Highlight text={hit.snippet} query={query} />
+                      </p>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      {!loading && !searched && (
+        <p className="py-8 text-center text-sm text-[var(--color-muted-foreground)]">
+          输入关键词开始搜索。
+        </p>
+      )}
+    </div>
+  );
+}

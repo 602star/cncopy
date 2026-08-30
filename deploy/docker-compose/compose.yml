@@ -1,0 +1,101 @@
+# 本地编排(依据 V1_IMPLEMENTATION_PLAN.md §16.3;M11 起数据层统一为 SQLite 单文件)
+#
+#   core      : migrate + web + admin   (共享 SQLite 文件,无需 DB 服务器)
+#   download  : download-gateway        (repo 只读 + 事件读写,共享同一 SQLite)
+#   analytics : 已移除(umami 依赖 Postgres;V1 统计用内置事件 + 外部 Umami 脚本)
+#
+# 启动:
+#   docker compose --profile core up -d
+#   docker compose --profile core --profile download up -d
+#
+# 数据层为单文件 SQLite(/data/cncopy.db),以 bind mount ../../data:/data 共享;单节点部署。
+# migrate 为一次性服务:已有 migration 时幂等跳过;新增 migration 后需
+#   docker compose up --force-recreate migrate  再拉起服务。
+# 各服务 env_file 可选加载仓库根 .env(不存在时跳过),DATABASE_URL 有容器内默认值。
+
+services:
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker-compose/migrate.Dockerfile
+    profiles: ["core"]
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      DATABASE_URL: file:/data/cncopy.db
+    volumes:
+      - ../../data:/data
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    profiles: ["core"]
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      DATABASE_URL: file:/data/cncopy.db
+    # 覆盖 Dockerfile 的 nextjs(uid 1001)为 root,便于与 migrate(root)共享 SQLite 文件写入。
+    user: "0:0"
+    volumes:
+      - ../../data:/data
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  admin:
+    build:
+      context: ../..
+      dockerfile: apps/admin/Dockerfile
+    profiles: ["core"]
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      DATABASE_URL: file:/data/cncopy.db
+    # 覆盖 Dockerfile 的 nextjs(uid 1001)为 root,便于与 migrate(root)共享 SQLite 文件写入。
+    user: "0:0"
+    volumes:
+      - ../../data:/data
+    ports:
+      - "3001:3001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: apps/download-gateway/Dockerfile
+    profiles: ["download"]
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      GATEWAY_PORT: "8080"
+      # 共享 core profile 的 SQLite 控制库(repo 只读 _query_only=1 + 事件连接读写)。
+      GATEWAY_DATABASE_URL: file:/data/cncopy.db
+      # 本地开发默认值;生产必须替换为强随机值(与 web 共用同一签名密钥)。
+      TICKET_SIGNING_SECRET: dev-ticket-signing-secret
+      TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
+      CACHE_ROOT: /var/cache/release-gateway
+      CACHE_META_DB: /var/cache/release-gateway/cache.db
+      # GeoIP(容器内路径,data 已挂载到 /data);未放置 mmdb 时删除对应行使统计自动禁用
+      GEOIP_DB: /data/GeoLite2-Country.mmdb
+      GEOIP_CITY_DB: /data/GeoLite2-City.mmdb
+      GEOIP_ASN_DB: /data/GeoLite2-ASN.mmdb
+    volumes:
+      - ../../data:/data
+      - gateway-cache:/var/cache/release-gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  gateway-cache:

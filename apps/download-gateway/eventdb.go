@@ -1,0 +1,39 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// openEventDB 打开用于写 download_sessions / download_events 的数据库连接。
+//
+// 与只读仓库不同,这里需要写权限。V1 只支持 SQLite 单文件;postgres:// 前缀明确拒绝。
+func openEventDB(databaseURL string) (*sql.DB, error) {
+	if isPostgresURL(databaseURL) {
+		return nil, errors.New("unsupported event DB: SQLite only (postgres is not used)")
+	}
+	return openSQLiteEventDB(databaseURL)
+}
+
+func openSQLiteEventDB(databaseURL string) (*sql.DB, error) {
+	path, err := sqlitePath(databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	dsn := fmt.Sprintf("%s?_busy_timeout=5000&_journal_mode=WAL", path)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite 单写者,限制并发避免锁竞争(§22.14)。
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
