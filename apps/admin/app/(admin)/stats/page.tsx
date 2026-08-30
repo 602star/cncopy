@@ -505,7 +505,9 @@ export default function StatsPage() {
             <Card>
               <h2 className="mb-3 text-sm font-semibold text-gray-700">国家/地区分布</h2>
               {countryData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据(需配置 GEOIP_DB)</p>
+                <p className="py-6 text-center text-sm text-gray-400">
+                  {data.downloads.total === 0 ? '暂无下载数据' : '暂无国家数据(需配置 GEOIP_DB)'}
+                </p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={countryData} layout="vertical" margin={{ top: 4, right: 24, left: 24, bottom: 0 }}>
@@ -525,7 +527,9 @@ export default function StatsPage() {
             <Card>
               <h2 className="mb-3 text-sm font-semibold text-gray-700">城市分布</h2>
               {cityData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据(需配置 GEOIP_CITY_DB)</p>
+                <p className="py-6 text-center text-sm text-gray-400">
+                  {data.downloads.total === 0 ? '暂无下载数据' : '暂无城市数据(需配置 GEOIP_CITY_DB)'}
+                </p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={cityData} layout="vertical" margin={{ top: 4, right: 24, left: 24, bottom: 0 }}>
@@ -542,7 +546,9 @@ export default function StatsPage() {
             <Card>
               <h2 className="mb-3 text-sm font-semibold text-gray-700">运营商 / ASN</h2>
               {asnOrgData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据(需配置 GEOIP_ASN_DB)</p>
+                <p className="py-6 text-center text-sm text-gray-400">
+                  {data.downloads.total === 0 ? '暂无下载数据' : '暂无运营商数据(需配置 GEOIP_ASN_DB)'}
+                </p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={asnOrgData} layout="vertical" margin={{ top: 4, right: 24, left: 24, bottom: 0 }}>
