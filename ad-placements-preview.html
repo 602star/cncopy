@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>广告位打磨 · 可视化测试效果</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --border: #e5e7eb;
+    --text: #111827;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --ad-bg1: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    --ad-bg2: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+    --ad-bg3: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+    --ad-bg4: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+    --ad-bg5: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+    --badge: rgba(0,0,0,.55);
+    --skeleton: #eef0f3;
+  }
+  [data-theme="dark"] {
+    --bg: #0f1115;
+    --card: #1a1d24;
+    --border: #2a2e38;
+    --text: #e5e7eb;
+    --muted: #9ca3af;
+    --accent: #60a5fa;
+    --badge: rgba(255,255,255,.35);
+    --skeleton: #232733;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+    transition: background .2s, color .2s;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .toggle { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .toggle button {
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px;
+  }
+  .toggle button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .section { margin-top: 36px; }
+  .section h2 { font-size: 15px; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
+  .section .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .tag {
+    display: inline-flex; align-items: center; font-size: 11px; font-weight: 600;
+    background: var(--accent); color: #fff; border-radius: 999px; padding: 2px 8px;
+  }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+
+  /* ---- 页面场景 mock ---- */
+  .page-mock {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.04);
+  }
+  .page-mock .pm-head {
+    padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 12px;
+    color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+  }
+  .pm-body { padding: 14px; }
+  .skeleton-line { height: 10px; border-radius: 6px; background: var(--skeleton); margin-bottom: 8px; }
+  .skeleton-line.w60 { width: 60%; }
+  .skeleton-line.w40 { width: 40%; }
+  .btn-mock {
+    display: inline-block; background: var(--accent); color: #fff; font-size: 12px;
+    padding: 6px 14px; border-radius: 8px; margin-top: 4px;
+  }
+  .channels { display: flex; flex-direction: column; gap: 6px; }
+  .channel { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12px; color: var(--muted); }
+  .channel .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+
+  /* ---- 广告单元组件 ---- */
+  .adunit { position: relative; border-radius: 10px; overflow: hidden; }
+  .adunit .ad-badge {
+    position: absolute; top: 6px; right: 6px; z-index: 2;
+    background: var(--badge); color: #fff; font-size: 10px; font-weight: 600;
+    padding: 1px 6px; border-radius: 4px; backdrop-filter: blur(2px); letter-spacing: .5px;
+  }
+  .adunit .ad-creative {
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    font-weight: 700; letter-spacing: .5px; text-shadow: 0 1px 2px rgba(0,0,0,.18);
+    width: 100%;
+  }
+  .adunit .ad-creative .brand { display: flex; align-items: center; gap: 10px; }
+  .adunit .ad-creative .logo {
+    width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,.28);
+    display: flex; align-items: center; justify-content: center; font-size: 17px; flex: none;
+  }
+  .adunit .ad-creative .copy { text-align: left; }
+  .adunit .ad-creative .copy .t { font-size: 15px; }
+  .adunit .ad-creative .copy .s { font-size: 11px; opacity: .85; font-weight: 500; }
+  .adunit.banner .ad-creative { flex-direction: row; }
+  .adunit.box .ad-creative { flex-direction: column; text-align: center; }
+  .adunit.box .ad-creative .copy { text-align: center; }
+
+  /* 状态:loading */
+  .adunit.loading .ad-creative { background: var(--skeleton); color: transparent; text-shadow: none; }
+  .adunit.loading .ad-creative * { visibility: hidden; }
+  .adunit.loading .ad-creative::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent);
+    animation: shimmer 1.4s infinite; background-size: 200% 100%;
+  }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+  /* 状态:破图 */
+  .adunit.broken .ad-creative {
+    background: var(--skeleton); color: var(--muted); font-weight: 500; text-shadow: none;
+  }
+
+  /* 标注 */
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .legend span { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; }
+
+  .anatomy { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .anatomy .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .anatomy .card .cap { font-size: 12px; color: var(--muted); margin-bottom: 8px; font-weight: 600; }
+
+  .checklist { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  .checklist li {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; font-size: 13px; display: flex; gap: 10px; align-items: flex-start;
+  }
+  .checklist li .k { color: var(--accent); font-weight: 700; flex: none; }
+  .checklist li .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <h1>广告位打磨 · 可视化测试效果</h1>
+      <div class="sub">AdUnit 组件重塑 + 7 个标准广告位场景渲染（亮/暗主题）</div>
+    </div>
+    <div class="toggle">
+      <span>主题</span>
+      <button id="btnLight" class="active" onclick="setTheme('light')">亮色</button>
+      <button id="btnDark" onclick="setTheme('dark')">暗色</button>
+    </div>
+  </div>
+
+  <!-- ============ 组件解剖 ============ -->
+  <div class="section">
+    <h2><span class="tag">B 阶段</span>广告单元组件（AdUnit）状态</h2>
+    <p class="hint">统一结构：合规「广告」角标 + 创意图 + 预留高度占位。四种状态全覆盖。</p>
+    <div class="anatomy">
+      <div class="card">
+        <div class="cap">正常 · 横幅 728×90（banner）</div>
+        <div class="adunit banner" style="height:90px">
+          <span class="ad-badge">广告</span>
+          <div class="ad-creative" style="height:90px; background:var(--ad-bg1)">
+            <div class="brand">
+              <div class="logo">🚀</div>
+              <div class="copy"><div class="t">星云加速器 Pro</div><div class="s">下载提速 3 倍 · 限时 5 折</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cap">正常 · 盒子 300×250（box，侧栏）</div>
+        <div class="adunit box" style="height:250px">
+          <span class="ad-badge">广告</span>
+          <div class="ad-creative" style="height:250px; background:var(--ad-bg2)">
+            <div class="brand">
+              <div class="logo">🎮</div>
+              <div class="copy"><div class="t">极速云盘会员</div><div class="s">年费立减 ¥80</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cap">加载中（占位防 CLS）</div>
+        <div class="adunit banner loading" style="height:90px">
+          <span class="ad-badge">广告</span>
+          <div class="ad-creative" style="height:90px; background:var(--ad-bg1)">
+            <div class="brand"><div class="logo">🚀</div><div class="copy"><div class="t">占位</div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cap">破图兜底（onError 静默隐藏）</div>
+        <div class="adunit banner broken" style="height:90px">
+          <span class="ad-badge">广告</span>
+          <div class="ad-creative" style="height:90px">创意加载失败，已隐藏</div>
+        </div>
+      </div>
+    </div>
+    <div class="legend">
+      <span>✅ 合规角标「广告」</span>
+      <span>✅ loading="lazy" 懒加载</span>
+      <span>✅ min-height 占位防 CLS</span>
+      <span>✅ 破图 onError 兜底</span>
+    </div>
+  </div>
+
+  <!-- ============ 7 个场景 ============ -->
+  <div class="section">
+    <h2><span class="tag">A 阶段</span>7 个标准广告位 · 页面场景渲染</h2>
+    <p class="hint">在真实页面语境中预览广告位的落点与高度预留（含此前未接通的 3 个 slot）。</p>
+    <div class="grid">
+
+      <!-- HOME_AFTER_HERO -->
+      <div class="page-mock">
+        <div class="pm-head"><span>🏠 首页 · HOME_AFTER_HERO</span><span class="tag" style="background:var(--muted)">已接通</span></div>
+        <div class="pm-body">
+          <div class="skeleton-line" style="height:16px; width:70%"></div>
+          <div class="skeleton-line w60"></div>
+          <div class="skeleton-line w40"></div>
+          <div class="btn-mock">立即下载</div>
+          <div style="height:14px"></div>
+          <div class="adunit banner" style="height:90px">
+            <span class="ad-badge">广告</span>
+            <div class="ad-creative" style="height:90px; background:var(--ad-bg1)">
+              <div class="brand"><div class="logo">🚀</div><div class="copy"><div class="t">星云加速器 Pro</div><div class="s">下载提速 3 倍</div></div></div>
+            </div>
+          </div>
+          <div style="height:6px"></div>
+          <div class="skeleton-line w60"></div>
+        </div>
+      </div>
+
+      <!-- HOME_BEFORE_DOWNLOAD -->
+      <div class="page-mock">
+        <div class="pm-head"><span>🏠 首页 · HOME_BEFORE_DOWNLOAD</span><span class="tag" style="background:#f59e0b">待接通</span></div>
+        <div class="pm-body">
+          <div class="skeleton-line w60"></div>
+          <div class="skeleton-line w40"></div>
+          <div style="height:10px"></div>
+          <div class="adunit banner" style="height:90px">
+            <span class="ad-badge">广告</span>
+            <div class="ad-creative" style="height:90px; background:var(--ad-bg3)">
+              <div class="brand"><div class="logo">🔒</div><div class="copy"><div class="t">安心下载 · 无捆绑</div><div class="s">纯净安装包</div></div></div>
+            </div>
+          </div>
+          <div style="height:10px"></div>
+          <div class="btn-mock">立即下载</div>
+        </div>
+      </div>
+
+      <!-- DOWNLOAD_TOP -->
+      <div class="page-mock">
+        <div class="pm-head"><span>⬇️ 下载页 · DOWNLOAD_TOP</span><span class="tag" style="background:var(--muted)">已接通</span></div>
+        <div class="pm-body">
+          <div class="skeleton-line" style="height:14px; width:55%"></div>
+          <div class="adunit banner" style="height:90px">
+            <span class="ad-badge">广告</span>
+            <div class="ad-creative" style="height:90px; background:var(--ad-bg4)">
+              <div class="brand"><div class="logo">⚡</div><div class="copy"><div class="t">会员下载通道</div><div class="s">不限速 · 免等待</div></div></div>
+            </div>
+          </div>
+          <div class="channels" style="margin-top:12px">
+            <div class="channel"><span class="dot"></span>官方直链 · 高速</div>
+            <div class="channel"><span class="dot"></span>网盘备用 · 稳定</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DOWNLOAD_AFTER_CHANNELS -->
+      <div class="page-mock">
+        <div class="pm-head"><span>⬇️ 下载页 · DOWNLOAD_AFTER_CHANNELS</span><span class="tag" style="background:#f59e0b">待接通</span></div>
+        <div class="pm-body">
+          <div class="channels">
+            <div class="channel"><span class="dot"></span>官方直链 · 高速</div>
+            <div class="channel"><span class="dot"></span>网盘备用 · 稳定</div>
+            <div class="channel"><span class="dot"></span>镜像节点 · 华北</div>
+          </div>
+          <div style="height:12px"></div>
+          <div class="adunit banner" style="height:90px">
+            <span class="ad-badge">广告</span>
+            <div class="ad-creative" style="height:90px; background:var(--ad-bg2)">
+              <div class="brand"><div class="logo">🛡️</div><div class="copy"><div class="t">系统安全卫士</div><div class="s">下载后先查毒</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RELEASE_AFTER_INFO -->
+      <div class="page-mock">
+        <div class="pm-head"><span>📦 发布详情 · RELEASE_AFTER_INFO</span><span class="tag" style="background:var(--muted)">已接通</span></div>
+        <div class="pm-body">
+          <div class="skeleton-line" style="height:14px; width:50%"></div>
+          <div class="skeleton-line w60"></div>
+          <div class="skeleton-line w40"></div>
+          <div style="height:12px"></div>
+          <div class="adunit banner" style="height:90px">
+            <span class="ad-badge">广告</span>
+            <div class="ad-creative" style="height:90px; background:var(--ad-bg1)">
+              <div class="brand"><div class="logo">📈</div><div class="copy"><div class="t">新版本首发提醒</div><div class="s">第一时间获取更新</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RELEASE_SIDEBAR -->
+      <div class="page-mock">
+        <div class="pm-head"><span>📦 发布详情 · RELEASE_SIDEBAR</span><span class="tag" style="background:#f59e0b">待接通</span></div>
+        <div class="pm-body" style="display:flex; gap:12px">
+          <div style="flex:1">
+            <div class="skeleton-line" style="height:14px; width:70%"></div>
+            <div class="skeleton-line w60"></div>
+            <div class="skeleton-line w60"></div>
+            <div class="skeleton-line w40"></div>
+            <div class="skeleton-line w40"></div>
+          </div>
+          <div style="flex:none; width:150px">
+            <div class="adunit box" style="height:250px">
+              <span class="ad-badge">广告</span>
+              <div class="ad-creative" style="height:250px; background:var(--ad-bg5)">
+                <div class="brand"><div class="logo">🎁</div><div class="copy"><div class="t">限时福利</div><div class="s">点击领取</div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FOOTER_PROMO -->
+      <div class="page-mock">
+        <div class="pm-head"><span>📄 页脚 · FOOTER_PROMO</span><span class="tag" style="background:var(--muted)">已接通</span></div>
+        <div class="pm-body">
+          <div class="skeleton-line w60"></div>
+          <div class="skeleton-line w40"></div>
+          <div style="height:12px"></div>
+          <div class="adunit banner" style="height:90px">
+            <span class="ad-badge">广告</span>
+            <div class="ad-creative" style="height:90px; background:var(--ad-bg3)">
+              <div class="brand"><div class="logo">☁️</div><div class="copy"><div class="t">云备份 · 自动同步</div><div class="s">免费 15GB</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ============ 重构方案 ============ -->
+  <div class="section">
+    <h2><span class="tag">方案</span>三阶段重构清单</h2>
+    <p class="hint">小步可回滚，每阶段独立验证。</p>
+    <ul class="checklist">
+      <li><span class="k">A1</span><div><b>激活 weight 加权随机</b><br><span class="muted">同优先级广告按 weight 概率轮播，替换当前「永远取 id 最小」。</span></div></li>
+      <li><span class="k">A2</span><div><b>激活 page_rule / device_rule</b><br><span class="muted">路径 glob 匹配 + UA 设备（mobile/desktop/tablet）过滤，让「规则」列名副其实。</span></div></li>
+      <li><span class="k">A3</span><div><b>接入 ad_slots.enabled + allowed_formats</b><br><span class="muted">slot 级开关与格式白名单生效，补齐 3 个未接通 slot。</span></div></li>
+      <li><span class="k">B1</span><div><b>AdUnit 渲染打磨</b><br><span class="muted">合规「广告」角标、lazy、onError 兜底、min-height 防 CLS、响应式宽度。</span></div></li>
+      <li><span class="k">C1</span><div><b>admin 广告位定义视图</b><br><span class="muted">可视化 7 个 slot 的高度/格式/开关，替代硬编码 SLOT_OPTIONS；投放表单加实时预览。</span></div></li>
+    </ul>
+  </div>
+
+</div>
+
+<script>
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+    document.getElementById('btnLight').classList.toggle('active', t === 'light');
+    document.getElementById('btnDark').classList.toggle('active', t === 'dark');
+  }
+</script>
+</body>
+</html>

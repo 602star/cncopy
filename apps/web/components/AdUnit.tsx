@@ -1,19 +1,23 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ResolvedAd } from '@cncopy/db';
 
 /**
- * 广告位组件(依据 §24.4 / §24.5):
+ * 广告位组件(依据 §24.4 / §24.5 / spec §12.4):
  * - 只渲染 INTERNAL/IMAGE 广告,reserved_height 预留高度避免 CLS;
+ * - 固定高度 + 图片 object-contain 保持比例、不拉伸;
+ * - 右上角「广告」标识,与下载按钮视觉区分(合规);
+ * - loading=lazy 懒加载,破图 onError 静默隐藏;
  * - 点击走平台跳转以记录 click 事件;
- * - 客户端用 IntersectionObserver 在广告 ≥50% 可见且持续 ≥1s 时上报一次 viewable。
+ * - 客户端 IntersectionObserver 在广告 ≥50% 可见且持续 ≥1s 时上报一次 viewable。
  */
 export default function AdUnit({ ad }: { ad: ResolvedAd }) {
   const height = ad.reservedHeight ?? 90;
   const containerRef = useRef<HTMLDivElement>(null);
   const firedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [broken, setBroken] = useState(false);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -61,33 +65,37 @@ export default function AdUnit({ ad }: { ad: ResolvedAd }) {
     };
   }, [ad.placementId]);
 
+  // 破图静默隐藏(不占用预留高度)。
+  if (broken) return null;
+
+  const img = (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={ad.imageUrl}
+      alt={ad.alt}
+      loading="lazy"
+      onError={() => setBroken(true)}
+      className="h-full w-full object-contain"
+    />
+  );
+
   return (
     <div
       ref={containerRef}
-      className="my-4 flex items-center justify-center overflow-hidden"
+      className="relative my-4 flex items-center justify-center overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)]"
       style={{ height }}
-      aria-label="推广"
+      aria-label="广告"
     >
+      {/* 广告合规标识 */}
+      <span className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-sm bg-[var(--color-background)]/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--color-muted-foreground)] backdrop-blur-sm">
+        广告
+      </span>
       {ad.targetUrl ? (
-        <a
-          href={`/go/ad/${ad.placementId}`}
-          rel="sponsored noopener"
-          className="block h-full"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={ad.imageUrl}
-            alt={ad.alt}
-            className="h-full max-w-full object-contain"
-          />
+        <a href={`/go/ad/${ad.placementId}`} rel="sponsored noopener" className="block h-full w-full">
+          {img}
         </a>
       ) : (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={ad.imageUrl}
-          alt={ad.alt}
-          className="h-full max-w-full object-contain"
-        />
+        img
       )}
     </div>
   );

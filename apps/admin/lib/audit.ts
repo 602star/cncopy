@@ -17,6 +17,7 @@ export interface AuditInput {
     | 'redeem_code'
     | 'ad_campaign'
     | 'ad_placement'
+    | 'ad_slot'
     | 'asset_distribution'
     | 'release'
     | 'gateway_node'

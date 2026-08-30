@@ -21,7 +21,7 @@
     "verify:backup": "tsx src/verify-backup.ts",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/schema.test.ts src/redeem.test.ts"
+    "test": "node --import tsx --test src/schema.test.ts src/redeem.test.ts src/ads.test.ts"
   },
   "dependencies": {
     "@cncopy/shared": "workspace:*",

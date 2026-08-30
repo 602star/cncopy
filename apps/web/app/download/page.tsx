@@ -62,7 +62,7 @@ export default async function DownloadPage() {
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.download.intro}</p>
       ) : null}
 
-      <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_TOP} />
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_TOP} path="/download" />
 
       {content.download.notes.length > 0 ? (
         <ul className="mb-6 space-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 text-sm text-[var(--color-muted-foreground)]">
@@ -97,6 +97,9 @@ export default async function DownloadPage() {
           <p className="text-[var(--color-muted-foreground)]">网盘下载：暂未提供</p>
         )}
       </section>
+
+      {/* 下载渠道后(引流) */}
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_AFTER_CHANNELS} path="/download" />
 
       <section className="mt-6">
         <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">

@@ -40,6 +40,15 @@ interface AdPlacement {
   device_rule: string | null;
 }
 
+interface AdSlot {
+  id: number;
+  slot_key: string;
+  name: string;
+  allowed_formats: string[] | null;
+  reserved_height: number | null;
+  enabled: boolean;
+}
+
 type CampaignForm = {
   name: string;
   target_url: string;
@@ -59,23 +68,20 @@ type PlacementForm = {
   device_rule: string;
 };
 
+type SlotForm = {
+  name: string;
+  reserved_height: string;
+  allowed_formats: string;
+};
+
 interface ProjectSite {
   id: number;
   domain: string;
   name_zh: string | null;
 }
 
-const SLOT_OPTIONS = [
-  { value: 'HOME_AFTER_HERO', label: '首页 Hero 后' },
-  { value: 'HOME_BEFORE_DOWNLOAD', label: '首页下载前' },
-  { value: 'DOWNLOAD_TOP', label: '下载页顶部' },
-  { value: 'DOWNLOAD_AFTER_CHANNELS', label: '下载渠道后' },
-  { value: 'RELEASE_AFTER_INFO', label: '发布信息后' },
-  { value: 'RELEASE_SIDEBAR', label: '发布侧栏' },
-  { value: 'FOOTER_PROMO', label: '页脚推广' },
-];
-
-const SLOT_LABEL = Object.fromEntries(SLOT_OPTIONS.map((s) => [s.value, s.label]));
+// 广告位定义统一来自 /api/ad-slots(ad_slots 表),避免与 seed/enum 多处重复。
+const EMPTY_SLOT: SlotForm = { name: '', reserved_height: '90', allowed_formats: '' };
 
 function toLocalInput(iso: string | null): string {
   if (!iso) return '';
@@ -110,7 +116,7 @@ const EMPTY_PLACEMENT: PlacementForm = {
 };
 
 export default function AdsPage() {
-  const [tab, setTab] = useState<'campaigns' | 'placements'>('campaigns');
+  const [tab, setTab] = useState<'campaigns' | 'placements' | 'slots'>('campaigns');
   const [campaigns, setCampaigns] = useState<AdCampaign[]>([]);
   const [placements, setPlacements] = useState<AdPlacement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,6 +137,12 @@ export default function AdsPage() {
   const [showPlacementForm, setShowPlacementForm] = useState(false);
   const [sites, setSites] = useState<ProjectSite[]>([]);
 
+  const [slots, setSlots] = useState<AdSlot[]>([]);
+  const [slotForm, setSlotForm] = useState<SlotForm>(EMPTY_SLOT);
+  const [editingSlot, setEditingSlot] = useState<AdSlot | null>(null);
+  const [slotErrors, setSlotErrors] = useState<FieldErrors>({});
+  const [showSlotForm, setShowSlotForm] = useState(false);
+
   async function loadSites() {
     try {
       const data = await apiGet<{ sites: ProjectSite[] }>('/api/sites', { toast: false });
@@ -142,6 +154,19 @@ export default function AdsPage() {
 
   useEffect(() => {
     void loadSites();
+  }, []);
+
+  async function loadSlots() {
+    try {
+      const data = await apiGet<{ slots: AdSlot[] }>('/api/ad-slots', { toast: false });
+      setSlots(data.slots ?? []);
+    } catch {
+      // 静默。
+    }
+  }
+
+  useEffect(() => {
+    void loadSlots();
   }, []);
 
   async function loadCampaigns() {
@@ -170,7 +195,7 @@ export default function AdsPage() {
 
   useEffect(() => {
     if (tab === 'campaigns') void loadCampaigns();
-    else void loadPlacements();
+    else if (tab === 'placements') void loadPlacements();
   }, [tab]);
 
   async function submitCampaign() {
@@ -294,6 +319,61 @@ export default function AdsPage() {
     }
   }
 
+  async function toggleSlot(s: AdSlot) {
+    setBusy(true);
+    try {
+      await apiPatch(`/api/ad-slots/${encodeURIComponent(s.slot_key)}`, { enabled: !s.enabled });
+      showToast(s.enabled ? '已停用' : '已启用', 'success');
+      void loadSlots();
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitSlot() {
+    const errs = validateFields(slotForm, [
+      req('name', '名称'),
+      int('reserved_height', '预留高度'),
+    ]);
+    setSlotErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setBusy(true);
+    try {
+      const formats = slotForm.allowed_formats.split(',').map((s) => s.trim()).filter(Boolean);
+      const body = {
+        name: slotForm.name,
+        reserved_height: Number(slotForm.reserved_height) || 90,
+        allowed_formats: formats,
+      };
+      if (editingSlot) {
+        await apiPatch(`/api/ad-slots/${encodeURIComponent(editingSlot.slot_key)}`, body);
+        showToast('广告位已更新', 'success');
+      }
+      setShowSlotForm(false);
+      setEditingSlot(null);
+      setSlotForm(EMPTY_SLOT);
+      setSlotErrors({});
+      void loadSlots();
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEditSlot(s: AdSlot) {
+    setEditingSlot(s);
+    setSlotForm({
+      name: s.name,
+      reserved_height: String(s.reserved_height ?? 90),
+      allowed_formats: (s.allowed_formats ?? []).join(', '),
+    });
+    setSlotErrors({});
+    setShowSlotForm(true);
+  }
+
   function openEditCampaign(c: AdCampaign) {
     setEditingCampaign(c);
     const cr = (c.creative ?? {}) as Record<string, unknown>;
@@ -343,6 +423,7 @@ export default function AdsPage() {
       <div className="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
         <button onClick={() => setTab('campaigns')} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'campaigns' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>广告活动</button>
         <button onClick={() => setTab('placements')} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'placements' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>广告位投放</button>
+        <button onClick={() => setTab('slots')} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'slots' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>广告位定义</button>
       </div>
 
       {tab === 'campaigns' ? (
@@ -353,9 +434,10 @@ export default function AdsPage() {
           onToggle={(c) => void toggleCampaign(c)}
           onDelete={setDeleteCampaign}
         />
-      ) : (
+      ) : tab === 'placements' ? (
         <PlacementsView
           placements={placements}
+          slots={slots}
           loading={loading}
           onEdit={openEditPlacement}
           onDelete={setDeletePlacement}
@@ -366,6 +448,8 @@ export default function AdsPage() {
             setShowPlacementForm(true);
           }}
         />
+      ) : (
+        <SlotsView slots={slots} loading={loading} onEdit={openEditSlot} onToggle={(s) => void toggleSlot(s)} />
       )}
 
       {/* Campaign Form Modal */}
@@ -402,7 +486,13 @@ export default function AdsPage() {
           errors={placementErrors}
           campaigns={campaigns}
           sites={sites}
+          slots={slots}
         />
+      </Modal>
+
+      {/* Slot Form Modal */}
+      <Modal open={showSlotForm} onClose={() => setShowSlotForm(false)} title={editingSlot ? `编辑广告位 — ${editingSlot.name}` : '编辑广告位'} footer={<><Button variant="ghost" onClick={() => setShowSlotForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitSlot()}>保存</Button></>}>
+        <SlotFormFields form={slotForm} setForm={setSlotForm} errors={slotErrors} />
       </Modal>
 
       <ConfirmDialog open={!!deleteCampaign} title="删除活动" message={deleteCampaign ? `确定删除活动「${deleteCampaign.name}」吗?` : ''} confirmText="删除" loading={busy} onConfirm={() => void confirmDeleteCampaign()} onCancel={() => setDeleteCampaign(null)} />
@@ -471,13 +561,15 @@ function CampaignsView({ campaigns, loading, onEdit, onToggle, onDelete }: {
   );
 }
 
-function PlacementsView({ placements, loading, onEdit, onDelete, onCreate }: {
+function PlacementsView({ placements, slots, loading, onEdit, onDelete, onCreate }: {
   placements: AdPlacement[];
+  slots: AdSlot[];
   loading: boolean;
   onEdit: (p: AdPlacement) => void;
   onDelete: (p: AdPlacement) => void;
   onCreate: () => void;
 }) {
+  const slotName = (key: string) => slots.find((s) => s.slot_key === key)?.name ?? key;
   const table = useDataTable<AdPlacement>({
     data: placements,
     pageSize: 10,
@@ -492,7 +584,7 @@ function PlacementsView({ placements, loading, onEdit, onDelete, onCreate }: {
 
   const columns: Column<AdPlacement>[] = [
     { key: 'id', header: 'ID', sortable: true, render: (p) => <span className="text-gray-500">#{p.id}</span> },
-    { key: 'slot_key', header: '广告位', sortable: true, render: (p) => <span className="text-gray-700">{SLOT_LABEL[p.slot_key] ?? p.slot_key}</span> },
+    { key: 'slot_key', header: '广告位', sortable: true, render: (p) => <span className="text-gray-700">{slotName(p.slot_key)}</span> },
     { key: 'campaign_id', header: '活动', render: (p) => <span className="text-gray-600">#{p.campaign_id}</span> },
     { key: 'site_id', header: '站点', render: (p) => <span className="text-gray-600">#{p.site_id}</span> },
     { key: 'rules', header: '规则', render: (p) => <span className="text-xs text-gray-500">{[p.page_rule, p.device_rule].filter(Boolean).join(' · ') || '—'}</span> },
@@ -528,20 +620,77 @@ function PlacementsView({ placements, loading, onEdit, onDelete, onCreate }: {
   );
 }
 
-function PlacementFormFields({ form, setForm, errors, campaigns, sites }: {
+function PlacementFormFields({ form, setForm, errors, campaigns, sites, slots }: {
   form: PlacementForm;
   setForm: (f: PlacementForm) => void;
   errors: FieldErrors;
   campaigns: AdCampaign[];
   sites: ProjectSite[];
+  slots: AdSlot[];
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Select label="广告活动" value={form.campaign_id} error={errors.campaign_id} onChange={(e) => setForm({ ...form, campaign_id: e.target.value })} options={[{ value: '', label: '选择活动' }, ...campaigns.map((c) => ({ value: String(c.id), label: `${c.name} (#${c.id})` }))]} />
       <Select label="站点" value={form.site_id} error={errors.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} options={[{ value: '', label: '选择站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain} (#${s.id})` }))]} />
-      <Select label="广告位" value={form.slot_key} error={errors.slot_key} onChange={(e) => setForm({ ...form, slot_key: e.target.value })} options={SLOT_OPTIONS} />
+      <Select label="广告位" value={form.slot_key} error={errors.slot_key} onChange={(e) => setForm({ ...form, slot_key: e.target.value })} options={slots.map((s) => ({ value: s.slot_key, label: `${s.name} (${s.slot_key})` }))} />
       <Input label="页面规则 (可选)" value={form.page_rule} onChange={(e) => setForm({ ...form, page_rule: e.target.value })} placeholder="如 /download" />
       <Input label="设备规则 (可选)" value={form.device_rule} onChange={(e) => setForm({ ...form, device_rule: e.target.value })} placeholder="如 desktop" />
+    </div>
+  );
+}
+
+function SlotsView({ slots, loading, onEdit, onToggle }: {
+  slots: AdSlot[];
+  loading: boolean;
+  onEdit: (s: AdSlot) => void;
+  onToggle: (s: AdSlot) => void;
+}) {
+  const columns: Column<AdSlot>[] = [
+    { key: 'slot_key', header: 'Slot Key', render: (s) => <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">{s.slot_key}</code> },
+    { key: 'name', header: '名称', render: (s) => <span className="font-medium text-gray-900">{s.name}</span> },
+    { key: 'reserved_height', header: '预留高度', render: (s) => <span className="text-gray-600">{s.reserved_height ?? 90}px</span> },
+    { key: 'formats', header: '格式白名单', render: (s) => <span className="text-xs text-gray-500">{s.allowed_formats?.length ? s.allowed_formats.join(', ') : '不限'}</span> },
+    { key: 'enabled', header: '状态', render: (s) => <Badge variant={s.enabled ? 'success' : 'default'}>{s.enabled ? '启用' : '停用'}</Badge> },
+    {
+      key: 'actions',
+      header: '操作',
+      render: (s) => (
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" onClick={() => onEdit(s)}>编辑</Button>
+          <Button size="sm" variant="outline" onClick={() => onToggle(s)}>{s.enabled ? '停用' : '启用'}</Button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <Card>
+      <div className="mb-3 flex items-center justify-between">
+        <p className="text-sm text-gray-500">广告位定义（预留高度/格式白名单/开关），投放表单与前端展示均以这里为准。</p>
+      </div>
+      {loading ? (
+        <p className="py-8 text-center text-gray-500">加载中…</p>
+      ) : slots.length === 0 ? (
+        <p className="py-8 text-center text-gray-500">暂无广告位定义，请先运行 seed</p>
+      ) : (
+        <Table columns={columns} data={slots} rowKey={(s) => String(s.id)} />
+      )}
+    </Card>
+  );
+}
+
+function SlotFormFields({ form, setForm, errors }: {
+  form: SlotForm;
+  setForm: (f: SlotForm) => void;
+  errors: FieldErrors;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Input label="名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <Input label="预留高度 (px)" value={form.reserved_height} error={errors.reserved_height} onChange={(e) => setForm({ ...form, reserved_height: e.target.value })} />
+      <div className="sm:col-span-2">
+        <Input label="格式白名单 (逗号分隔，留空=不限)" value={form.allowed_formats} onChange={(e) => setForm({ ...form, allowed_formats: e.target.value })} placeholder="image" />
+      </div>
     </div>
   );
 }

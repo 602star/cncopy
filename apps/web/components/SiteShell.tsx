@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import type { ResolvedSite } from '@cncopy/site-config';
 import { buildSiteJsonLd, buildPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
 import { getAdForSlot, recordAdRendered } from '@/lib/ads';
@@ -60,10 +61,12 @@ export default async function SiteShell({
   const darkCssVars = themeDarkToCssVars(theme);
   const themeStyle = buildThemeStyle(cssVars, darkCssVars);
 
-  // 广告 best-effort
+  // 广告 best-effort(透传 UA 供 device_rule 匹配)
   let footerAd = null;
   try {
-    footerAd = await getAdForSlot(site.id, AdSlotKey.FOOTER_PROMO);
+    const h = await headers();
+    const userAgent = h.get('user-agent') ?? '';
+    footerAd = await getAdForSlot(site.id, AdSlotKey.FOOTER_PROMO, { userAgent });
     if (footerAd) void recordAdRendered(site.id, footerAd);
   } catch {
     footerAd = null;

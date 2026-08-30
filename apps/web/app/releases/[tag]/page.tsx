@@ -66,12 +66,21 @@ export default async function ReleaseDetailPage({
         </section>
       ) : null}
 
-      <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_AFTER_INFO} />
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_260px] lg:items-start lg:gap-8">
+        <div className="min-w-0">
+          <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_AFTER_INFO} path={`/releases/${encodeURIComponent(tag)}`} />
 
-      <section className="mt-6">
-        <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">下载文件</h2>
-        <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadDomain={site.downloadDomain ?? site.domain} />
-      </section>
+          <section className="mt-6">
+            <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">下载文件</h2>
+            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadDomain={site.downloadDomain ?? site.domain} />
+          </section>
+        </div>
+
+        {/* 侧栏广告(仅桌面) */}
+        <aside className="hidden lg:block">
+          <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_SIDEBAR} path={`/releases/${encodeURIComponent(tag)}`} />
+        </aside>
+      </div>
     </SiteShell>
   );
 }

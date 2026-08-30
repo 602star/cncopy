@@ -123,6 +123,13 @@ export const adPlacementCreateSchema = z.object({
 
 export const adPlacementUpdateSchema = adPlacementCreateSchema.partial();
 
+export const adSlotUpdateSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  reserved_height: z.number().int().positive().max(2000).nullish(),
+  allowed_formats: z.array(z.string().min(1).max(50)).max(20).nullish(),
+  enabled: z.boolean().optional(),
+});
+
 export const nodeCreateSchema = z.object({
   node_id: z.string().min(1).max(128).regex(/^[a-zA-Z0-9-]+$/, 'node_id 只能包含字母、数字、连字符'),
   name: z.string().min(1).max(200),

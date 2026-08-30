@@ -103,7 +103,7 @@ export default async function Home() {
       </section>
 
       {/* 最新版本 */}
-      <AdSlot siteId={site.id} slotKey={AdSlotKey.HOME_AFTER_HERO} />
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.HOME_AFTER_HERO} path="/" />
       {latest ? (
         <section className="py-10 sm:py-12">
           <SectionHeader index="01" title="最新版本" />
@@ -163,6 +163,9 @@ export default async function Home() {
           </div>
         </section>
       ) : null}
+
+      {/* 首页下载区前(合作 Banner) */}
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.HOME_BEFORE_DOWNLOAD} path="/" />
 
       {/* 快速链接 */}
       <section className="py-10 sm:py-12">

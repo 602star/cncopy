@@ -1,13 +1,23 @@
-import { and, desc, eq, gte, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lte, or } from 'drizzle-orm';
 import type { Db } from './client';
 import { adCampaigns, adEvents, adPlacements, adSlots } from './schema';
 
 /**
- * 广告读取与事件(依据 V1_IMPLEMENTATION_PLAN.md §24.4)。
+ * 广告读取与事件(依据 V1_IMPLEMENTATION_PLAN.md §24.4 / spec §12)。
  *
  * V1 只支持 INTERNAL / IMAGE 广告(creative.image_url),不开放任意脚本广告。
  * 所有查询显式按 site 作用域,防止跨租户投放。
+ *
+ * 投放解析优先级:
+ *   1. campaign enabled + 时间窗(type=internal)
+ *   2. slot enabled(slot 级上下线)
+ *   3. allowed_formats 白名单(V1 仅 image)
+ *   4. page_rule(路径匹配) / device_rule(设备匹配)
+ *   5. priority 取最高档,档内按 weight 加权轮播
  */
+
+/** V1 创意格式:仅图片 Banner,用于 ad_slots.allowed_formats 白名单匹配。 */
+export const AD_FORMAT_IMAGE = 'image' as const;
 
 export interface ResolvedAd {
   placementId: number;
@@ -19,13 +29,104 @@ export interface ResolvedAd {
   alt: string;
 }
 
-/** 为某站点 + 广告位解析一个可投放广告(按 priority 降序取第一个有效 IMAGE 广告)。 */
+export interface ResolveAdContext {
+  /** 解析基准时间,默认当前时间(便于测试注入)。 */
+  now?: Date;
+  /** 当前请求路径(不含 query),用于 page_rule 匹配;缺省时无法匹配具体路径规则。 */
+  path?: string;
+  /** 请求 User-Agent,用于 device_rule 匹配;缺省按 desktop 处理。 */
+  userAgent?: string;
+  /** 随机源,默认 Math.random(便于测试注入,保证轮播可复现)。 */
+  random?: () => number;
+}
+
+/**
+ * 设备类型判定:移动端关键词命中即 mobile,否则 desktop。
+ * 不追求覆盖全部 UA,仅满足 device_rule 的粗粒度分流需求。
+ */
+export function classifyDevice(userAgent: string): 'mobile' | 'desktop' {
+  return /mobi|android|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(userAgent)
+    ? 'mobile'
+    : 'desktop';
+}
+
+/**
+ * device_rule 匹配:逗号分隔,取值 all/mobile/desktop(大小写不敏感)。
+ * 空/未配置 = 不限。例如 `mobile`、`mobile,desktop`、`all`。
+ */
+export function matchesDeviceRule(rule: string | null | undefined, userAgent: string): boolean {
+  const r = (rule ?? '').trim().toLowerCase();
+  if (!r) return true;
+  const device = classifyDevice(userAgent);
+  const allowed = r
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return allowed.includes('all') || allowed.includes(device);
+}
+
+/** 将路径 glob(`*` 为通配符)编译为全匹配正则。 */
+function globToRegExp(pattern: string): RegExp {
+  let re = '';
+  for (const ch of pattern) {
+    if (ch === '*') re += '.*';
+    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+/**
+ * page_rule 匹配:逗号分隔的路径 glob。`*` 匹配任意串。
+ * - 空/未配置 = 不限;
+ * - `/download` 精确匹配;/releases/* 前缀通配。
+ * 有规则但无路径上下文时保守返回 false(避免把限定广告投到错误页面)。
+ */
+export function matchesPageRule(rule: string | null | undefined, path?: string): boolean {
+  const r = (rule ?? '').trim();
+  if (!r) return true;
+  const p = (path ?? '').trim();
+  if (!p) return false;
+  return r
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .some((pattern) => globToRegExp(pattern).test(p));
+}
+
+/**
+ * 按 weight 加权随机抽取一项(权重取整、下限 1)。
+ * 顺序稳定:同权重时落在靠前者概率更高,但整体分布服从权重比例。
+ */
+export function pickWeighted<T>(
+  items: T[],
+  weightOf: (item: T) => number,
+  random: () => number = Math.random,
+): T {
+  if (items.length === 0) throw new Error('pickWeighted: empty items');
+  const weights = items.map((it) => Math.max(1, Math.floor(weightOf(it)) || 1));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = random() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i]!;
+    if (r < 0) return items[i]!;
+  }
+  return items[items.length - 1]!;
+}
+
+/**
+ * 为某站点 + 广告位解析一个可投放广告:
+ * 先按启用/时间窗/slot 开关/格式白名单/页面/设备规则过滤,再按 priority 取
+ * 最高档,档内按 weight 加权轮播。
+ */
 export async function resolveAdForSlot(
   db: Db,
   siteId: number,
   slotKey: string,
-  now: Date = new Date(),
+  ctx: ResolveAdContext = {},
 ): Promise<ResolvedAd | null> {
+  const now = ctx.now ?? new Date();
+  const random = ctx.random ?? Math.random;
+
   const rows = await db
     .select({
       placement_id: adPlacements.id,
@@ -35,7 +136,13 @@ export async function resolveAdForSlot(
       type: adCampaigns.type,
       target_url: adCampaigns.target_url,
       creative: adCampaigns.creative,
+      priority: adCampaigns.priority,
+      weight: adCampaigns.weight,
+      page_rule: adPlacements.page_rule,
+      device_rule: adPlacements.device_rule,
       reserved_height: adSlots.reserved_height,
+      slot_enabled: adSlots.enabled,
+      slot_allowed_formats: adSlots.allowed_formats,
     })
     .from(adPlacements)
     .innerJoin(adCampaigns, eq(adPlacements.campaign_id, adCampaigns.id))
@@ -50,24 +157,50 @@ export async function resolveAdForSlot(
         or(isNull(adCampaigns.end_at), gte(adCampaigns.end_at, now)),
       ),
     )
-    .orderBy(desc(adCampaigns.priority), desc(adCampaigns.id));
+    .orderBy(desc(adCampaigns.priority), asc(adPlacements.id));
 
+  interface Candidate {
+    ad: ResolvedAd;
+    priority: number;
+    weight: number;
+  }
+  const candidates: Candidate[] = [];
   for (const row of rows) {
+    // slot 级开关(缺行视为启用,兼容未 seed 的历史数据)
+    if (row.slot_enabled === false) continue;
+    // 格式白名单(未配置 = 不限;V1 仅 image)
+    const formats = row.slot_allowed_formats ?? [];
+    if (formats.length > 0 && !formats.includes(AD_FORMAT_IMAGE)) continue;
+    // 页面 / 设备规则
+    if (!matchesPageRule(row.page_rule, ctx.path)) continue;
+    if (!matchesDeviceRule(row.device_rule, ctx.userAgent ?? '')) continue;
+    // 创意图片缺失则跳过(空 creative 不投放)
     const creative = (row.creative ?? {}) as Record<string, unknown>;
     const imageUrl = typeof creative.image_url === 'string' ? creative.image_url : '';
     if (!imageUrl) continue;
-    const alt = typeof creative.alt === 'string' ? creative.alt : row.name;
-    return {
-      placementId: row.placement_id,
-      campaignId: row.campaign_id,
-      slotKey: row.slot_key,
-      reservedHeight: row.reserved_height,
-      imageUrl,
-      targetUrl: row.target_url ?? '',
-      alt,
-    };
+    const alt = typeof creative.alt === 'string' ? creative.alt : (row.name ?? '');
+    candidates.push({
+      ad: {
+        placementId: row.placement_id,
+        campaignId: row.campaign_id,
+        slotKey: row.slot_key,
+        reservedHeight: row.reserved_height,
+        imageUrl,
+        targetUrl: row.target_url ?? '',
+        alt,
+      },
+      priority: row.priority,
+      weight: row.weight,
+    });
   }
-  return null;
+
+  if (candidates.length === 0) return null;
+
+  // 最高优先级档 + 档内加权轮播
+  let maxPriority = -Infinity;
+  for (const c of candidates) if (c.priority > maxPriority) maxPriority = c.priority;
+  const tier = candidates.filter((c) => c.priority === maxPriority);
+  return pickWeighted(tier, (c) => c.weight, random).ad;
 }
 
 export interface AdEventInput {

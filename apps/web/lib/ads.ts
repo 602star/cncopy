@@ -8,8 +8,12 @@ const logger = createLogger('web');
  * Web 广告薄封装:注入连接池,广告事件 best-effort(失败不影响渲染/跳转)。
  */
 
-export function getAdForSlot(siteId: number, slotKey: string): Promise<ResolvedAd | null> {
-  return resolveAdForSlot(createDb(getPool()), siteId, slotKey);
+export function getAdForSlot(
+  siteId: number,
+  slotKey: string,
+  ctx?: { path?: string; userAgent?: string },
+): Promise<ResolvedAd | null> {
+  return resolveAdForSlot(createDb(getPool()), siteId, slotKey, ctx);
 }
 
 export function getAdClickTarget(
