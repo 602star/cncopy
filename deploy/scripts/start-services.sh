@@ -60,6 +60,13 @@ ADMIN_PID=$!
 echo "$ADMIN_PID" > "$PID_DIR/admin.pid"
 info "  Admin PID: $ADMIN_PID"
 
+# ---- 启动维护巡检 Worker（独立进程，替代原先内嵌于 admin instrumentation 的调度） ----
+info "Starting maintenance worker (loop)..."
+pnpm --filter @cncopy/maintenance start > /tmp/cncopy-maintenance.log 2>&1 &
+MAINT_PID=$!
+echo "$MAINT_PID" > "$PID_DIR/maintenance.pid"
+info "  Maintenance PID: $MAINT_PID"
+
 # ---- 启动 Gateway (Go) ----
 GATEWAY_BIN="$REPO_ROOT/apps/download-gateway/bin/gateway"
 if [ ! -f "$GATEWAY_BIN" ]; then
@@ -105,6 +112,7 @@ echo "  Web:     http://localhost:$WEB_PORT"
 echo "  Admin:   http://localhost:$ADMIN_PORT/admin/login"
 echo "  Gateway: http://localhost:$GATEWAY_PORT/healthz"
 echo ""
-echo "  Logs:    /tmp/cncopy-web.log /tmp/cncopy-admin.log /tmp/cncopy-gateway.log"
+echo "  Logs:    /tmp/cncopy-web.log /tmp/cncopy-admin.log /tmp/cncopy-gateway.log /tmp/cncopy-maintenance.log"
 echo "  Stop:    bash deploy/scripts/stop-services.sh"
+echo "  Note:    GitHub 同步为 oneshot 任务，由 systemd timer（cncopy-github-sync.timer）或 cron 调度"
 echo ""
