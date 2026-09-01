@@ -6,12 +6,14 @@ import { eq } from 'drizzle-orm';
 import {
   createDb,
   createPool,
+} from '../src/index';
+import {
   findAdClickTarget,
   recordAdEvent,
   resolveAdForSlot,
   resolveAdForViewable,
   resolveSlot,
-} from '../src/index';
+} from '@cncopy/services';
 import { adCampaigns, adEvents, adPlacements, adSlots, sites, projects } from '../src/schema';
 
 /**

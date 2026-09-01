@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, type Db } from '@cncopy/db';
 import {
   isShowablePan,
   resolveGithubRedirectUrl,
@@ -7,8 +7,7 @@ import {
   type DistributionType,
   type PanProvider,
 } from '@cncopy/shared';
-import type { Db } from './client';
-import { assetDistributions, releaseAssets } from './schema';
+import { assetDistributions, releaseAssets } from '@cncopy/db';
 
 /**
  * Distribution 读取与重定向解析(依据 V1_IMPLEMENTATION_PLAN.md §20)。

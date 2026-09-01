@@ -6,10 +6,12 @@ import { eq } from 'drizzle-orm';
 import {
   createDb,
   createPool,
+} from '../src/index';
+import {
   createRedeemBatch,
   redeemCode,
   type RedeemOutcome,
-} from '../src/index';
+} from '@cncopy/services';
 import {
   downloadTickets,
   projects,

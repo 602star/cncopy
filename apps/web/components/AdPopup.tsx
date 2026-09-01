@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { ResolvedAd } from '@cncopy/db';
+import type { ResolvedAd } from '@cncopy/services';
 
 /**
  * 弹窗广告(侵入式,须克制):

@@ -1,4 +1,5 @@
-import { createDb, findAdClickTarget, recordAdEvent, resolveAdForSlot, resolveAdForViewable, resolveSlot, type ResolvedAd, type ResolvedSlot } from '@cncopy/db';
+import { createDb } from '@cncopy/db';
+import { findAdClickTarget, recordAdEvent, resolveAdForSlot, resolveAdForViewable, resolveSlot, type ResolvedAd, type ResolvedSlot } from '@cncopy/services';
 import { createLogger } from '@cncopy/shared';
 import { getPool } from './db';
 

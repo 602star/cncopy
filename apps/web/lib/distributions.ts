@@ -1,11 +1,12 @@
+import { createDb } from '@cncopy/db';
 import {
-  createDb,
   findGithubRedirectUrl,
   findPanRedirect,
   listDistributionsForAssets,
   listPanDistributionsForProject,
-} from '@cncopy/db';
-import type { DistributionSummary, PanDistribution } from '@cncopy/db';
+  type DistributionSummary,
+  type PanDistribution,
+} from '@cncopy/services';
 import type { PanProvider } from '@cncopy/shared';
 import { getPool } from './db';
 

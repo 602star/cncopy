@@ -1,4 +1,5 @@
-import { createDb, redeemCode as redeemCodeDb, type RedeemOutcome } from '@cncopy/db';
+import { createDb } from '@cncopy/db';
+import { redeemCode as redeemCodeDb, type RedeemOutcome } from '@cncopy/services';
 import { loadPlatformEnv } from '@cncopy/config';
 import { normalizeCode } from '@cncopy/shared';
 import { getPool } from './db';

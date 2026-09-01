@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { ResolvedAd } from '@cncopy/db';
+import type { ResolvedAd } from '@cncopy/services';
 
 /**
  * 广告位组件(依据 §24.4 / §24.5 / spec §12.4):

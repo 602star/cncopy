@@ -1,18 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { normalizeCode } from '@cncopy/shared';
-import * as schema from './schema';
+import * as schema from '@cncopy/db/schema';
 import { createRedeemBatch, redeemCode } from './redeem';
+
+/** db 包的 migrations 目录（本包测试依赖 @cncopy/db 的全量 migration）。 */
+const MIGRATIONS_FOLDER = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'db',
+  'migrations',
+);
 
 /** 每个测试独立内存库,避免用例间数据串扰。 */
 function makeDb() {
   const sqlite = new Database(':memory:');
   sqlite.pragma('foreign_keys = ON');
   const db = drizzle(sqlite, { schema });
-  migrate(db, { migrationsFolder: './migrations' });
+  migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   return db;
 }
 

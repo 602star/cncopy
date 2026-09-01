@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, lte, or, sql, type Db } from '@cncopy/db';
 import {
   codePrefix,
   DEFAULT_MAX_REQUESTS,
@@ -14,8 +14,7 @@ import {
   ticketExpiresAt,
   type RedeemScopeType,
 } from '@cncopy/shared';
-import type { Db } from './client';
-import { downloadTickets, redeemBatches, redeemCodes, releaseAssets } from './schema';
+import { downloadTickets, redeemBatches, redeemCodes, releaseAssets } from '@cncopy/db';
 
 /**
  * 兑换码 → Download Ticket 的事务编排(依据 V1_IMPLEMENTATION_PLAN.md §8.3 / §21.4)。

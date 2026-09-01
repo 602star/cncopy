@@ -16,7 +16,7 @@ import {
   findPanRedirect,
   listDistributionsForAssets,
   listPanDistributionsForProject,
-} from '../src/distributions';
+} from '@cncopy/services';
 import {
   assetDistributions,
   projects,

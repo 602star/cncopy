@@ -1,4 +1,5 @@
-import { createRedeemBatch, eq, redeemBatches, redeemCodes, sql } from '@cncopy/db';
+import { eq, redeemBatches, redeemCodes, sql } from '@cncopy/db';
+import { createRedeemBatch } from '@cncopy/services';
 import { writeAudit } from '@/lib/audit';
 import { redeemBatchCreateSchema } from '@/lib/validation';
 import { created, defineApi, err, ok } from '@/lib/api';

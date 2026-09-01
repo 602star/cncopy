@@ -1,7 +1,19 @@
-import { and, asc, desc, eq, gte, isNull, lte, or } from 'drizzle-orm';
+import {
+  adCampaigns,
+  adEvents,
+  adPlacements,
+  adSlots,
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNull,
+  lte,
+  or,
+  type Db,
+} from '@cncopy/db';
 import type { AdSlotFormat } from '@cncopy/shared';
-import type { Db } from './client';
-import { adCampaigns, adEvents, adPlacements, adSlots } from './schema';
 
 /**
  * 广告读取与事件(依据 V1_IMPLEMENTATION_PLAN.md §24.4 / spec §12)。

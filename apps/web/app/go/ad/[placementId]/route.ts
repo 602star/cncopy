@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { isSafeHttpUrl } from '@cncopy/shared';
 import { getAdClickTarget } from '@/lib/ads';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
-import { createDb, recordAdEvent } from '@cncopy/db';
+import { createDb } from '@cncopy/db';
+import { recordAdEvent } from '@cncopy/services';
 import { getPool } from '@/lib/db';
 import { createLogger } from '@cncopy/shared';
 

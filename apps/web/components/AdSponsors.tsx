@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { ResolvedAd } from '@cncopy/db';
+import type { ResolvedAd } from '@cncopy/services';
 
 /**
  * 赞助商墙(参考 sponsor wall / logo showcase 形态,spec §12):
