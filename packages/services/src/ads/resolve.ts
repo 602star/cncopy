@@ -1,6 +1,5 @@
 import {
   adCampaigns,
-  adEvents,
   adPlacements,
   adSlots,
   and,
@@ -14,14 +13,13 @@ import {
   type Db,
 } from '@cncopy/db';
 import type { AdSlotFormat } from '@cncopy/shared';
+import { AD_FORMAT_IMAGE, type ResolveAdContext, type ResolvedAd, type ResolvedSlot } from './types';
+import { matchesDeviceRule, matchesPageRule, pickWeighted } from './rules';
 
 /**
- * 广告读取与事件(依据 V1_IMPLEMENTATION_PLAN.md §24.4 / spec §12)。
+ * 广告投放解析(依据 V1_IMPLEMENTATION_PLAN.md §24.4 / spec §12)。
  *
- * V1 只支持 INTERNAL / IMAGE 广告(creative.image_url),不开放任意脚本广告。
- * 所有查询显式按 site 作用域,防止跨租户投放。
- *
- * 广告位形态(format)决定渲染方式(参考 IAB 标准 + 赞助商墙形态):
+ * 广告位形态(format)决定渲染方式:
  *   - banner: 横向横幅,单广告,priority 取最高档 + 档内 weight 加权轮播;
  *   - skyscraper: 侧栏竖版,多个竖排;
  *   - sponsors: 赞助商墙(logo 网格),多个;
@@ -33,111 +31,6 @@ import type { AdSlotFormat } from '@cncopy/shared';
  *   3. allowed_formats 白名单(V1 仅 image)
  *   4. page_rule(路径匹配) / device_rule(设备匹配)
  */
-
-/** V1 创意格式:仅图片 Banner,用于 ad_slots.allowed_formats 白名单匹配。 */
-export const AD_FORMAT_IMAGE = 'image' as const;
-
-export interface ResolvedAd {
-  placementId: number;
-  campaignId: number;
-  slotKey: string;
-  reservedHeight: number | null;
-  imageUrl: string;
-  targetUrl: string;
-  alt: string;
-}
-
-/** 整体广告位解析结果:形态 + 一个或多个广告。 */
-export interface ResolvedSlot {
-  slotKey: string;
-  format: AdSlotFormat;
-  reservedHeight: number | null;
-  ads: ResolvedAd[];
-}
-
-export interface ResolveAdContext {
-  /** 解析基准时间,默认当前时间(便于测试注入)。 */
-  now?: Date;
-  /** 当前请求路径(不含 query),用于 page_rule 匹配;缺省时无法匹配具体路径规则。 */
-  path?: string;
-  /** 请求 User-Agent,用于 device_rule 匹配;缺省按 desktop 处理。 */
-  userAgent?: string;
-  /** 随机源,默认 Math.random(便于测试注入,保证轮播可复现)。 */
-  random?: () => number;
-}
-
-/**
- * 设备类型判定:移动端关键词命中即 mobile,否则 desktop。
- * 不追求覆盖全部 UA,仅满足 device_rule 的粗粒度分流需求。
- */
-export function classifyDevice(userAgent: string): 'mobile' | 'desktop' {
-  return /mobi|android|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(userAgent)
-    ? 'mobile'
-    : 'desktop';
-}
-
-/**
- * device_rule 匹配:逗号分隔,取值 all/mobile/desktop(大小写不敏感)。
- * 空/未配置 = 不限。例如 `mobile`、`mobile,desktop`、`all`。
- */
-export function matchesDeviceRule(rule: string | null | undefined, userAgent: string): boolean {
-  const r = (rule ?? '').trim().toLowerCase();
-  if (!r) return true;
-  const device = classifyDevice(userAgent);
-  const allowed = r
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return allowed.includes('all') || allowed.includes(device);
-}
-
-/** 将路径 glob(`*` 为通配符)编译为全匹配正则。 */
-function globToRegExp(pattern: string): RegExp {
-  let re = '';
-  for (const ch of pattern) {
-    if (ch === '*') re += '.*';
-    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`);
-}
-
-/**
- * page_rule 匹配:逗号分隔的路径 glob。`*` 匹配任意串。
- * - 空/未配置 = 不限;
- * - `/download` 精确匹配;/releases/* 前缀通配。
- * 有规则但无路径上下文时保守返回 false(避免把限定广告投到错误页面)。
- */
-export function matchesPageRule(rule: string | null | undefined, path?: string): boolean {
-  const r = (rule ?? '').trim();
-  if (!r) return true;
-  const p = (path ?? '').trim();
-  if (!p) return false;
-  return r
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .some((pattern) => globToRegExp(pattern).test(p));
-}
-
-/**
- * 按 weight 加权随机抽取一项(权重取整、下限 1)。
- * 顺序稳定:同权重时落在靠前者概率更高,但整体分布服从权重比例。
- */
-export function pickWeighted<T>(
-  items: T[],
-  weightOf: (item: T) => number,
-  random: () => number = Math.random,
-): T {
-  if (items.length === 0) throw new Error('pickWeighted: empty items');
-  const weights = items.map((it) => Math.max(1, Math.floor(weightOf(it)) || 1));
-  const total = weights.reduce((a, b) => a + b, 0);
-  let r = random() * total;
-  for (let i = 0; i < items.length; i++) {
-    r -= weights[i]!;
-    if (r < 0) return items[i]!;
-  }
-  return items[items.length - 1]!;
-}
 
 interface Candidate {
   ad: ResolvedAd;
@@ -319,98 +212,4 @@ export async function resolveSlot(
   const tier = candidates.filter((c) => c.priority === maxPriority);
   const ad = pickWeighted(tier, (c) => c.weight, random).ad;
   return { slotKey, format, reservedHeight, ads: [ad] };
-}
-
-export interface AdEventInput {
-  siteId: number;
-  campaignId: number;
-  placementId: number | null;
-  slotKey: string;
-  eventType: 'rendered' | 'viewable' | 'click';
-  ipHash?: string | null;
-}
-
-/** 记录广告事件(rendered / viewable / click 语义分开,§24.5)。 */
-export async function recordAdEvent(db: Db, input: AdEventInput): Promise<void> {
-  await db.insert(adEvents).values({
-    site_id: input.siteId,
-    campaign_id: input.campaignId,
-    placement_id: input.placementId,
-    slot_key: input.slotKey,
-    event_type: input.eventType,
-    ip_hash: input.ipHash ?? null,
-  });
-}
-
-export interface AdClickTarget {
-  campaignId: number;
-  slotKey: string;
-  targetUrl: string;
-}
-
-/**
- * 解析广告点击跳转目标(按 site + placement 作用域,§24.5 click 语义)。
- * 仅返回 internal 类型且 target_url 非空的目标;目标 URL 安全性由调用方校验。
- */
-export async function findAdClickTarget(
-  db: Db,
-  siteId: number,
-  placementId: number,
-): Promise<AdClickTarget | null> {
-  const rows = await db
-    .select({
-      campaign_id: adCampaigns.id,
-      slot_key: adPlacements.slot_key,
-      target_url: adCampaigns.target_url,
-      type: adCampaigns.type,
-    })
-    .from(adPlacements)
-    .innerJoin(adCampaigns, eq(adPlacements.campaign_id, adCampaigns.id))
-    .where(
-      and(
-        eq(adPlacements.id, placementId),
-        eq(adPlacements.site_id, siteId),
-        eq(adCampaigns.type, 'internal'),
-      ),
-    )
-    .limit(1);
-
-  const row = rows[0];
-  if (!row || !row.target_url) return null;
-  return { campaignId: row.campaign_id, slotKey: row.slot_key, targetUrl: row.target_url };
-}
-
-export interface AdViewableTarget {
-  campaignId: number;
-  slotKey: string;
-}
-
-/**
- * 解析 viewable 事件所需的 campaign/slot(按 site + placement 作用域)。
- * 与 findAdClickTarget 不同:不要求 target_url 非空(IMAGE 广告可无跳转)。
- */
-export async function resolveAdForViewable(
-  db: Db,
-  siteId: number,
-  placementId: number,
-): Promise<AdViewableTarget | null> {
-  const rows = await db
-    .select({
-      campaign_id: adCampaigns.id,
-      slot_key: adPlacements.slot_key,
-    })
-    .from(adPlacements)
-    .innerJoin(adCampaigns, eq(adPlacements.campaign_id, adCampaigns.id))
-    .where(
-      and(
-        eq(adPlacements.id, placementId),
-        eq(adPlacements.site_id, siteId),
-        eq(adCampaigns.type, 'internal'),
-      ),
-    )
-    .limit(1);
-
-  const row = rows[0];
-  if (!row) return null;
-  return { campaignId: row.campaign_id, slotKey: row.slot_key };
 }
