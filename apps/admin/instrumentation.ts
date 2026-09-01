@@ -25,7 +25,7 @@ export async function register(): Promise<void> {
     import('@cncopy/db'),
     import('@cncopy/shared'),
     import('./lib/db'),
-    import('./lib/maintenance'),
+    import('@cncopy/maintenance'),
   ]);
 
   const logger = createLogger('admin-instrumentation');

@@ -8,11 +8,12 @@
     "start": "next start -p 3001",
     "lint": "eslint app",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test lib/maintenance.test.ts lib/form-validation.test.ts lib/auth.test.ts lib/login-throttle.test.ts lib/settings.test.ts lib/blob-store.test.ts lib/release-upload.test.ts"
+    "test": "node --import tsx --test lib/form-validation.test.ts lib/auth.test.ts lib/login-throttle.test.ts lib/settings.test.ts lib/blob-store.test.ts lib/release-upload.test.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
     "@cncopy/github-sync": "workspace:*",
+    "@cncopy/maintenance": "workspace:*",
     "@cncopy/shared": "workspace:*",
     "@cncopy/site-bundle": "workspace:*",
     "@cncopy/site-resolver": "workspace:*",

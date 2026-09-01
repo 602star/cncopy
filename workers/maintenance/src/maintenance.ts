@@ -1,5 +1,5 @@
 /**
- * 平台级 Maintenance Worker（嵌入 Admin API 进程）。
+ * 平台级 Maintenance Worker（独立进程，可独立部署或内嵌于 admin 作为宿主）。
  *
  * 职责：过期 Ticket 清理、Audit Log 轮转归档、过期兑换码自动禁用、
  * Gateway Metrics 清理、数据一致性检查（best-effort）。
@@ -9,6 +9,7 @@
  *   MAINTENANCE_AUDIT_RETENTION_DAYS  — 审计日志保留天数（默认 90）
  *   MAINTENANCE_METRICS_RETENTION_DAYS — 网关指标保留天数（默认 7）
  *   MAINTENANCE_INTERVAL_MS            — 维护周期毫秒（默认 300000 = 5 分钟）
+ *   MAINTENANCE_LOG_RETENTION_DAYS     — 系统运行日志保留天数（默认 7）
  */
 
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -295,7 +296,7 @@ export interface MaintenanceReport {
 }
 
 /**
- * 运行全部维护任务。在 instrumentation hook 中通过 setInterval 调用。
+ * 运行全部维护任务。
  */
 export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
   const started = Date.now();
