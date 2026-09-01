@@ -1,0 +1,21 @@
+[Unit]
+Description=CN Copy Platform - Maintenance Worker (oneshot)
+After=network.target cncopy-migrate.service
+
+[Service]
+Type=oneshot
+User=cncopy
+Group=cncopy
+WorkingDirectory=REPO_ROOT_PLACEHOLDER
+EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
+ExecStart=/usr/bin/pnpm --filter @cncopy/maintenance run-once
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cncopy-maintenance
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data
+ReadOnlyPaths=REPO_ROOT_PLACEHOLDER

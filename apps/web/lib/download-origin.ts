@@ -1,4 +1,5 @@
 import type { ResolvedSite } from '@cncopy/site-config';
+import { loadConfig } from '@cncopy/config';
 
 /**
  * 兑换码下载直链 origin(含协议)解析。
@@ -66,7 +67,7 @@ export function isLocalHost(host: string | null | undefined): boolean {
 
 /** 本地 gateway 端口(默认 8080,与 download-gateway 默认一致)。 */
 function localGatewayPort(): string {
-  const raw = process.env.GATEWAY_PORT;
+  const raw = loadConfig().GATEWAY_PORT;
   return raw && /^\d+$/.test(raw) ? raw : '8080';
 }
 

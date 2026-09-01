@@ -1,0 +1,23 @@
+[Unit]
+Description=CN Copy Platform - GitHub Release Metadata Sync (oneshot)
+After=network.target cncopy-migrate.service
+
+[Service]
+Type=oneshot
+User=cncopy
+Group=cncopy
+WorkingDirectory=REPO_ROOT_PLACEHOLDER
+EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
+# 锁文件放可写的数据目录(ProcessSystem=strict 下仓库根为只读)。
+Environment=GITHUB_SYNC_LOCK_FILE=REPO_ROOT_PLACEHOLDER/data/.github-sync.lock
+ExecStart=/usr/bin/pnpm --filter @cncopy/github-sync sync
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cncopy-github-sync
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data
+ReadOnlyPaths=REPO_ROOT_PLACEHOLDER

@@ -11,7 +11,7 @@
   "scripts": {
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/shared.test.ts src/host.test.ts src/asset-classifier.test.ts src/redirect.test.ts src/redeem.test.ts src/ticket.test.ts src/rate-limit.test.ts src/local-url.test.ts src/contract.test.ts"
+    "test": "node --import tsx --test src/shared.test.ts src/host.test.ts src/asset-classifier.test.ts src/redirect.test.ts src/redeem.test.ts src/ticket.test.ts src/rate-limit.test.ts src/rate-limit-store.test.ts src/local-url.test.ts src/contract.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",

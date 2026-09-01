@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import { finished } from 'node:stream/promises';
 import path from 'node:path';
-import { buildLocalUrl, parseLocalUrl } from '@cncopy/shared';
+import { buildLocalUrl, findRepoRoot, parseLocalUrl } from '@cncopy/shared';
 
 /**
  * 手动上传资产的本机磁盘存储（依据手动上传功能设计 §存储）。
@@ -19,18 +19,6 @@ import { buildLocalUrl, parseLocalUrl } from '@cncopy/shared';
 
 /** 随机文件名前缀：16 字节 → 32 hex。 */
 const HEX_BYTES = 16;
-
-/** 相对仓库根（pnpm-workspace.yaml 所在目录）定位，与 @cncopy/db resolveDbFile 同基准。 */
-function findRepoRoot(start: string): string {
-  let dir = path.resolve(start);
-  for (let i = 0; i < 12; i++) {
-    if (existsSync(path.join(dir, 'pnpm-workspace.yaml'))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return path.resolve(start);
-}
 
 /** 解析 UPLOAD_ROOT：相对路径以仓库根为基准，缺省 ./data/uploads。 */
 export function resolveUploadRoot(): string {
