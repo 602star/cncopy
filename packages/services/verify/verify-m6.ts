@@ -1,30 +1,27 @@
 import 'dotenv/config';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { eq } from 'drizzle-orm';
 import {
   createDb,
   createPool,
-} from '../src/index';
-import {
-  createRedeemBatch,
-  redeemCode,
-  type RedeemOutcome,
-} from '@cncopy/services';
-import {
   downloadTickets,
+  eq,
+  migrationsFolder,
   projects,
   redeemCodes,
   releaseAssets,
   releases,
   sites,
-} from '../src/schema';
+} from '@cncopy/db';
+import {
+  createRedeemBatch,
+  redeemCode,
+  type RedeemOutcome,
+} from '../src/index';
 import { ErrorCode, RedeemScopeType } from '@cncopy/shared';
 
 /**
  * M6 运行时验收(兑换码并发/事务/范围/TTL/无明文)。
- * 用法: pnpm --filter @cncopy/db verify:m6
+ * 用法: pnpm --filter @cncopy/services verify:m6
  *
  * 使用内存 SQLite + 全量 migration,自包含;不依赖 seed 文件。
  */
@@ -43,11 +40,8 @@ async function main(): Promise<void> {
   const pool = createPool(':memory:');
   const db = createDb(pool);
 
-  const migrationsFolder = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../migrations',
-  );
-  migrate(db, { migrationsFolder });
+  const migrationsDir = migrationsFolder();
+  migrate(db, { migrationsFolder: migrationsDir });
 
   // ---- 准备租户与资产 ----
   const proj = await db

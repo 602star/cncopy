@@ -26,9 +26,9 @@ jobs:
       - name: Contract golden (TS, packages/shared ↔ contracts/*.json)
         run: pnpm --filter @cncopy/shared test
       - run: pnpm test
-      - run: pnpm --filter @cncopy/db verify:m5
-      - run: pnpm --filter @cncopy/db verify:m6
-      - run: pnpm --filter @cncopy/db verify:m9
+      - run: pnpm --filter @cncopy/services verify:m5
+      - run: pnpm --filter @cncopy/services verify:m6
+      - run: pnpm --filter @cncopy/services verify:m9
       - run: pnpm --filter @cncopy/db verify:backup
       - run: pnpm build
 

@@ -49,6 +49,14 @@ export function resolveDbFile(connectionString?: string): string {
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
+/**
+ * 返回 db 包的 migration 目录绝对路径(相对仓库根定位,不依赖调用方 cwd)。
+ * 供验收脚本 / CLI 定位迁移 SQL;services 等消费方也能复用,避免各自硬编码路径。
+ */
+export function migrationsFolder(): string {
+  return path.join(findRepoRoot(process.cwd()), 'packages', 'db', 'migrations');
+}
+
 /** 打开一个 SQLite 连接(保留旧名 createPool 以兼容调用方)。 */
 export function createPool(connectionString?: string): Database.Database {
   const file = resolveDbFile(connectionString);

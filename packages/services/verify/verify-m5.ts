@@ -10,21 +10,22 @@ import {
   ProjectStatus,
   SiteStatus,
 } from '@cncopy/shared';
-import { createDb } from '../src/client';
-import {
-  findGithubRedirectUrl,
-  findPanRedirect,
-  listDistributionsForAssets,
-  listPanDistributionsForProject,
-} from '@cncopy/services';
 import {
   assetDistributions,
+  createDb,
+  migrationsFolder,
   projects,
   releaseAssets,
   releases,
   siteHosts,
   sites,
-} from '../src/schema';
+} from '@cncopy/db';
+import {
+  findGithubRedirectUrl,
+  findPanRedirect,
+  listDistributionsForAssets,
+  listPanDistributionsForProject,
+} from '../src/index';
 
 /**
  * M5 运行时验收(Distribution + Redirect Tracking)。
@@ -35,10 +36,10 @@ import {
  *   - PAN 失效(PENDING/DISABLED/INVALID/不安全 url)不影响其它 Distribution;
  *   - 跨租户访问被拒绝(asset/distribution 不属于当前 project 一律 null)。
  *
- * 用法:  pnpm --filter @cncopy/db verify:m5
+ * 用法:  pnpm --filter @cncopy/services verify:m5
  */
 function applyMigrations(db: Database.Database): void {
-  const dir = path.resolve(process.cwd(), 'migrations');
+  const dir = migrationsFolder();
   const files = readdirSync(dir)
     .filter((f) => f.endsWith('.sql'))
     .sort();

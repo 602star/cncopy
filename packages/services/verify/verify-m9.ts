@@ -1,24 +1,28 @@
 import 'dotenv/config';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { eq } from 'drizzle-orm';
 import {
+  adCampaigns,
+  adEvents,
+  adPlacements,
+  adSlots,
   createDb,
   createPool,
-} from '../src/index';
+  eq,
+  migrationsFolder,
+  projects,
+  sites,
+} from '@cncopy/db';
 import {
   findAdClickTarget,
   recordAdEvent,
   resolveAdForSlot,
   resolveAdForViewable,
   resolveSlot,
-} from '@cncopy/services';
-import { adCampaigns, adEvents, adPlacements, adSlots, sites, projects } from '../src/schema';
+} from '../src/index';
 
 /**
  * M9 运行时验收(广告投放/事件/跨租户隔离)。
- * 用法: pnpm --filter @cncopy/db verify:m9
+ * 用法: pnpm --filter @cncopy/services verify:m9
  * 自包含:内存 SQLite + 全量 migration。
  */
 
@@ -31,8 +35,8 @@ function check(name: string, cond: boolean, detail = ''): void {
 async function main(): Promise<void> {
   const pool = createPool(':memory:');
   const db = createDb(pool);
-  const migrationsFolder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
-  migrate(db, { migrationsFolder });
+  const migrationsDir = migrationsFolder();
+  migrate(db, { migrationsFolder: migrationsDir });
 
   const proj = await db.insert(projects).values({ key: 'm9', name: 'M9' }).returning().get();
   const siteA = await db.insert(sites).values({ project_id: proj.id, domain: 'a.example.cn', status: 'ACTIVE' }).returning().get();

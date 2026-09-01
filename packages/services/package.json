@@ -11,7 +11,10 @@
   "scripts": {
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/ads.test.ts src/redeem.test.ts"
+    "test": "node --import tsx --test src/ads.test.ts src/redeem.test.ts",
+    "verify:m5": "tsx verify/verify-m5.ts",
+    "verify:m6": "tsx verify/verify-m6.ts",
+    "verify:m9": "tsx verify/verify-m9.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
@@ -21,6 +24,7 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.2.0",
     "better-sqlite3": "^12.11.1",
+    "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
     "tsx": "^4.23.12",
     "typescript": "^5.9.3"
