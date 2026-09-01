@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createDb } from '@cncopy/db';
 import type { z } from 'zod';
+import { createLogger } from '@cncopy/shared';
 import { getPool } from './db';
 import { isAuthenticated, clientIp } from './auth';
 import { zodIssues } from './validation';
+
+const logger = createLogger('admin-api');
 
 /**
  * Admin API 路由的统一骨架。
@@ -29,7 +32,7 @@ export interface ApiContext {
 
 export type ApiResponse =
   | { kind: 'ok'; data: unknown; status?: number }
-  | { kind: 'error'; error: string; status: number; details?: unknown };
+  | { kind: 'error'; error: string; status: number; details?: unknown; message?: string };
 
 // ---- 结果构造 ----
 
@@ -42,13 +45,25 @@ export const badRequest = (error: string, details?: unknown): ApiResponse => ({
   details,
 });
 export const notFound = (error = 'not_found'): ApiResponse => ({ kind: 'error', error, status: 404 });
-export const conflict = (error: string): ApiResponse => ({ kind: 'error', error, status: 409 });
+export const conflict = (error: string, message?: string): ApiResponse => ({
+  kind: 'error',
+  error,
+  status: 409,
+  message,
+});
+/** 通用错误逃逸出口:支持 message / details 任意组合。 */
+export const err = (
+  error: string,
+  status: number,
+  opts?: { message?: string; details?: unknown },
+): ApiResponse => ({ kind: 'error', error, status, message: opts?.message, details: opts?.details });
 
 // ---- 响应序列化 ----
 
 export function toResponse(res: ApiResponse): NextResponse {
   if (res.kind === 'ok') return NextResponse.json(res.data, { status: res.status ?? 200 });
   const body: Record<string, unknown> = { error: res.error };
+  if (res.message !== undefined) body.message = res.message;
   if (res.details !== undefined) body.details = res.details;
   return NextResponse.json(body, { status: res.status });
 }
@@ -81,7 +96,8 @@ async function runAuthenticated<TBody>(
   const ctx: ApiContext = { db: createDb(getPool()), request, ip: clientIp(request) };
   try {
     return toResponse(await handler(ctx, body));
-  } catch {
+  } catch (err) {
+    logger.error('unhandled api error', { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json({ error: 'internal_error' }, { status: 500 });
   }
 }
@@ -99,6 +115,8 @@ export function defineApi<TBody = undefined>(opts: {
 /** 带 [id] 路径参数的 handler 包装(详情/更新/删除等)。 */
 export function defineIdApi<TBody = undefined>(opts: {
   body?: z.ZodType<TBody>;
+  /** 为 true 时额外拒绝 id <= 0(与部分路由的严格校验一致)。 */
+  positive?: boolean;
   handler: (ctx: ApiContext, id: number, body: TBody) => Promise<ApiResponse> | ApiResponse;
 }): (
   request: Request,
@@ -110,7 +128,7 @@ export function defineIdApi<TBody = undefined>(opts: {
   ): Promise<NextResponse> => {
     const { id } = await context.params;
     const numericId = Number(id);
-    if (!Number.isInteger(numericId)) {
+    if (!Number.isInteger(numericId) || (opts.positive && numericId <= 0)) {
       return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
     }
     return runAuthenticated(request, opts.body, (ctx, body) => opts.handler(ctx, numericId, body));

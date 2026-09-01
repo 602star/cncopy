@@ -1,61 +1,45 @@
-import { NextResponse } from 'next/server';
-import { adCampaigns, createDb } from '@cncopy/db';
-import { getPool } from '@/lib/db';
-import { isAuthenticated, clientIp } from '@/lib/auth';
+import { adCampaigns } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
-import { adCampaignCreateSchema, zodIssues } from '@/lib/validation';
+import { adCampaignCreateSchema } from '@/lib/validation';
+import { created, defineApi, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
 
-function unauthorized(): NextResponse {
-  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-}
+export const GET = defineApi({
+  handler: async ({ db }) => {
+    const list = await db.select().from(adCampaigns).orderBy(adCampaigns.id);
+    return ok({ campaigns: list });
+  },
+});
 
-export async function GET(request: Request): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
-  const db = createDb(getPool());
-  const list = await db.select().from(adCampaigns).orderBy(adCampaigns.id);
-  return NextResponse.json({ campaigns: list });
-}
+export const POST = defineApi({
+  body: adCampaignCreateSchema,
+  handler: async ({ db, ip }, d) => {
+    const inserted = await db
+      .insert(adCampaigns)
+      .values({
+        name: d.name,
+        type: 'internal',
+        target_url: d.target_url ?? null,
+        creative: d.creative,
+        start_at: d.start_at ? new Date(d.start_at) : null,
+        end_at: d.end_at ? new Date(d.end_at) : null,
+        priority: d.priority,
+        weight: d.weight,
+      })
+      .returning();
 
-export async function POST(request: Request): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
+    const row = inserted[0];
+    if (!row) return { kind: 'error', error: 'insert_failed', status: 500 };
 
-  const body = await request.json().catch(() => null);
-  const parsed = adCampaignCreateSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'validation_failed', details: zodIssues(parsed.error) },
-      { status: 400 },
-    );
-  }
+    await writeAudit({
+      action: 'ad_campaign.create',
+      entity_type: 'ad_campaign',
+      entity_id: row.id,
+      after: { name: d.name, target_url: d.target_url ?? null },
+      ip,
+    });
 
-  const d = parsed.data;
-  const db = createDb(getPool());
-  const inserted = await db
-    .insert(adCampaigns)
-    .values({
-      name: d.name,
-      type: 'internal',
-      target_url: d.target_url ?? null,
-      creative: d.creative,
-      start_at: d.start_at ? new Date(d.start_at) : null,
-      end_at: d.end_at ? new Date(d.end_at) : null,
-      priority: d.priority,
-      weight: d.weight,
-    })
-    .returning();
-
-  const row = inserted[0];
-  if (!row) return NextResponse.json({ error: 'insert_failed' }, { status: 500 });
-
-  await writeAudit({
-    action: 'ad_campaign.create',
-    entity_type: 'ad_campaign',
-    entity_id: row.id,
-    after: { name: d.name, target_url: d.target_url ?? null },
-    ip: clientIp(request),
-  });
-
-  return NextResponse.json(row, { status: 201 });
-}
+    return created(row);
+  },
+});
