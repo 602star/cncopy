@@ -72,13 +72,17 @@ repo/
 │     ├─ internal/gateway/  # 核心(server/缓存/下载/限流)
 │     ├─ internal/repo/     # 控制库访问(DSN/只读 Repo)
 │     └─ internal/contract/ # 跨语言契约常量
-├─ contracts/               # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
+├─ contracts/               # TS/Go 跨语言契约(codegen 生成 enums/redeem/ticket)
 ├─ packages/
-│  ├─ db/                   # schema / migrations / typed client
-│  ├─ shared/               # enums/types/contracts
-│  ├─ site-config/
+│  ├─ db/                   # schema / migrations / typed client(纯数据访问)
+│  ├─ services/             # 核心业务逻辑(广告/兑换码/分发)
+│  ├─ shared/               # enums/types/contracts(+ codegen 生成物)
+│  ├─ config/               # 平台级环境变量配置
+│  ├─ site-resolver/        # Host → site 权威解析
+│  ├─ site-config/          # 多租户站点配置模型
+│  ├─ site-bundle/          # 站点定义包 import/export
 │  ├─ seo/
-│  └─ analytics/
+│  └─ ui/                   # 设计系统组件
 ├─ workers/
 │  ├─ github-sync/
 │  ├─ seo-submit/
@@ -403,13 +407,17 @@ repo/
 │  ├─ web/               # Next.js 多站点前台
 │  ├─ admin/             # 中央后台（可与 web 同应用）
 │  └─ download-gateway/  # Go(入口 cmd/gateway + internal/{gateway,repo,contract})
-├─ contracts/            # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
+├─ contracts/            # TS/Go 跨语言契约(codegen 生成 enums/redeem/ticket)
 ├─ packages/
-│  ├─ db/                # schema / migrations / typed client
-│  ├─ site-config/       # 多租户配置模型
+│  ├─ db/                # schema / migrations / typed client(纯数据访问)
+│  ├─ services/          # 核心业务逻辑(广告/兑换码/分发)
+│  ├─ shared/            # enums/types(+ codegen 生成物)
+│  ├─ config/            # 平台级环境变量配置
+│  ├─ site-resolver/     # Host → site 权威解析
+│  ├─ site-config/       # 多租户配置模型(含 Umami 分析)
+│  ├─ site-bundle/       # 站点定义包 import/export
 │  ├─ seo/               # metadata/schema/sitemap
-│  ├─ analytics/         # event schema
-│  └─ shared/            # enums/types
+│  └─ ui/                # 设计系统组件
 ├─ workers/
 │  ├─ github-sync/
 │  ├─ seo-submit/

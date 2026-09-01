@@ -5,25 +5,28 @@
 
 | 包 | 依赖的内部包 |
 |---:|---|
-| @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/shared, @cncopy/site-bundle, @cncopy/ui |
-| @cncopy/analytics | @cncopy/site-config |
+| @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/maintenance, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-resolver, @cncopy/ui |
+| @cncopy/config | — |
 | @cncopy/db | @cncopy/shared |
 | @cncopy/github-sync | @cncopy/db, @cncopy/shared |
+| @cncopy/maintenance | @cncopy/db, @cncopy/shared |
 | @cncopy/seo | — |
 | @cncopy/seo-submit | @cncopy/db, @cncopy/seo, @cncopy/shared |
+| @cncopy/services | @cncopy/db, @cncopy/shared |
 | @cncopy/shared | — |
 | @cncopy/site-bundle | @cncopy/db, @cncopy/shared |
 | @cncopy/site-config | @cncopy/shared |
+| @cncopy/site-resolver | @cncopy/db, @cncopy/shared, @cncopy/site-config |
 | @cncopy/ui | @cncopy/shared |
-| @cncopy/web | @cncopy/db, @cncopy/seo, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-config, @cncopy/ui |
+| @cncopy/web | @cncopy/config, @cncopy/db, @cncopy/seo, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-config, @cncopy/site-resolver, @cncopy/ui |
 
 ## 反向依赖检查
 
-**叶子包（不依赖任何内部包）**：@cncopy/seo、@cncopy/shared。
+**叶子包（不依赖任何内部包）**：@cncopy/config、@cncopy/seo、@cncopy/shared。
 
-**`@cncopy/shared` 消费者**：@cncopy/admin、@cncopy/db、@cncopy/github-sync、@cncopy/seo-submit、@cncopy/site-bundle、@cncopy/site-config、@cncopy/ui、@cncopy/web。
+**`@cncopy/shared` 消费者**：@cncopy/admin、@cncopy/db、@cncopy/github-sync、@cncopy/maintenance、@cncopy/seo-submit、@cncopy/services、@cncopy/site-bundle、@cncopy/site-config、@cncopy/site-resolver、@cncopy/ui、@cncopy/web。
 
 **`@cncopy/seo` 消费者**：@cncopy/seo-submit、@cncopy/web。
 
-**`@cncopy/db` 消费者**：@cncopy/admin、@cncopy/github-sync、@cncopy/seo-submit、@cncopy/site-bundle、@cncopy/web。
+**`@cncopy/db` 消费者**：@cncopy/admin、@cncopy/github-sync、@cncopy/maintenance、@cncopy/seo-submit、@cncopy/services、@cncopy/site-bundle、@cncopy/site-resolver、@cncopy/web。
 

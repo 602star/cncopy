@@ -36,20 +36,24 @@ apps/
     cmd/gateway/       # 入口(main.go)
     internal/gateway/  # 核心(server 装配/缓存/下载/限流/指标)
     internal/repo/     # 控制库访问(DSN 构造 + 只读 Repo)
-    internal/contract/ # 跨语言契约常量(HMAC/枚举)
-contracts/             # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
+    internal/contract/ # 跨语言契约常量(codegen 枚举 + HMAC 对拍)
+contracts/             # TS/Go 跨语言契约(codegen 生成 enums/redeem/ticket)
 packages/
-  shared/              # 枚举 / 错误码 / DTO / 结构化日志 / Host 解析 / 资产分类纯逻辑
-  db/                  # Drizzle schema + migrations + typed client + seed
+  shared/              # 枚举 / 错误码 / DTO / 结构化日志 / 资产分类 / Host 归一化纯逻辑 + codegen 契约生成物
+  db/                  # Drizzle schema + migrations + typed client + settings/logs/search/site-content/backup(纯数据访问)
+  services/            # 核心业务逻辑(广告 / 兑换码 / 分发)
+  config/              # 平台级环境变量配置(类型化 + 启动校验)
+  site-resolver/       # Host → site 权威解析(DB 组装 ResolvedSite,去重 slug/ALIAS 301)
+  site-config/         # 多租户站点配置模型(ResolvedSite / SEO / 品牌 / Umami 分析)
+  site-bundle/         # 站点定义包 import/export/validate(一键建站)
   seo/                 # robots.txt / sitemap / llms.txt 生成
-  site-config/         # 多租户站点配置模型(ResolvedSite / SEO 配置 / 品牌解析)
-  analytics/           # Umami 分析配置
   ui/                  # 共享设计系统组件(Card / Badge / Button / Input / Skeleton)
 content/
   sites/               # 各站点中文内容(结构化 JSON,SSR 服务端读取)
 workers/
   github-sync/         # GitHub Release 元数据同步(条件请求 + upsert + removal)
   seo-submit/          # IndexNow/百度主动提交(Release 新增/更新时 best-effort 推送)
+  maintenance/         # 平台级维护任务(过期数据清理等)
 deploy/docker-compose/ # core(migrate+web+admin) / download(gateway) profiles
 .github/workflows/     # CI
 ```

@@ -194,13 +194,16 @@ repo/
 │  ├─ web/                   # 多站点公开前台
 │  ├─ admin/                 # 中央控制后台
 │  └─ download-gateway/      # Go module(入口 cmd/gateway + internal/{gateway,repo,contract})
-├─ contracts/                # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
+├─ contracts/                # TS/Go 跨语言契约(codegen 生成 enums/redeem/ticket)
 ├─ packages/
-│  ├─ db/                    # Drizzle schema + migration + typed client
-│  ├─ shared/                # TS enums / DTO / contracts
-│  ├─ site-config/
+│  ├─ db/                    # Drizzle schema + migration + typed client(纯数据访问)
+│  ├─ services/              # 核心业务逻辑(广告/兑换码/分发)
+│  ├─ shared/                # TS enums / DTO / contracts(+ codegen 生成物)
+│  ├─ config/                # 平台级环境变量配置
+│  ├─ site-resolver/         # Host → site 权威解析
+│  ├─ site-config/           # 多租户配置模型(含 Umami 分析)
+│  ├─ site-bundle/           # 站点定义包 import/export
 │  ├─ seo/
-│  ├─ analytics/
 │  └─ ui/
 ├─ workers/
 │  ├─ github-sync/
