@@ -13,6 +13,7 @@
     "typecheck": "turbo typecheck",
     "test": "turbo test",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "codegen:contracts": "node scripts/codegen-contracts.mjs",
     "site:export": "pnpm --filter @cncopy/site-bundle site:export --",
     "site:import": "pnpm --filter @cncopy/site-bundle site:import --",
     "site:validate": "pnpm --filter @cncopy/site-bundle site:validate --",

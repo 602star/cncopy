@@ -19,6 +19,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Verify contract codegen up to date
+        run: node scripts/codegen-contracts.mjs && git diff --exit-code -- packages/shared/src/contracts.generated.ts apps/download-gateway/internal/contract/enums.generated.go
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Contract golden (TS, packages/shared ↔ contracts/*.json)

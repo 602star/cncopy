@@ -67,39 +67,26 @@ func TestContractEnumsMatchJSON(t *testing.T) {
 	var c enumsContract
 	readJSON(t, filepath.Join(findContractsDir(), "enums.json"), &c)
 
-	cases := map[string][]string{
-		"TicketStatus":     {TicketStatusActive, TicketStatusExpired, TicketStatusRevoked},
-		"HostType":         {HostTypePrimary, HostTypeAlias, HostTypeDownload},
-		"DistributionType": {DistributionTypeGithub, DistributionTypePan, DistributionTypeDirect, DistributionTypeUpload},
-		"ReleaseStatus": {
-			ReleaseStatusActive, ReleaseStatusPrerelease, ReleaseStatusDraft,
-			ReleaseStatusSuspectedRemoved, ReleaseStatusRemoved, ReleaseStatusArchived,
-		},
-		"CacheStatus": {
-			CacheStatusMiss, CacheStatusFetching, CacheStatusPartial,
-			CacheStatusReady, CacheStatusExpired, CacheStatusInvalid,
-		},
-		"SiteStatus": {SiteStatusDraft, SiteStatusActive, SiteStatusDisabled},
-		"SyncStatus": {SyncStatusOk, SyncStatusError},
-	}
-
-	for name, constants := range cases {
-		canonical, ok := c.Enums[name]
+	// generated 常量（enums.generated.go 的 enumCanonicalValues）由 codegen 从
+	// 同一份 JSON 生成；本测试二次校验「生成物未漂移」，CI 另有 git diff 门禁。
+	for name, canonical := range c.Enums {
+		got, ok := enumCanonicalValues[name]
 		if !ok {
-			t.Errorf("契约 enums.json 缺少枚举 %s", name)
+			t.Errorf("generated 常量缺少枚举 %s", name)
+			continue
+		}
+		if len(got) != len(canonical) {
+			t.Errorf("枚举 %s generated=%v 与契约 %v 数量不一致", name, got, canonical)
 			continue
 		}
 		set := map[string]bool{}
 		for _, v := range canonical {
 			set[v] = true
 		}
-		for _, v := range constants {
+		for _, v := range got {
 			if !set[v] {
-				t.Errorf("常量 %s=%q 不在契约规范集合 %v 中", name, v, canonical)
+				t.Errorf("generated %s=%q 不在契约规范集合 %v 中", name, v, canonical)
 			}
-		}
-		if len(set) != len(constants) {
-			t.Errorf("契约规范集合 %s=%v 与常量 %v 数量不一致（存在单侧新增/缺失）", name, canonical, constants)
 		}
 	}
 }

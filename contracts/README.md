@@ -12,21 +12,22 @@
 | `ticket.json` | Download Ticket：TTL / 最大请求数 / HMAC golden 向量 | `packages/shared/src/ticket.ts` | `contract.go` 的 `HashTicketToken` + `ticket.go` 校验逻辑 |
 | `redeem.json` | 兑换码：HMAC golden 向量 + 归一化样例 | `packages/shared/src/redeem.ts` | `contract.go` 的 `HashCode`（仅对拍，网关不处理兑换） |
 
-## 校验方式（双侧强制）
+## 校验方式（codegen + 双侧对拍）
 
-- TS：`packages/shared/src/contract.test.ts` 读取 `contracts/*.json`，断言实现与
-  golden 向量 / 枚举规范集合一致（`pnpm test` 覆盖）。
-- Go：`apps/download-gateway/internal/contract/contract_test.go` 读取同一份 JSON
-  逐值断言常量与 HMAC 输出一致（`go test ./...` 覆盖）。
-
-任一侧改动导致偏离契约，对应测试会立即失败。
+- 枚举常量：由 `scripts/codegen-contracts.mjs` 从 `enums.json` 生成
+  `packages/shared/src/contracts.generated.ts` 与
+  `apps/download-gateway/internal/contract/enums.generated.go`，不再手写。
+- CI 门禁：`node scripts/codegen-contracts.mjs && git diff --exit-code` 保证生成物
+  与 JSON 一致（改动 JSON 后必须重新生成）。
+- HMAC / 归一化：TS（`contract.test.ts`）与 Go（`contract_test.go`）读取同一份
+  `ticket.json` / `redeem.json` golden 向量逐值对拍，任一侧偏离立即失败。
 
 ## 修改流程
 
-1. 先改 TS 权威实现（`packages/shared/src/*.ts`）。
-2. 同步更新 `contracts/*.json` 的 golden 向量 / 枚举集合。
-3. 同步 Go 常量（`internal/contract/contract.go`）或校验逻辑。
-4. 跑 `pnpm test` 与 `go test ./...`，双侧全绿后再提交（同一提交内包含 JSON 与两侧实现）。
+1. 改 `contracts/*.json`（新增/调整枚举值、golden 向量、归一化样例）。
+2. 跑 `pnpm codegen:contracts` 重新生成 TS / Go 枚举常量。
+3. 同步 HMAC / 归一化实现（若涉及算法变更）。
+4. 跑 `pnpm test` 与 `go test ./...`，双侧全绿后提交（同一提交内包含 JSON、生成物与实现）。
 
 ## 约定
 
