@@ -1,0 +1,27 @@
+package gateway
+
+import (
+	"database/sql"
+	"net/http"
+	"sync/atomic"
+)
+
+// server 聚合下载网关的依赖,便于 handler 访问。
+type server struct {
+	cfg         *Config
+	repo        Repo
+	cache       *CacheStore
+	policy      *cachePolicy
+	flight      *fetchCoordinator
+	httpClient  *http.Client
+	metrics     *metrics
+	events      *eventWriter
+	hits        *hitTracker
+	controlDB   *sql.DB         // 控制库读写连接(best-effort digest 回写;复用 eventDB 连接)
+	ticketDB    *sql.DB         // 控制库专用写连接(ticket 请求额度原子扣减;nil=降级不限次)
+	draining    atomic.Int32     // 0=正常, 1=排水(新请求拒绝)
+	healthCache *healthCache     // 健康检查缓存(后台定期刷新)
+	limiter     *downloadLimiter // 下载并发限流器
+	cpuMon      *cpuMonitor      // CPU 自适应监控
+	geoip       *geoIPResolver   // 可选 GeoIP 解析器(nil=禁用国家统计)
+}

@@ -83,11 +83,12 @@ if (-not (Test-Path "data\cncopy.db")) {
 # ---- Check Go gateway ----
 $GatewayBuilt = $false
 if (Get-Command go -ErrorAction SilentlyContinue) {
-    if (-not (Test-Path "apps\download-gateway\gateway.exe")) {
+    if (-not (Test-Path "apps\download-gateway\bin\gateway.exe")) {
         Write-Host " [BUILD] Building Go download gateway..." -ForegroundColor Yellow
         Push-Location "apps\download-gateway"
         try {
-            go build -o gateway.exe .
+            New-Item -ItemType Directory -Force -Path bin | Out-Null
+            go build -o bin\gateway.exe ./cmd/gateway
             $GatewayBuilt = $true
         } catch {
             Write-Host " [WARN] Go gateway build failed: $_" -ForegroundColor Yellow
@@ -130,12 +131,16 @@ if ($GatewayBuilt) {
         Set-Location -LiteralPath $repoRoot
         $env:GATEWAY_PORT = "8080"
         $env:GATEWAY_DATABASE_URL = "file:./data/cncopy.db"
-        $env:TICKET_SIGNING_SECRET = "dev-secret-do-not-use-in-production"
+# 从 .env 读取签名密钥(与 web 进程一致;避免硬编码占位符导致 ticket 校验失败)
+$secretLine = (Get-Content -LiteralPath (Join-Path $repoRoot ".env") -Encoding UTF8 | Where-Object { $_ -match '^\s*TICKET_SIGNING_SECRET\s*=' } | Select-Object -First 1)
+$env:TICKET_SIGNING_SECRET = (($secretLine -replace '^\s*TICKET_SIGNING_SECRET\s*=\s*', '') -replace '\s*#.*$', '').Trim()
         $env:CACHE_ROOT = "$env:TEMP\gateway-cache"
         $env:CACHE_META_DB = "$env:TEMP\gateway-cache\cache.db"
         $env:TRUSTED_GITHUB_HOSTS = "github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com"
+        # 本地开发：放行 loopback/私有 IP/localhost 的下载 Host 校验（生产请勿开启）
+        $env:GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS = "true"
         New-Item -ItemType Directory -Force -Path $env:CACHE_ROOT | Out-Null
-        .\apps\download-gateway\gateway.exe 2>&1
+        .\apps\download-gateway\bin\gateway.exe 2>&1
     } -ArgumentList $RepoRoot
 }
 

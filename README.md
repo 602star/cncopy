@@ -33,6 +33,11 @@ apps/
   web/                 # Next.js 多站点前台(首页/下载/更新日志/安装/FAQ + Host 解析 + SEO + /go 渠道重定向)
   admin/               # Next.js 后台(鉴权 + Project/Site/Host CRUD + audit)
   download-gateway/    # Go 下载网关(高速直链数据面)
+    cmd/gateway/       # 入口(main.go)
+    internal/gateway/  # 核心(server 装配/缓存/下载/限流/指标)
+    internal/repo/     # 控制库访问(DSN 构造 + 只读 Repo)
+    internal/contract/ # 跨语言契约常量(HMAC/枚举)
+contracts/             # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
 packages/
   shared/              # 枚举 / 错误码 / DTO / 结构化日志 / Host 解析 / 资产分类纯逻辑
   db/                  # Drizzle schema + migrations + typed client + seed
@@ -73,7 +78,7 @@ pnpm dev
 - Admin:`GET http://localhost:3001/api/health`
 - Gateway:`GET http://localhost:8080/healthz`
 
-> Gateway 是独立 Go 服务(非 pnpm 包):`cd apps/download-gateway && go run .`(默认监听 8080)。
+> Gateway 是独立 Go 服务(非 pnpm 包):`cd apps/download-gateway && go run ./cmd/gateway`(默认监听 8080)。
 
 ## 常用命令
 

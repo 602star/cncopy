@@ -1,4 +1,4 @@
-import { buildRobotsTxt } from '@cncopy/shared';
+import { buildRobotsTxt } from '@cncopy/seo';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { seoConfigFor } from '@/lib/seo-config';
 

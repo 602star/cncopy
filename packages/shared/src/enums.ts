@@ -163,6 +163,24 @@ export const AdSlotKey = {
   RELEASE_AFTER_INFO: 'RELEASE_AFTER_INFO',
   RELEASE_SIDEBAR: 'RELEASE_SIDEBAR',
   FOOTER_PROMO: 'FOOTER_PROMO',
+  FOOTER_SPONSORS: 'FOOTER_SPONSORS',
+  POPUP: 'POPUP',
 } as const;
 export type AdSlotKey = (typeof AdSlotKey)[keyof typeof AdSlotKey];
 export const AD_SLOT_KEY_VALUES = Object.values(AdSlotKey);
+
+/**
+ * 广告位形态(参考 IAB 标准广告尺寸 + 赞助商墙形态):
+ * - banner: 横向横幅(区块间/页头),单广告,728×90 leaderboard;
+ * - skyscraper: 侧栏竖版,可竖排多个,160×600 / 300×250;
+ * - sponsors: 赞助商墙(logo 网格),多个,常用于页脚;
+ * - popup: 弹窗,单广告,客户端延时 + 频控。
+ */
+export const AdSlotFormat = {
+  BANNER: 'banner',
+  SKYSCRAPER: 'skyscraper',
+  SPONSORS: 'sponsors',
+  POPUP: 'popup',
+} as const;
+export type AdSlotFormat = (typeof AdSlotFormat)[keyof typeof AdSlotFormat];
+export const AD_SLOT_FORMAT_VALUES = Object.values(AdSlotFormat);

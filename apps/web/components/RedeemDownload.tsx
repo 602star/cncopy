@@ -6,8 +6,8 @@ import { CheckCircleIcon } from './icons';
 
 interface RedeemDownloadProps {
   assetId: number;
-  /** 已解析的下载域名(download_domain ?? domain),不含协议。 */
-  downloadDomain: string;
+  /** 兑换码下载直链 origin(含协议),由服务端按 Host 解析,本地开发指向本地 gateway。 */
+  downloadOrigin: string;
 }
 
 /** 兑换码错误码 → 友好中文(不泄露内部实现,§24)。 */
@@ -45,7 +45,7 @@ async function copyText(text: string): Promise<void> {
  * 兑换码 → 高速直链入口。
  * 输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
  */
-export default function RedeemDownload({ assetId, downloadDomain }: RedeemDownloadProps) {
+export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownloadProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -54,7 +54,7 @@ export default function RedeemDownload({ assetId, downloadDomain }: RedeemDownlo
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [maxRequests, setMaxRequests] = useState<number | null>(null);
 
-  const directUrl = ticket ? `https://${downloadDomain}/d/${ticket}` : null;
+  const directUrl = ticket ? `${downloadOrigin}/d/${ticket}` : null;
 
   // 有效期倒计时(每秒刷新,expiresAt 由后端返回)。
   const [nowMs, setNowMs] = useState<number>(() => Date.now());

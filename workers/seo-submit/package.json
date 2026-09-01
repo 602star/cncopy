@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
+    "@cncopy/seo": "workspace:*",
     "@cncopy/shared": "workspace:*"
   },
   "devDependencies": {

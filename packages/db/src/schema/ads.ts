@@ -1,10 +1,13 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import type { AdSlotFormat } from '@cncopy/shared';
 import { sites } from './tenant';
 
 export const adSlots = sqliteTable('ad_slots', {
   id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
   slot_key: text('slot_key').notNull().unique(),
   name: text('name').notNull(),
+  /** 展示形态:决定前端渲染方式(横幅/侧栏竖版/赞助商墙/弹窗)。 */
+  format: text('format').$type<AdSlotFormat>().notNull().default('banner'),
   allowed_formats: text('allowed_formats', { mode: 'json' }).$type<string[]>(),
   reserved_height: integer('reserved_height'),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),

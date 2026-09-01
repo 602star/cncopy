@@ -461,7 +461,7 @@ export default function ReleasesPage() {
 function uploadAsset(releaseId: number, file: File, onProgress: (p: number) => void): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/releases/${releaseId}/assets`);
+    xhr.open('POST', `/api/releases/${releaseId}`);
     xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
     xhr.upload.onprogress = (e) => {

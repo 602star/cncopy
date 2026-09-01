@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { headers } from 'next/headers';
 import type { ResolvedSite } from '@cncopy/site-config';
 import { buildSiteJsonLd, buildPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
-import { getAdForSlot, recordAdRendered } from '@/lib/ads';
 import { umamiConfigFor } from '@/lib/analytics';
 import { AdSlotKey } from '@cncopy/shared';
 import { themeToCssVars, themeDarkToCssVars, parseTheme } from '@cncopy/ui';
-import AdUnit from './AdUnit';
+import AdSlot from './AdSlot';
 import BackToTop from './BackToTop';
 import { DesktopNav } from './NavLinks';
 import { MobileNav } from './MobileNav';
@@ -64,17 +62,6 @@ export default async function SiteShell({
   const darkCssVars = themeDarkToCssVars(theme);
   const themeStyle = buildThemeStyle(cssVars, darkCssVars);
 
-  // 广告 best-effort(透传 UA + path 供 device_rule / page_rule 匹配)
-  let footerAd = null;
-  try {
-    const h = await headers();
-    const userAgent = h.get('user-agent') ?? '';
-    footerAd = await getAdForSlot(site.id, AdSlotKey.FOOTER_PROMO, { path, userAgent });
-    if (footerAd) void recordAdRendered(site.id, footerAd);
-  } catch {
-    footerAd = null;
-  }
-
   const year = new Date().getFullYear();
   const brandInitial = (brand.charAt(0) || 'C').toUpperCase();
 
@@ -120,8 +107,8 @@ export default async function SiteShell({
         <div className="animate-fade-in">{children}</div>
       </main>
 
-      {/* Footer Ad */}
-      {footerAd ? <AdUnit ad={footerAd} /> : null}
+      {/* Footer Ad(横向横幅) */}
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_PROMO} path={path} />
 
       {/* Footer */}
       <footer className="border-t border-[var(--color-border)] bg-[var(--color-card-background)]">
@@ -165,8 +152,14 @@ export default async function SiteShell({
             <span>© {year} {brand}. 保留所有权利。</span>
             <span className="font-data">{site.domain}</span>
           </div>
+
+          {/* 赞助商墙(合作伙伴 logo 网格) */}
+          <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_SPONSORS} path={path} />
         </div>
       </footer>
+
+      {/* 弹窗广告(全站,客户端延时 + 频控) */}
+      <AdSlot siteId={site.id} slotKey={AdSlotKey.POPUP} path={path} />
 
       <BackToTop />
     </div>

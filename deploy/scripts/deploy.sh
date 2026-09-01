@@ -98,8 +98,8 @@ fi
 # ---- 构建 Go 网关 ----
 if [ "$BUILD_GATEWAY" = true ] && command -v go >/dev/null 2>&1; then
   info "Building Go download gateway..."
-  (cd apps/download-gateway && CGO_ENABLED=0 go build -trimpath -o gateway .)
-  info "Gateway binary: apps/download-gateway/gateway"
+  (cd apps/download-gateway && mkdir -p bin && CGO_ENABLED=0 go build -trimpath -o bin/gateway ./cmd/gateway)
+  info "Gateway binary: apps/download-gateway/bin/gateway"
 elif [ "$BUILD_GATEWAY" = true ]; then
   warn "Go not found — download-gateway will not be built."
   warn "To deploy gateway separately: bash deploy/scripts/deploy-gateway.sh"

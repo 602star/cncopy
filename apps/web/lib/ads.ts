@@ -1,4 +1,4 @@
-import { createDb, findAdClickTarget, recordAdEvent, resolveAdForSlot, resolveAdForViewable, type ResolvedAd } from '@cncopy/db';
+import { createDb, findAdClickTarget, recordAdEvent, resolveAdForSlot, resolveAdForViewable, resolveSlot, type ResolvedAd, type ResolvedSlot } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
 import { getPool } from './db';
 
@@ -14,6 +14,15 @@ export function getAdForSlot(
   ctx?: { path?: string; userAgent?: string },
 ): Promise<ResolvedAd | null> {
   return resolveAdForSlot(createDb(getPool()), siteId, slotKey, ctx);
+}
+
+/** 整体解析广告位(含形态 format + 一个或多个广告)。 */
+export function getSlot(
+  siteId: number,
+  slotKey: string,
+  ctx?: { path?: string; userAgent?: string },
+): Promise<ResolvedSlot | null> {
+  return resolveSlot(createDb(getPool()), siteId, slotKey, ctx);
 }
 
 export function getAdClickTarget(

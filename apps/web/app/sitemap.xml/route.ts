@@ -1,4 +1,4 @@
-import { buildSitemapXml, type SitemapEntry } from '@cncopy/shared';
+import { buildSitemapXml, type SitemapEntry } from '@cncopy/seo';
 import { listPublicReleases } from '@/lib/releases';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { siteCanonicalUrl } from '@/lib/metadata';

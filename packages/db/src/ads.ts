@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, isNull, lte, or } from 'drizzle-orm';
+import type { AdSlotFormat } from '@cncopy/shared';
 import type { Db } from './client';
 import { adCampaigns, adEvents, adPlacements, adSlots } from './schema';
 
@@ -8,12 +9,17 @@ import { adCampaigns, adEvents, adPlacements, adSlots } from './schema';
  * V1 只支持 INTERNAL / IMAGE 广告(creative.image_url),不开放任意脚本广告。
  * 所有查询显式按 site 作用域,防止跨租户投放。
  *
- * 投放解析优先级:
+ * 广告位形态(format)决定渲染方式(参考 IAB 标准 + 赞助商墙形态):
+ *   - banner: 横向横幅,单广告,priority 取最高档 + 档内 weight 加权轮播;
+ *   - skyscraper: 侧栏竖版,多个竖排;
+ *   - sponsors: 赞助商墙(logo 网格),多个;
+ *   - popup: 弹窗,单广告,客户端延时 + 频控。
+ *
+ * 投放解析过滤顺序:
  *   1. campaign enabled + 时间窗(type=internal)
  *   2. slot enabled(slot 级上下线)
  *   3. allowed_formats 白名单(V1 仅 image)
  *   4. page_rule(路径匹配) / device_rule(设备匹配)
- *   5. priority 取最高档,档内按 weight 加权轮播
  */
 
 /** V1 创意格式:仅图片 Banner,用于 ad_slots.allowed_formats 白名单匹配。 */
@@ -27,6 +33,14 @@ export interface ResolvedAd {
   imageUrl: string;
   targetUrl: string;
   alt: string;
+}
+
+/** 整体广告位解析结果:形态 + 一个或多个广告。 */
+export interface ResolvedSlot {
+  slotKey: string;
+  format: AdSlotFormat;
+  reservedHeight: number | null;
+  ads: ResolvedAd[];
 }
 
 export interface ResolveAdContext {
@@ -113,19 +127,30 @@ export function pickWeighted<T>(
   return items[items.length - 1]!;
 }
 
+interface Candidate {
+  ad: ResolvedAd;
+  priority: number;
+  weight: number;
+  placementId: number;
+}
+
+interface CollectedSlot {
+  format: AdSlotFormat;
+  reservedHeight: number | null;
+  candidates: Candidate[];
+}
+
 /**
- * 为某站点 + 广告位解析一个可投放广告:
- * 先按启用/时间窗/slot 开关/格式白名单/页面/设备规则过滤,再按 priority 取
- * 最高档,档内按 weight 加权轮播。
+ * 收集某站点 + 广告位下所有「可投放」候选,并携带 slot 形态元数据。
+ * 过滤:campaign 启用/时间窗 → slot 启用 → 格式白名单 → 页面/设备规则 → 创意图片。
  */
-export async function resolveAdForSlot(
+async function collectCandidates(
   db: Db,
   siteId: number,
   slotKey: string,
-  ctx: ResolveAdContext = {},
-): Promise<ResolvedAd | null> {
+  ctx: ResolveAdContext,
+): Promise<CollectedSlot> {
   const now = ctx.now ?? new Date();
-  const random = ctx.random ?? Math.random;
 
   const rows = await db
     .select({
@@ -133,7 +158,6 @@ export async function resolveAdForSlot(
       campaign_id: adCampaigns.id,
       slot_key: adPlacements.slot_key,
       name: adCampaigns.name,
-      type: adCampaigns.type,
       target_url: adCampaigns.target_url,
       creative: adCampaigns.creative,
       priority: adCampaigns.priority,
@@ -141,6 +165,7 @@ export async function resolveAdForSlot(
       page_rule: adPlacements.page_rule,
       device_rule: adPlacements.device_rule,
       reserved_height: adSlots.reserved_height,
+      slot_format: adSlots.format,
       slot_enabled: adSlots.enabled,
       slot_allowed_formats: adSlots.allowed_formats,
     })
@@ -159,12 +184,14 @@ export async function resolveAdForSlot(
     )
     .orderBy(desc(adCampaigns.priority), asc(adPlacements.id));
 
-  interface Candidate {
-    ad: ResolvedAd;
-    priority: number;
-    weight: number;
-  }
-  const candidates: Candidate[] = [];
+  const first = rows[0];
+  // slot 缺失或禁用时视为不可投放(缺 slot 行兼容历史数据,视为 banner)
+  const collected: CollectedSlot = {
+    format: (first?.slot_format ?? 'banner') as AdSlotFormat,
+    reservedHeight: first?.reserved_height ?? null,
+    candidates: [],
+  };
+
   for (const row of rows) {
     // slot 级开关(缺行视为启用,兼容未 seed 的历史数据)
     if (row.slot_enabled === false) continue;
@@ -179,7 +206,7 @@ export async function resolveAdForSlot(
     const imageUrl = typeof creative.image_url === 'string' ? creative.image_url : '';
     if (!imageUrl) continue;
     const alt = typeof creative.alt === 'string' ? creative.alt : (row.name ?? '');
-    candidates.push({
+    collected.candidates.push({
       ad: {
         placementId: row.placement_id,
         campaignId: row.campaign_id,
@@ -191,9 +218,26 @@ export async function resolveAdForSlot(
       },
       priority: row.priority,
       weight: row.weight,
+      placementId: row.placement_id,
     });
   }
 
+  return collected;
+}
+
+/**
+ * 为某站点 + 广告位解析单个可投放广告:
+ * 先过滤,再按 priority 取最高档,档内按 weight 加权轮播。
+ * 适用于 banner / popup 等「同位置一个广告」的形态。
+ */
+export async function resolveAdForSlot(
+  db: Db,
+  siteId: number,
+  slotKey: string,
+  ctx: ResolveAdContext = {},
+): Promise<ResolvedAd | null> {
+  const random = ctx.random ?? Math.random;
+  const { candidates } = await collectCandidates(db, siteId, slotKey, ctx);
   if (candidates.length === 0) return null;
 
   // 最高优先级档 + 档内加权轮播
@@ -201,6 +245,68 @@ export async function resolveAdForSlot(
   for (const c of candidates) if (c.priority > maxPriority) maxPriority = c.priority;
   const tier = candidates.filter((c) => c.priority === maxPriority);
   return pickWeighted(tier, (c) => c.weight, random).ad;
+}
+
+/**
+ * 为某站点 + 广告位解析多个可投放广告(按 priority 降序、weight 降序、id 升序排序取前 N)。
+ * 适用于 sponsors 赞助商墙 / skyscraper 侧栏竖排等「一个位置多个广告」的形态。
+ */
+export async function resolveAdsForSlot(
+  db: Db,
+  siteId: number,
+  slotKey: string,
+  ctx: ResolveAdContext = {},
+  limit = 12,
+): Promise<ResolvedAd[]> {
+  const { candidates } = await collectCandidates(db, siteId, slotKey, ctx);
+  candidates.sort(
+    (a, b) =>
+      b.priority - a.priority || b.weight - a.weight || a.placementId - b.placementId,
+  );
+  return candidates.slice(0, Math.max(0, limit)).map((c) => c.ad);
+}
+
+/**
+ * 整体解析某广告位:返回形态(format) + 一个或多个广告。
+ * 前端据此分派到对应渲染组件(横幅/侧栏竖版/赞助商墙/弹窗)。
+ *
+ * 数量规则:
+ *   - banner / popup → 单个(轮播);
+ *   - skyscraper → 至多 3 个竖排;
+ *   - sponsors → 至多 12 个 logo。
+ */
+export async function resolveSlot(
+  db: Db,
+  siteId: number,
+  slotKey: string,
+  ctx: ResolveAdContext = {},
+): Promise<ResolvedSlot | null> {
+  const { format, reservedHeight, candidates } = await collectCandidates(db, siteId, slotKey, ctx);
+
+  if (format === 'sponsors' || format === 'skyscraper') {
+    const limit = format === 'sponsors' ? 12 : 3;
+    candidates.sort(
+      (a, b) =>
+        b.priority - a.priority || b.weight - a.weight || a.placementId - b.placementId,
+    );
+    return {
+      slotKey,
+      format,
+      reservedHeight,
+      ads: candidates.slice(0, limit).map((c) => c.ad),
+    };
+  }
+
+  // banner / popup / 未知格式:单个轮播
+  const random = ctx.random ?? Math.random;
+  if (candidates.length === 0) {
+    return { slotKey, format, reservedHeight, ads: [] };
+  }
+  let maxPriority = -Infinity;
+  for (const c of candidates) if (c.priority > maxPriority) maxPriority = c.priority;
+  const tier = candidates.filter((c) => c.priority === maxPriority);
+  const ad = pickWeighted(tier, (c) => c.weight, random).ad;
+  return { slotKey, format, reservedHeight, ads: [ad] };
 }
 
 export interface AdEventInput {

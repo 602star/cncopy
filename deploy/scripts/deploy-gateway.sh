@@ -72,7 +72,7 @@ mkdir -p "$BUILD_DIR"
 (
   cd "$GATEWAY_SRC"
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -trimpath -ldflags="-s -w" -o "$BUILD_DIR/gateway" .
+    go build -trimpath -ldflags="-s -w" -o "$BUILD_DIR/gateway" ./cmd/gateway
 )
 
 BIN_SIZE=$(du -h "$BUILD_DIR/gateway" | cut -f1)

@@ -19,7 +19,7 @@ describe('AssetList 校验值展示', () => {
       <AssetList
         assets={[baseAsset]}
         githubVisibility={ProjectVisibility.PUBLIC}
-        downloadDomain="dl.example.cn"
+        downloadOrigin="https://dl.example.cn"
       />,
     );
     expect(screen.getByText(/SHA-256:/)).toBeInTheDocument();
@@ -31,7 +31,7 @@ describe('AssetList 校验值展示', () => {
       <AssetList
         assets={[{ ...baseAsset, digest: null }]}
         githubVisibility={ProjectVisibility.PUBLIC}
-        downloadDomain="dl.example.cn"
+        downloadOrigin="https://dl.example.cn"
       />,
     );
     expect(screen.queryByText(/SHA-256:/)).not.toBeInTheDocument();

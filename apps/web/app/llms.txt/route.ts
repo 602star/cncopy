@@ -1,4 +1,4 @@
-import { buildLlmsTxt } from '@cncopy/shared';
+import { buildLlmsTxt } from '@cncopy/seo';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { brandOf, descriptionOf } from '@/lib/seo-config';
 import { listPublicReleases } from '@/lib/releases';

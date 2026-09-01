@@ -1,4 +1,4 @@
-import { buildSitemapXml, type SitemapEntry } from '@cncopy/shared';
+import { buildSitemapXml, type SitemapEntry } from '@cncopy/seo';
 
 /** 站点内可被外部搜索引擎收录的静态公开路径(与 sitemap.xml 保持一致)。 */
 export const STATIC_PATHS = ['/', '/download', '/releases', '/install', '/faq'];

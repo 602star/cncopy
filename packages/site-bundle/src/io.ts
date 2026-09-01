@@ -1,6 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { sanitizeSlug } from '@cncopy/shared';
 import { emptyContent, parseSiteContent, serializeSiteContent, type SiteContent } from './content';
+
+// 内容目录键纯逻辑上收到 @cncopy/shared,此处 re-export 保持既有公共 API 不变。
+export { contentSlug, sanitizeSlug } from '@cncopy/shared';
 
 /**
  * 内容文件 IO。内容统一放在仓库根 `content/sites/<slug>/site-content.json`。
@@ -21,18 +25,6 @@ function resolveContentRoot(): string {
     if (existsSync(c)) return c;
   }
   return path.join(process.cwd(), '..', '..', 'content', 'sites');
-}
-
-/** 防路径遍历:移除 `..` 与 `/`、`\` 字符。 */
-export function sanitizeSlug(slug: string): string {
-  return String(slug)
-    .replace(/\.\./g, '')
-    .replace(/[/\\]/g, '');
-}
-
-/** 内容目录键:优先 site.slug,回退 project.key(与 web site-resolver 一致)。 */
-export function contentSlug(siteSlug: string | null | undefined, projectKey: string): string {
-  return siteSlug && siteSlug.length > 0 ? sanitizeSlug(siteSlug) : sanitizeSlug(projectKey);
 }
 
 export function contentFilePath(slug: string): string {

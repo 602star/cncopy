@@ -51,9 +51,9 @@ fi
 # ---- 检查 Go 网关 ----
 GATEWAY_BUILT=false
 if command -v go >/dev/null 2>&1; then
-  if [ ! -f apps/download-gateway/gateway ]; then
+  if [ ! -f apps/download-gateway/bin/gateway ]; then
     info "Building Go download gateway..."
-    (cd apps/download-gateway && go build -o gateway .) && GATEWAY_BUILT=true
+    (cd apps/download-gateway && mkdir -p bin && go build -o bin/gateway ./cmd/gateway) && GATEWAY_BUILT=true
   else
     GATEWAY_BUILT=true
   fi
@@ -100,13 +100,16 @@ if [ "$GATEWAY_BUILT" = true ]; then
   # 设置网关所需环境变量
   export GATEWAY_PORT="${GATEWAY_PORT:-8080}"
   export GATEWAY_DATABASE_URL="${GATEWAY_DATABASE_URL:-file:./data/cncopy.db}"
-  export TICKET_SIGNING_SECRET="${TICKET_SIGNING_SECRET:-dev-secret-do-not-use-in-production}"
+TICKET_SIGNING_SECRET_FROM_ENV="$(awk -F= '/^[[:space:]]*TICKET_SIGNING_SECRET[[:space:]]*=/{sub(/[[:space:]]*#.*/,"",$2); gsub(/[[:space:]]/,"",$2); print $2; exit}' .env)"
+export TICKET_SIGNING_SECRET="${TICKET_SIGNING_SECRET_FROM_ENV:-$TICKET_SIGNING_SECRET}"
   export CACHE_ROOT="${CACHE_ROOT:-/tmp/gateway-cache}"
   export CACHE_META_DB="${CACHE_META_DB:-/tmp/gateway-cache/cache.db}"
   export TRUSTED_GITHUB_HOSTS="${TRUSTED_GITHUB_HOSTS:-github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com}"
+  # 本地开发：放行 loopback/私有 IP/localhost 的下载 Host 校验（生产请勿开启）
+  export GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS="${GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS:-true}"
   
   mkdir -p "$CACHE_ROOT"
-  ./apps/download-gateway/gateway &
+  ./apps/download-gateway/bin/gateway &
   GW_PID=$!
 fi
 

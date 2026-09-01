@@ -17,6 +17,16 @@ import {
 import { apiGet, apiPost, apiPatch, apiDelete } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { validateFields, req, int, type FieldErrors } from '@/lib/form-validation';
+import type { AdSlotFormat } from '@cncopy/shared';
+
+const FORMAT_LABEL: Record<AdSlotFormat, string> = {
+  banner: '横向横幅',
+  skyscraper: '侧栏竖版',
+  sponsors: '赞助商墙',
+  popup: '弹窗',
+};
+
+const FORMAT_OPTIONS = Object.entries(FORMAT_LABEL).map(([value, label]) => ({ value, label }));
 
 interface AdCampaign {
   id: number;
@@ -44,6 +54,7 @@ interface AdSlot {
   id: number;
   slot_key: string;
   name: string;
+  format: AdSlotFormat;
   allowed_formats: string[] | null;
   reserved_height: number | null;
   enabled: boolean;
@@ -70,6 +81,7 @@ type PlacementForm = {
 
 type SlotForm = {
   name: string;
+  format: AdSlotFormat;
   reserved_height: string;
   allowed_formats: string;
 };
@@ -81,7 +93,7 @@ interface ProjectSite {
 }
 
 // 广告位定义统一来自 /api/ad-slots(ad_slots 表),避免与 seed/enum 多处重复。
-const EMPTY_SLOT: SlotForm = { name: '', reserved_height: '90', allowed_formats: '' };
+const EMPTY_SLOT: SlotForm = { name: '', format: 'banner', reserved_height: '90', allowed_formats: '' };
 
 function toLocalInput(iso: string | null): string {
   if (!iso) return '';
@@ -344,6 +356,7 @@ export default function AdsPage() {
       const formats = slotForm.allowed_formats.split(',').map((s) => s.trim()).filter(Boolean);
       const body = {
         name: slotForm.name,
+        format: slotForm.format,
         reserved_height: Number(slotForm.reserved_height) || 90,
         allowed_formats: formats,
       };
@@ -367,6 +380,7 @@ export default function AdsPage() {
     setEditingSlot(s);
     setSlotForm({
       name: s.name,
+      format: s.format ?? 'banner',
       reserved_height: String(s.reserved_height ?? 90),
       allowed_formats: (s.allowed_formats ?? []).join(', '),
     });
@@ -648,7 +662,8 @@ function SlotsView({ slots, loading, onEdit, onToggle }: {
   const columns: Column<AdSlot>[] = [
     { key: 'slot_key', header: 'Slot Key', render: (s) => <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">{s.slot_key}</code> },
     { key: 'name', header: '名称', render: (s) => <span className="font-medium text-gray-900">{s.name}</span> },
-    { key: 'reserved_height', header: '预留高度', render: (s) => <span className="text-gray-600">{s.reserved_height ?? 90}px</span> },
+    { key: 'format', header: '形态', render: (s) => <Badge variant="default">{FORMAT_LABEL[s.format] ?? s.format}</Badge> },
+    { key: 'reserved_height', header: '预留高度', render: (s) => <span className="text-gray-600">{s.reserved_height != null ? `${s.reserved_height}px` : '—'}</span> },
     { key: 'formats', header: '格式白名单', render: (s) => <span className="text-xs text-gray-500">{s.allowed_formats?.length ? s.allowed_formats.join(', ') : '不限'}</span> },
     { key: 'enabled', header: '状态', render: (s) => <Badge variant={s.enabled ? 'success' : 'default'}>{s.enabled ? '启用' : '停用'}</Badge> },
     {
@@ -666,7 +681,7 @@ function SlotsView({ slots, loading, onEdit, onToggle }: {
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm text-gray-500">广告位定义（预留高度/格式白名单/开关），投放表单与前端展示均以这里为准。</p>
+        <p className="text-sm text-gray-500">广告位定义（形态/预留高度/格式白名单/开关），投放表单与前端展示均以这里为准。</p>
       </div>
       {loading ? (
         <p className="py-8 text-center text-gray-500">加载中…</p>
@@ -687,6 +702,7 @@ function SlotFormFields({ form, setForm, errors }: {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Input label="名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <Select label="形态" value={form.format} onChange={(e) => setForm({ ...form, format: e.target.value as AdSlotFormat })} options={FORMAT_OPTIONS} />
       <Input label="预留高度 (px)" value={form.reserved_height} error={errors.reserved_height} onChange={(e) => setForm({ ...form, reserved_height: e.target.value })} />
       <div className="sm:col-span-2">
         <Input label="格式白名单 (逗号分隔，留空=不限)" value={form.allowed_formats} onChange={(e) => setForm({ ...form, allowed_formats: e.target.value })} placeholder="image" />

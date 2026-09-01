@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
-import { eq } from '@cncopy/db';
-import { createDb, getSiteContentJson, projects, sites, upsertSiteContentJson } from '@cncopy/db';
+import { createDb, getSiteContentJson, upsertSiteContentJson } from '@cncopy/db';
+import { createSiteResolver } from '@cncopy/site-resolver';
 import { getPool } from '@/lib/db';
 import { isAuthenticated, clientIp } from '@/lib/auth';
 import { writeAudit } from '@/lib/audit';
 import {
-  contentSlug,
   parseSiteContent,
   readSiteContentFile,
   serializeSiteContent,
@@ -20,17 +19,8 @@ function unauthorized(): NextResponse {
   return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 }
 
-/** 解析站点与其内容目录键(slug 优先,回退 project.key,与 web site-resolver 一致)。 */
-async function resolveSite(db: ReturnType<typeof createDb>, siteId: number) {
-  const rows = await db.select().from(sites).where(eq(sites.id, siteId)).limit(1);
-  const site = rows[0];
-  if (!site) return null;
-  const proj = (
-    await db.select({ key: projects.key }).from(projects).where(eq(projects.id, site.project_id)).limit(1)
-  )[0];
-  const slug = contentSlug(site.slug, proj?.key ?? String(site.id));
-  return { site, slug };
-}
+/** 站点解析权威实现来自 @cncopy/site-resolver(与 web 一致,不再复制)。 */
+const { resolveSiteById } = createSiteResolver({ getDb: () => createDb(getPool()) });
 
 /** GET — 读取站点内容 JSON(DB 优先,文件系统回退;缺失时返回空内容)。 */
 export async function GET(request: Request, { params }: Params): Promise<NextResponse> {
@@ -41,7 +31,7 @@ export async function GET(request: Request, { params }: Params): Promise<NextRes
   if (!Number.isInteger(siteId)) return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
 
   const db = createDb(getPool());
-  const resolved = await resolveSite(db, siteId);
+  const resolved = await resolveSiteById(siteId);
   if (!resolved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
 
   try {
@@ -64,7 +54,7 @@ export async function PUT(request: Request, { params }: Params): Promise<NextRes
   if (!Number.isInteger(siteId)) return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
 
   const db = createDb(getPool());
-  const resolved = await resolveSite(db, siteId);
+  const resolved = await resolveSiteById(siteId);
   if (!resolved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
 
   const body = await request.json().catch(() => null);

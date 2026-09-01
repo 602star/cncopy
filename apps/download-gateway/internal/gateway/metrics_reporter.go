@@ -1,0 +1,117 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+// MetricsReporter 周期性向 Router API 上报网关指标（§M15 带宽感知路由）。
+type MetricsReporter struct {
+	nodeID     string
+	metricsURL string
+	metrics    *metrics
+	httpClient *http.Client
+	cacheRoot  string
+}
+
+// NewMetricsReporter 创建指标上报器。
+func NewMetricsReporter(
+	nodeID string,
+	metricsURL string,
+	m *metrics,
+	httpClient *http.Client,
+	cacheRoot string,
+) *MetricsReporter {
+	return &MetricsReporter{
+		nodeID:     nodeID,
+		metricsURL: metricsURL,
+		metrics:    m,
+		httpClient: httpClient,
+		cacheRoot:  cacheRoot,
+	}
+}
+
+// ReportPayload 上报指标 JSON 结构。
+type ReportPayload struct {
+	NodeID            string  `json:"node_id"`
+	BytesSent         int64   `json:"bytes_sent"`
+	BytesOrigin       int64   `json:"bytes_origin"`
+	ActiveConnections int64   `json:"active_connections"`
+	CacheHitRatio     float64 `json:"cache_hit_ratio"`
+	BandwidthUsage    float64 `json:"bandwidth_usage"`
+	DiskUsage         float64 `json:"disk_usage"`
+}
+
+// Report 执行一次指标上报。失败仅记录日志，不影响下载主路径。
+func (r *MetricsReporter) Report(ctx context.Context) {
+	// 计算缓存命中率
+	hits := r.metrics.cacheHitTotal.Load()
+	misses := r.metrics.cacheMissTotal.Load()
+	total := hits + misses
+	hitRatio := 0.0
+	if total > 0 {
+		hitRatio = float64(hits) / float64(total)
+	}
+
+	// 磁盘使用比例
+	diskRatio, _, _ := diskUsage(r.cacheRoot)
+
+	payload := ReportPayload{
+		NodeID:            r.nodeID,
+		BytesSent:         r.metrics.clientBytes.Load(),
+		BytesOrigin:       r.metrics.originBytes.Load(),
+		ActiveConnections: r.metrics.activeDownloads.Load(),
+		CacheHitRatio:     hitRatio,
+		BandwidthUsage:    -1, // 带宽使用率由 Router API 计算（需 max_bandwidth_mbps）
+		DiskUsage:         diskRatio,
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		slog.Warn("metrics_report_marshal_error", "error", err.Error())
+		return
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.metricsURL, bytes.NewReader(body))
+	if err != nil {
+		slog.Warn("metrics_report_request_error", "error", err.Error())
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := r.httpClient.Do(req)
+	if err != nil {
+		slog.Warn("metrics_report_send_error", "error", err.Error())
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		slog.Warn("metrics_report_bad_status", "status", resp.StatusCode)
+	}
+}
+
+// Run 启动周期性上报，每 30s 执行一次。ctx 取消时退出。
+func (r *MetricsReporter) Run(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
+	slog.Info("metrics_reporter_started", "node_id", r.nodeID, "interval", "30s")
+
+	// 首次立即上报
+	r.Report(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			slog.Info("metrics_reporter_stopped")
+			return
+		case <-ticker.C:
+			r.Report(ctx)
+		}
+	}
+}

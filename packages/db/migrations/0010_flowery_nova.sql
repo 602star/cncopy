@@ -1,0 +1,1 @@
+ALTER TABLE `ad_slots` ADD `format` text DEFAULT 'banner' NOT NULL;

@@ -1,0 +1,230 @@
+package gateway
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// testEventSchema 创建含 download_sessions / download_events 表(真实列名)的临时 SQLite。
+func testEventSchema() string {
+	return `
+	CREATE TABLE download_sessions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		site_id INTEGER NOT NULL,
+		asset_id INTEGER NOT NULL,
+		ticket_id INTEGER,
+		code_id INTEGER,
+		cache_mode TEXT,
+		started_at INTEGER,
+		completed_at INTEGER,
+		request_count INTEGER NOT NULL DEFAULT 0,
+		range_count INTEGER NOT NULL DEFAULT 0,
+		bytes_sent INTEGER NOT NULL DEFAULT 0,
+		origin_bytes INTEGER NOT NULL DEFAULT 0,
+		cache_hit_bytes INTEGER NOT NULL DEFAULT 0,
+		outcome TEXT,
+		ip_hash TEXT,
+		user_agent_class TEXT,
+		country TEXT,
+		city TEXT,
+		asn_org TEXT,
+		created_at INTEGER NOT NULL
+	);
+	CREATE TABLE download_events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		site_id INTEGER NOT NULL,
+		asset_id INTEGER NOT NULL,
+		channel TEXT NOT NULL,
+		code_id INTEGER,
+		ticket_id INTEGER,
+		cache_status TEXT,
+		bytes_sent INTEGER NOT NULL DEFAULT 0,
+		ip_hash TEXT,
+		created_at INTEGER NOT NULL
+	);`
+}
+
+// testEventDB 创建临时事件库并返回 db / 批量 writer / 指标。
+func testEventDB(t *testing.T) (*sql.DB, *eventWriter, *metrics) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "events.db")
+	dsn := path + "?_busy_timeout=5000&_journal_mode=WAL"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open test event db: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	if _, err := db.Exec(testEventSchema()); err != nil {
+		t.Fatalf("create event schema: %v", err)
+	}
+	m := &metrics{}
+	return db, newEventWriter(db, 256, 64, 50*time.Millisecond, m), m
+}
+
+func TestEventWriteFields(t *testing.T) {
+	db, ew, _ := testEventDB(t)
+
+	ew.write(downloadResult{
+		siteID:      1,
+		assetID:     7,
+		ticketID:    42,
+		codeID:      9,
+		cacheMode:   "HIT",
+		channel:     "direct",
+		bytesSent:   123456,
+		originBytes: 0,
+		cacheBytes:  123456,
+		outcome:     "success",
+		requests:    1,
+		ranges:      1,
+		ipHash:      "abc123",
+		city:        "上海",
+		asnOrg:      "China Telecom",
+		startedAt:   time.Now().Add(-time.Second),
+	})
+	ew.Close() // 同步排空并落库
+
+	var cacheMode, outcome, ipHash string
+	var city, asnOrg sql.NullString
+	var bytesSent, originBytes int64
+	if err := db.QueryRow(
+		`SELECT cache_mode, outcome, ip_hash, city, asn_org, bytes_sent, origin_bytes FROM download_sessions`).Scan(
+		&cacheMode, &outcome, &ipHash, &city, &asnOrg, &bytesSent, &originBytes,
+	); err != nil {
+		t.Fatalf("query download_sessions: %v", err)
+	}
+	if cacheMode != "HIT" || outcome != "success" || ipHash != "abc123" {
+		t.Fatalf("session fields mismatch: cache_mode=%q outcome=%q ip_hash=%q", cacheMode, outcome, ipHash)
+	}
+	if !city.Valid || city.String != "上海" || !asnOrg.Valid || asnOrg.String != "China Telecom" {
+		t.Fatalf("geo fields mismatch: city=%v asn_org=%v", city, asnOrg)
+	}
+	if bytesSent != 123456 || originBytes != 0 {
+		t.Fatalf("session bytes mismatch: bytes_sent=%d origin_bytes=%d", bytesSent, originBytes)
+	}
+
+	var channel, cacheStatus string
+	var evBytes int64
+	if err := db.QueryRow(
+		`SELECT channel, cache_status, bytes_sent FROM download_events`).Scan(
+		&channel, &cacheStatus, &evBytes,
+	); err != nil {
+		t.Fatalf("query download_events: %v", err)
+	}
+	if channel != "direct" || cacheStatus != "HIT" || evBytes != 123456 {
+		t.Fatalf("event fields mismatch: channel=%q cache_status=%q bytes_sent=%d", channel, cacheStatus, evBytes)
+	}
+}
+
+func TestEventWriteBatch(t *testing.T) {
+	db, ew, _ := testEventDB(t)
+
+	const n = 100
+	for i := 0; i < n; i++ {
+		ew.write(downloadResult{
+			siteID:    int64(i%3) + 1,
+			assetID:   int64(i) + 1,
+			ticketID:  int64(i) + 100,
+			codeID:    int64(i) + 200,
+			cacheMode: "HIT",
+			channel:   "direct",
+			bytesSent: int64(i) * 10,
+			outcome:   "success",
+			requests:  1,
+			ranges:    1,
+			ipHash:    "abc",
+			startedAt: time.Now(),
+		})
+	}
+	ew.Close() // 同步排空并落库(含多次批量 flush)
+
+	var sessions, events int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM download_sessions`).Scan(&sessions); err != nil {
+		t.Fatalf("count sessions: %v", err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM download_events`).Scan(&events); err != nil {
+		t.Fatalf("count events: %v", err)
+	}
+	if sessions != n || events != n {
+		t.Fatalf("expected %d sessions/events, got %d/%d", n, sessions, events)
+	}
+}
+
+func TestEventWriteNullAssociations(t *testing.T) {
+	db, ew, _ := testEventDB(t)
+
+	// ticketID/codeID 为 0 → 写入 NULL。
+	ew.write(downloadResult{
+		siteID:    2,
+		assetID:   3,
+		cacheMode: "MISS",
+		channel:   "direct",
+		outcome:   "DIGEST_FAIL",
+		requests:  1,
+		startedAt: time.Now(),
+	})
+	ew.Close()
+
+	var ticketID, codeID sql.NullInt64
+	if err := db.QueryRow(`SELECT ticket_id, code_id FROM download_sessions`).Scan(&ticketID, &codeID); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if ticketID.Valid || codeID.Valid {
+		t.Fatalf("expected NULL ticket_id/code_id, got ticket_id.Valid=%v code_id.Valid=%v", ticketID.Valid, codeID.Valid)
+	}
+}
+
+// TestEventWriteQueueFullDrops 验证队列满时入队即丢弃并计数(主路径不阻塞)。
+func TestEventWriteQueueFullDrops(t *testing.T) {
+	m := &metrics{}
+	ew := &eventWriter{
+		events:  make(chan downloadResult, 1),
+		metrics: m,
+	}
+	ew.write(downloadResult{siteID: 1}) // 入队成功,队列深度 → 1
+	ew.write(downloadResult{siteID: 2}) // 队列满,应被丢弃
+	if m.eventDroppedTotal.Load() != 1 {
+		t.Fatalf("expected 1 drop, got %d", m.eventDroppedTotal.Load())
+	}
+	if m.eventQueueDepth.Load() != 1 {
+		t.Fatalf("expected queue depth 1, got %d", m.eventQueueDepth.Load())
+	}
+}
+
+// TestEventWriteFlushError 验证写库失败时批量 flush 记错误且不 panic。
+func TestEventWriteFlushError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.db")
+	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := db.Exec(testEventSchema()); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	m := &metrics{}
+	ew := newEventWriter(db, 64, 16, 50*time.Millisecond, m)
+	db.Close() // 让后续 flush 失败
+
+	ew.write(downloadResult{siteID: 1, assetID: 1, channel: "direct", startedAt: time.Now()})
+	ew.Close() // 排空并 flush(失败,计数)
+
+	if m.eventFlushErrorsTotal.Load() == 0 {
+		t.Fatal("expected flush errors to be counted")
+	}
+}
+
+func TestHashIP(t *testing.T) {
+	if hashIP("1.2.3.4") == "" {
+		t.Fatal("hashIP returned empty")
+	}
+	if hashIP("") == "" {
+		t.Fatal("hashIP should not return empty for empty input")
+	}
+	// 同输入稳定。
+	if hashIP("1.2.3.4") != hashIP("1.2.3.4") {
+		t.Fatal("hashIP not deterministic")
+	}
+}

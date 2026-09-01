@@ -193,7 +193,8 @@ repo/
 ├─ apps/
 │  ├─ web/                   # 多站点公开前台
 │  ├─ admin/                 # 中央控制后台
-│  └─ download-gateway/      # Go module，不强制作为 pnpm package
+│  └─ download-gateway/      # Go module(入口 cmd/gateway + internal/{gateway,repo,contract})
+├─ contracts/                # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
 ├─ packages/
 │  ├─ db/                    # Drizzle schema + migration + typed client
 │  ├─ shared/                # TS enums / DTO / contracts
@@ -791,7 +792,7 @@ M8 与 M9 可在 M7 核心稳定后并行。
 - Turborepo。
 - `apps/web`。
 - `apps/admin`。
-- Go module `apps/download-gateway`，先提供健康骨架。
+- Go module `apps/download-gateway`（入口 `cmd/gateway` + `internal/{gateway,repo,contract}`，完整数据面实现）。
 - SQLite (better-sqlite3)。
 - Drizzle Schema / Migration / Seed。
 - `.env.example`。

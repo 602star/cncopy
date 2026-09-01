@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "description": "Download Ticket 跨语言契约（TS 签发方 / Go 校验方）。单一事实源：packages/shared/src/ticket.ts 与 apps/download-gateway 的 ticket 校验逻辑必须与本文件一致。",
+  "ttl_ms": 600000,
+  "max_requests": 16,
+  "hash_algorithm": "HMAC-SHA256",
+  "hash_output": "lowercase hex",
+  "golden_vectors": [
+    {
+      "secret": "ticket-signing-secret",
+      "token": "test-token-0001",
+      "expected_hex": "ba50e7ea494c25a9a96e78dec1b7bb3f1f8dda7dbe99f30d8cf0e61a9ab4ca90"
+    },
+    {
+      "secret": "ticket-signing-secret",
+      "token": "a1b2c3d4e5f6g7h8",
+      "expected_hex": "9ce1a8b5dbee06230f3f71b3c443e81e33c9f9cafe43f410ae90cfebb2b70fdf"
+    },
+    {
+      "secret": "another-secret",
+      "token": "T0k3n-with-UPPER-and-lower",
+      "expected_hex": "5fdebc38f404108ed50554abd28c9f0b9663959fb75f5098fa36705f0fef4786"
+    }
+  ]
+}

@@ -9,7 +9,7 @@ COPY apps/download-gateway/go.mod apps/download-gateway/go.sum ./
 RUN go mod download
 
 COPY apps/download-gateway/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /out/gateway .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /out/gateway ./cmd/gateway
 
 FROM alpine:3.20 AS runner
 RUN apk add --no-cache ca-certificates

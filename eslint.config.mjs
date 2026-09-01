@@ -20,5 +20,22 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/consistent-type-imports": "warn"
     }
+  },
+  {
+    files: ["packages/shared/src/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@cncopy/**"],
+              message:
+                "packages/shared 是叶子包，禁止依赖任何内部 @cncopy/* 包（依赖方向：shared ← 上层）。共享纯逻辑请直接放入本包。"
+            }
+          ]
+        }
+      ]
+    }
   }
 );

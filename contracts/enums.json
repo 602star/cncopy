@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "description": "跨语言字符串枚举契约。Go 侧（apps/download-gateway）用到的状态/类型字符串常量必须与本文件一致；TS 侧权威定义在 packages/shared/src/enums.ts。",
+  "enums": {
+    "TicketStatus": ["ACTIVE", "EXPIRED", "REVOKED"],
+    "HostType": ["PRIMARY", "ALIAS", "DOWNLOAD"],
+    "DistributionType": ["GITHUB", "PAN", "DIRECT", "UPLOAD"],
+    "ReleaseStatus": ["ACTIVE", "PRERELEASE", "DRAFT", "SUSPECTED_REMOVED", "REMOVED", "ARCHIVED"],
+    "CacheStatus": ["MISS", "FETCHING", "PARTIAL", "READY", "EXPIRED", "INVALID"],
+    "SiteStatus": ["DRAFT", "ACTIVE", "DISABLED"],
+    "SyncStatus": ["ok", "error"]
+  }
+}

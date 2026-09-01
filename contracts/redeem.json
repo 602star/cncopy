@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "description": "兑换码跨语言契约。单一事实源：packages/shared/src/redeem.ts 的 hashCode / normalizeCode / normalizePrefix / codePrefix 必须与本文件一致。",
+  "hash_algorithm": "HMAC-SHA256",
+  "hash_output": "lowercase hex",
+  "golden_vectors": [
+    {
+      "pepper": "redeem-pepper",
+      "normalized_code": "ABCDEFGH",
+      "expected_hex": "bb8d22d7a7540e4c8f3e7e822bd4522cc928c98def4460749f4e9b483cb5fee5"
+    },
+    {
+      "pepper": "redeem-pepper",
+      "normalized_code": "abcd-efgh-1234",
+      "expected_hex": "1033a81c9ad874f2903f8eafb43fd324e33eb50ce14fa22b27f2469222b9df77"
+    },
+    {
+      "pepper": "pepper-2",
+      "normalized_code": "WXYZ-0000-1111",
+      "expected_hex": "8b33ee8ef38a90228845080efd092d501609258e1c93fa3d43d603ea309e2815"
+    }
+  ],
+  "normalization_samples": {
+    "normalizeCode": [
+      { "input": "abcd-efgh-1234", "expected": "ABCDEFGH1234" },
+      { "input": "  aB cD-eF  ", "expected": "ABCDEF" },
+      { "input": null, "expected": "" }
+    ],
+    "normalizePrefix": [
+      { "input": "ab-cd 12", "expected": "ABCD12" },
+      { "input": "", "expected": "" },
+      { "input": null, "expected": "" }
+    ],
+    "codePrefix": [
+      { "input": "ABCDEFGH1234", "len": 8, "expected": "ABCDEFGH" },
+      { "input": "ABCDEFGH1234", "len": 4, "expected": "ABCD" }
+    ]
+  }
+}

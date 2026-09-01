@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type {
+  AdSlotFormat,
   AdSlotKey,
   HostType,
   ProjectStatus,
@@ -9,6 +10,7 @@ import type {
   SourceAuthMode,
 } from '@cncopy/shared';
 import {
+  AD_SLOT_FORMAT_VALUES,
   AD_SLOT_KEY_VALUES,
   HOST_TYPE_VALUES,
   PROJECT_STATUS_VALUES,
@@ -125,6 +127,7 @@ export const adPlacementUpdateSchema = adPlacementCreateSchema.partial();
 
 export const adSlotUpdateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
+  format: z.enum(AD_SLOT_FORMAT_VALUES as [AdSlotFormat, ...AdSlotFormat[]]).optional(),
   reserved_height: z.number().int().positive().max(2000).nullish(),
   allowed_formats: z.array(z.string().min(1).max(50)).max(20).nullish(),
   enabled: z.boolean().optional(),

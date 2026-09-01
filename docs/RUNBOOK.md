@@ -66,6 +66,27 @@
   文件写仍要求单写者(admin 单实例),否则文件副本与 DB 可能短暂不一致(读路径不受影响,
   以 DB 为准)。
 
+## 6.2 SQLite 连接参数约定
+
+控制库为 SQLite 单文件，由 web/admin（TS，better-sqlite3）与 download-gateway
+（Go，modernc.org/sqlite）同机共享。两侧必须使用一致的关键参数，避免锁竞争与
+`database is locked`。参数已集中定义，改动任一侧须同步另一侧并更新下表：
+
+| 参数 | TS（`packages/db/src/client.ts`） | Go（`internal/repo/dsn.go`） |
+|---|---|---|
+| journal_mode | WAL（`db.pragma('journal_mode = WAL')`） | 写连接 `_journal_mode=WAL`（只读连接不设置） |
+| foreign_keys | ON（`db.pragma('foreign_keys = ON')`） | 不适用（网关不建约束，仅读/写） |
+| busy_timeout | 5000（`db.pragma('busy_timeout = 5000')`） | `_busy_timeout=5000` |
+| 只读连接 | 不适用 | `_query_only=1`（Repo） |
+| MaxOpenConns | 不适用（better-sqlite3 单连接同步） | 只读 4 / 读写 1 |
+
+约定：
+
+- 一律同机本地文件，禁止 UNC / NFS / SMB（见 §6）。
+- 网关对控制库有三类连接：只读 Repo（`_query_only=1`，4 连接）、事件写、ticket
+  额度写（读写，各 1 连接）。DSN 统一由 `internal/repo.BuildDSN` 构造。
+- 修改任意一侧参数，须同步修改另一侧并更新本表；两侧已各自收敛，避免魔法字符串散落。
+
 ## 7. Host routing error / unknown host
 
 - 现象:请求返回 404 而非站点内容。
@@ -168,3 +189,13 @@
   不 panic、不影响其它资产;手动资产删除后,既有未过期 Ticket 再下载得到 410(资产已不存在)。
 - **备份**:`UPLOAD_ROOT` 下的文件**不在** SQLite 快照内,需与 `content/sites` 一样
   单独备份;删除资产后无法从 DB 恢复文件。
+
+## 18. 迁移文件（migrations/meta）提交约定
+
+- `packages/db/migrations/` 下的迁移 SQL 与 `migrations/meta/_journal.json`、
+  `migrations/meta/XXXX_snapshot.json` 由 `drizzle-kit generate` 一并生成，必须**随同一次提交**
+  （SQL + meta snapshot + journal），避免团队各自生成导致 meta 冲突。
+- 修改 schema 的流程：改 `packages/db/src/schema/*` → `pnpm --filter @cncopy/db generate`
+  → 核对生成的 SQL 与 meta 差异 → 一起提交 → `pnpm --filter @cncopy/db migrate` 应用。
+- 若出现 `_journal.json` 冲突：以 `generate` 重新生成并确认迁移链一致后再提交，勿手工
+  编辑 journal / snapshot。

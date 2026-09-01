@@ -12,6 +12,8 @@ import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-contex
 import { Badge } from '@cncopy/ui';
 import { AdSlotKey } from '@cncopy/shared';
 import { type BreadcrumbItem } from '@/lib/structured-data';
+import { headers } from 'next/headers';
+import { resolveDownloadOrigin } from '@/lib/download-origin';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,8 @@ export default async function ReleaseDetailPage({
   params: Promise<{ tag: string }>;
 }) {
   const site = await requirePrimarySite();
+  const host = (await headers()).get('host');
+  const downloadOrigin = resolveDownloadOrigin(site, host);
   const { tag } = await params;
   const detail = await getPublicReleaseByTag(site.projectId, tag);
 
@@ -72,7 +76,7 @@ export default async function ReleaseDetailPage({
 
           <section className="mt-6">
             <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">下载文件</h2>
-            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadDomain={site.downloadDomain ?? site.domain} />
+            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadOrigin={downloadOrigin} />
           </section>
         </div>
 

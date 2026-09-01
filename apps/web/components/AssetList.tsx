@@ -52,11 +52,12 @@ function copyDigest(digest: string): void {
 export default function AssetList({
   assets,
   githubVisibility,
-  downloadDomain,
+  downloadOrigin,
 }: {
   assets: AssetRow[];
   githubVisibility: ProjectVisibility;
-  downloadDomain: string;
+  /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
+  downloadOrigin: string;
 }) {
   if (assets.length === 0) {
     return <p className="text-[var(--color-muted-foreground)]">暂无下载文件。</p>;
@@ -122,7 +123,7 @@ export default function AssetList({
                   {officialLabel}
                 </a>
               ) : null}
-              <RedeemDownload assetId={asset.id} downloadDomain={downloadDomain} />
+              <RedeemDownload assetId={asset.id} downloadOrigin={downloadOrigin} />
             </div>
           </li>
         );

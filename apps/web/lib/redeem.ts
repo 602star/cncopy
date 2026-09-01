@@ -1,4 +1,5 @@
 import { createDb, redeemCode as redeemCodeDb, type RedeemOutcome } from '@cncopy/db';
+import { loadPlatformEnv } from '@cncopy/config';
 import { normalizeCode } from '@cncopy/shared';
 import { getPool } from './db';
 
@@ -7,10 +8,9 @@ import { getPool } from './db';
  */
 
 function redeemSecrets(): { pepper: string; ticketSecret: string } | null {
-  const pepper = process.env.REDEEM_CODE_PEPPER;
-  const ticketSecret = process.env.TICKET_SIGNING_SECRET;
-  if (!pepper || !ticketSecret) return null;
-  return { pepper, ticketSecret };
+  const env = loadPlatformEnv();
+  if (!env.REDEEM_CODE_PEPPER || !env.TICKET_SIGNING_SECRET) return null;
+  return { pepper: env.REDEEM_CODE_PEPPER, ticketSecret: env.TICKET_SIGNING_SECRET };
 }
 
 export function redeemForSite(input: {

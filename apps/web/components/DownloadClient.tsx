@@ -15,7 +15,8 @@ interface DownloadClientProps {
   releases: ReleaseOption[];
   assetsByTag: Record<string, AssetRow[]>;
   githubVisibility: ProjectVisibility;
-  downloadDomain: string;
+  /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
+  downloadOrigin: string;
 }
 
 type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'other';
@@ -63,7 +64,7 @@ export default function DownloadClient({
   releases,
   assetsByTag,
   githubVisibility,
-  downloadDomain,
+  downloadOrigin,
 }: DownloadClientProps) {
   // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
   const defaultTag = releases.find((r) => !r.prerelease)?.tag ?? releases[0]?.tag ?? '';
@@ -194,7 +195,7 @@ export default function DownloadClient({
       <AssetList
         assets={filtered}
         githubVisibility={githubVisibility}
-        downloadDomain={downloadDomain}
+        downloadOrigin={downloadOrigin}
       />
     </div>
   );

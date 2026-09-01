@@ -68,6 +68,11 @@ repo/
 │  ├─ web/                  # Next.js 多站点前台
 │  ├─ admin/                # 中央后台 / Control API（也可后续合并到 web）
 │  └─ download-gateway/     # Go 下载网关
+│     ├─ cmd/gateway/       # 入口(main.go)
+│     ├─ internal/gateway/  # 核心(server/缓存/下载/限流)
+│     ├─ internal/repo/     # 控制库访问(DSN/只读 Repo)
+│     └─ internal/contract/ # 跨语言契约常量
+├─ contracts/               # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
 ├─ packages/
 │  ├─ db/                   # schema / migrations / typed client
 │  ├─ shared/               # enums/types/contracts
@@ -397,7 +402,8 @@ repo/
 ├─ apps/
 │  ├─ web/               # Next.js 多站点前台
 │  ├─ admin/             # 中央后台（可与 web 同应用）
-│  └─ download-gateway/  # Go
+│  └─ download-gateway/  # Go(入口 cmd/gateway + internal/{gateway,repo,contract})
+├─ contracts/            # TS/Go 跨语言契约 JSON(enums/redeem/ticket)
 ├─ packages/
 │  ├─ db/                # schema / migrations / typed client
 │  ├─ site-config/       # 多租户配置模型

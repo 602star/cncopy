@@ -11,10 +11,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cncopy/config": "workspace:*",
     "@cncopy/db": "workspace:*",
+    "@cncopy/seo": "workspace:*",
     "@cncopy/shared": "workspace:*",
     "@cncopy/site-bundle": "workspace:*",
     "@cncopy/site-config": "workspace:*",
+    "@cncopy/site-resolver": "workspace:*",
     "@cncopy/ui": "workspace:*",
     "@sentry/nextjs": "^10.71.0",
     "next": "^16.3.1",

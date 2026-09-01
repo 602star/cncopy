@@ -61,11 +61,11 @@ echo "$ADMIN_PID" > "$PID_DIR/admin.pid"
 info "  Admin PID: $ADMIN_PID"
 
 # ---- 启动 Gateway (Go) ----
-GATEWAY_BIN="$REPO_ROOT/apps/download-gateway/gateway"
+GATEWAY_BIN="$REPO_ROOT/apps/download-gateway/bin/gateway"
 if [ ! -f "$GATEWAY_BIN" ]; then
   warn() { echo -e "${YELLOW}[WARN]${NC} $*"; }
   warn "Gateway binary not found at $GATEWAY_BIN"
-  warn "Build it with: cd apps/download-gateway && go build"
+  warn "Build it with: cd apps/download-gateway && go build -o bin/gateway ./cmd/gateway"
 else
   info "Starting gateway (port $GATEWAY_PORT)..."
   "$GATEWAY_BIN" > /tmp/cncopy-gateway.log 2>&1 &

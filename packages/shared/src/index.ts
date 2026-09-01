@@ -7,6 +7,6 @@ export * from './logger';
 export * from './rate-limit';
 export * from './redirect';
 export * from './redeem';
-export * from './seo';
+export * from './slug';
 export * from './ticket';
 export * from './types';

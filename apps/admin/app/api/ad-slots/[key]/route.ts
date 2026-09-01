@@ -40,6 +40,7 @@ export async function PATCH(
     .update(adSlots)
     .set({
       ...(d.name !== undefined ? { name: d.name } : {}),
+      ...(d.format !== undefined ? { format: d.format } : {}),
       ...(d.reserved_height !== undefined ? { reserved_height: d.reserved_height } : {}),
       ...(d.allowed_formats !== undefined ? { allowed_formats: d.allowed_formats } : {}),
       ...(d.enabled !== undefined ? { enabled: d.enabled } : {}),

@@ -10,6 +10,8 @@
 |------|------|
 | [`AI_DEVELOPMENT_SPEC.md`](../AI_DEVELOPMENT_SPEC.md) | 系统架构规格书 — AI 开发代理的单一事实源 |
 | [`V1_IMPLEMENTATION_PLAN.md`](../V1_IMPLEMENTATION_PLAN.md) | V1 实施规格与里程碑计划 |
+| [`DEPENDENCY_GRAPH.md`](DEPENDENCY_GRAPH.md) | 内部 workspace 依赖方向图（由 `scripts/dependency-graph.mjs` 生成） |
+| [`../contracts/README.md`](../contracts/README.md) | TS/Go 跨语言契约（enums/ticket/redeem）与双侧校验 |
 
 ## 开发与交付
 
