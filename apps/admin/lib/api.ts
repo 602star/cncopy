@@ -1,0 +1,118 @@
+import { NextResponse } from 'next/server';
+import { createDb } from '@cncopy/db';
+import type { z } from 'zod';
+import { getPool } from './db';
+import { isAuthenticated, clientIp } from './auth';
+import { zodIssues } from './validation';
+
+/**
+ * Admin API 路由的统一骨架。
+ *
+ * 收敛 20+ 个 route.ts 里重复的样板:
+ *   - 鉴权(isAuthenticated → 401)
+ *   - 连接池注入(createDb(getPool()))
+ *   - JSON body + zod 校验(validation_failed 400)
+ *   - [id] 路径参数解析(invalid_id 400)
+ *   - 统一错误信封 { error, details? }
+ *
+ * handler 只写业务逻辑,返回 ApiResponse;路由退化为 1~2 行薄壳。
+ */
+
+export type ApiDb = ReturnType<typeof createDb>;
+
+export interface ApiContext {
+  db: ApiDb;
+  request: Request;
+  /** 经 X-Forwarded-For / X-Real-IP 解析的客户端 IP,供审计埋点使用。 */
+  ip: string | null;
+}
+
+export type ApiResponse =
+  | { kind: 'ok'; data: unknown; status?: number }
+  | { kind: 'error'; error: string; status: number; details?: unknown };
+
+// ---- 结果构造 ----
+
+export const ok = (data: unknown, status = 200): ApiResponse => ({ kind: 'ok', data, status });
+export const created = (data: unknown): ApiResponse => ({ kind: 'ok', data, status: 201 });
+export const badRequest = (error: string, details?: unknown): ApiResponse => ({
+  kind: 'error',
+  error,
+  status: 400,
+  details,
+});
+export const notFound = (error = 'not_found'): ApiResponse => ({ kind: 'error', error, status: 404 });
+export const conflict = (error: string): ApiResponse => ({ kind: 'error', error, status: 409 });
+
+// ---- 响应序列化 ----
+
+export function toResponse(res: ApiResponse): NextResponse {
+  if (res.kind === 'ok') return NextResponse.json(res.data, { status: res.status ?? 200 });
+  const body: Record<string, unknown> = { error: res.error };
+  if (res.details !== undefined) body.details = res.details;
+  return NextResponse.json(body, { status: res.status });
+}
+
+function unauthorized(): NextResponse {
+  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+}
+
+function validationFailed(err: z.ZodError): NextResponse {
+  return NextResponse.json({ error: 'validation_failed', details: zodIssues(err) }, { status: 400 });
+}
+
+// ---- 内部核心 ----
+
+async function runAuthenticated<TBody>(
+  request: Request,
+  bodySchema: z.ZodType<TBody> | undefined,
+  handler: (ctx: ApiContext, body: TBody) => Promise<ApiResponse> | ApiResponse,
+): Promise<NextResponse> {
+  if (!(await isAuthenticated(request))) return unauthorized();
+
+  let body = undefined as TBody;
+  if (bodySchema) {
+    const raw = await request.json().catch(() => null);
+    const parsed = bodySchema.safeParse(raw);
+    if (!parsed.success) return validationFailed(parsed.error);
+    body = parsed.data;
+  }
+
+  const ctx: ApiContext = { db: createDb(getPool()), request, ip: clientIp(request) };
+  try {
+    return toResponse(await handler(ctx, body));
+  } catch {
+    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+  }
+}
+
+// ---- 对外封装 ----
+
+/** 无 [id] 路径参数的 handler 包装(列表/创建等)。 */
+export function defineApi<TBody = undefined>(opts: {
+  body?: z.ZodType<TBody>;
+  handler: (ctx: ApiContext, body: TBody) => Promise<ApiResponse> | ApiResponse;
+}): (request: Request) => Promise<NextResponse> {
+  return (request: Request) => runAuthenticated(request, opts.body, opts.handler);
+}
+
+/** 带 [id] 路径参数的 handler 包装(详情/更新/删除等)。 */
+export function defineIdApi<TBody = undefined>(opts: {
+  body?: z.ZodType<TBody>;
+  handler: (ctx: ApiContext, id: number, body: TBody) => Promise<ApiResponse> | ApiResponse;
+}): (
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) => Promise<NextResponse> {
+  return async (
+    request: Request,
+    context: { params: Promise<{ id: string }> },
+  ): Promise<NextResponse> => {
+    const { id } = await context.params;
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId)) {
+      return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
+    }
+    return runAuthenticated(request, opts.body, (ctx, body) => opts.handler(ctx, numericId, body));
+  };
+}
