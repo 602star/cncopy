@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import type { ResolvedSite } from '@cncopy/site-config';
+import { umamiConfigFor } from '@cncopy/site-config';
 import { buildSiteJsonLd, buildPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
-import { umamiConfigFor } from '@/lib/analytics';
 import { AdSlotKey } from '@cncopy/shared';
 import { themeToCssVars, themeDarkToCssVars, parseTheme } from '@cncopy/ui';
 import AdSlot from './AdSlot';
