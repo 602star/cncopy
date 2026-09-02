@@ -1,6 +1,7 @@
 'use client';
 
-import { classifyAsset, DistributionType, isPortableAsset, ProjectVisibility } from '@cncopy/shared';
+import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
+import { DistributionType, ProjectVisibility } from '@cncopy/shared/enums';
 import type { DistributionSummary } from '@cncopy/services';
 import { showToast } from '@cncopy/ui';
 import RedeemDownload from './RedeemDownload';

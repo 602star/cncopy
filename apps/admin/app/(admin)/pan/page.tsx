@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Badge, Button, Input, Table, Tabs, Modal, Pagination, showToast, ToastContainer, type Column } from '@cncopy/ui';
-import { PAN_PROVIDER_LABELS, PAN_PROVIDER_VALUES, PanProvider } from '@cncopy/shared';
+import { PAN_PROVIDER_LABELS, PAN_PROVIDER_VALUES, PanProvider } from '@cncopy/shared/enums';
 import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 

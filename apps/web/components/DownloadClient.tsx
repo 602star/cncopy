@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { classifyAsset, isPortableAsset, ProjectVisibility } from '@cncopy/shared';
+import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
+import { ProjectVisibility } from '@cncopy/shared/enums';
 import AssetList, { type AssetRow } from './AssetList';
 import { CheckCircleIcon } from './icons';
 
