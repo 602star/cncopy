@@ -1,5 +1,6 @@
 import { and, assetDistributions, eq, inArray, isNotNull, projects, releaseAssets, releases } from '@cncopy/db';
 import type { Db } from '@cncopy/db';
+import { isDownloadableAsset } from '@cncopy/shared/asset-classifier';
 import { computeReleaseStatus, planSync } from './plan';
 import { listReleases } from './github';
 
@@ -100,7 +101,11 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
     }
 
     const existing = await db
-      .select({ github_release_id: releases.github_release_id, status: releases.status })
+      .select({
+        github_release_id: releases.github_release_id,
+        status: releases.status,
+        prerelease: releases.prerelease,
+      })
       .from(releases)
       .where(
         and(
@@ -109,11 +114,16 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
         ),
       );
 
-    const plan = planSync(existing, outcome.releases);
+    // 只同步稳定版:draft 与 prerelease(rc/beta)不参与同步,也不参与 removal 状态机,
+    // 避免「过滤 rc 后把历史预发布版本误标 REMOVED」。
+    const stableReleases = outcome.releases.filter((r) => !r.prerelease && !r.draft);
+    const stableExisting = existing.filter((r) => !r.prerelease);
+
+    const plan = planSync(stableExisting, stableReleases);
     let hadRemoval = false;
 
     // 1) upsert releases(含 assets 元数据与 GITHUB distribution)。
-    for (const r of outcome.releases) {
+    for (const r of stableReleases) {
       const status = computeReleaseStatus(r);
       const releaseRows = await db
         .insert(releases)
@@ -146,6 +156,8 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
       if (!releaseId) continue;
 
       for (const a of r.assets) {
+        // 过滤非下载资产(部署配置/说明/校验文件),避免混入下载列表。
+        if (!isDownloadableAsset(a.name)) continue;
         const assetRows = await db
           .insert(releaseAssets)
           .values({
@@ -179,7 +191,7 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
     }
 
     // 1.5) 项目级网盘占位:同步到 release 后确保存在「待上传」占位(幂等)。
-    if (outcome.releases.length > 0) {
+    if (stableReleases.length > 0) {
       await ensurePanPlaceholder(db, project.id);
     }
 
@@ -212,7 +224,7 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
       })
       .where(eq(projects.id, project.id));
 
-    return { kind: 'ok', releases: outcome.releases.length };
+    return { kind: 'ok', releases: stableReleases.length };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await db
