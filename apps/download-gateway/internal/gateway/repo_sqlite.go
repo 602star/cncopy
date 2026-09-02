@@ -87,9 +87,12 @@ FROM download_tickets WHERE token_hash = ? LIMIT 1`
 }
 
 func (r *sqliteRepo) FindAssetByID(ctx context.Context, assetID int64) (*Asset, error) {
-	const q = `SELECT id, release_id, project_id, github_asset_id, name, size, content_type, digest, browser_download_url
-FROM release_assets WHERE id = ? LIMIT 1`
-	row := r.db.QueryRowContext(ctx, q, assetID)
+	const q = `SELECT ra.id, ra.release_id, ra.project_id, ra.github_asset_id, ra.name, ra.size, ra.content_type, ra.digest, ra.browser_download_url
+FROM release_assets ra
+JOIN releases rel ON rel.id = ra.release_id
+WHERE ra.id = ? AND rel.draft = 0 AND rel.status IN (?, ?)
+LIMIT 1`
+	row := r.db.QueryRowContext(ctx, q, assetID, contract.ReleaseStatusActive, contract.ReleaseStatusPrerelease)
 	var a Asset
 	var githubAssetID sql.NullInt64
 	var contentType, digest sql.NullString

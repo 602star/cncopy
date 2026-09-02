@@ -31,6 +31,7 @@ CREATE TABLE site_hosts (
   id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL, hostname TEXT NOT NULL,
   host_type TEXT NOT NULL, enabled INTEGER NOT NULL
 );
+CREATE TABLE releases (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, tag TEXT NOT NULL, draft INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ACTIVE');
 CREATE TABLE release_assets (
   id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
   github_asset_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
@@ -51,6 +52,7 @@ CREATE TABLE download_tickets (
 	execs := []string{
 		`INSERT INTO sites (id, project_id, domain, download_domain, status) VALUES (1, 100, 'demo.example.cn', 'dl.demo.example.cn', 'ACTIVE')`,
 		`INSERT INTO site_hosts (site_id, hostname, host_type, enabled) VALUES (1, 'dl.demo.example.cn', 'DOWNLOAD', 1)`,
+		`INSERT INTO releases (id, project_id, tag, draft, status) VALUES (10, 100, 'v1.0.0', 0, 'ACTIVE')`,
 		`INSERT INTO release_assets (id, release_id, project_id, github_asset_id, name, size, content_type, digest, browser_download_url) VALUES (1, 10, 100, 2001, 'app.zip', 12345, 'application/zip', 'sha256:abc', 'https://github.com/o/r/releases/download/v1/app.zip')`,
 	}
 	for _, s := range execs {

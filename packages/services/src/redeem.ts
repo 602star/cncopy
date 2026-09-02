@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, lte, or, sql, type Db } from '@cncopy/db';
+import { and, eq, gt, inArray, isNull, lt, lte, or, sql, type Db } from '@cncopy/db';
 import {
   codePrefix,
   DEFAULT_MAX_REQUESTS,
@@ -9,12 +9,13 @@ import {
   hashTicketToken,
   isCodeInValidityWindow,
   normalizeCode,
+  ReleaseStatus,
   scopeMatches,
   TICKET_TTL_MS,
   ticketExpiresAt,
   type RedeemScopeType,
 } from '@cncopy/shared';
-import { downloadTickets, redeemBatches, redeemCodes, releaseAssets } from '@cncopy/db';
+import { downloadTickets, redeemBatches, redeemCodes, releaseAssets, releases } from '@cncopy/db';
 
 /**
  * 兑换码 → Download Ticket 的事务编排(依据 V1_IMPLEMENTATION_PLAN.md §8.3 / §21.4)。
@@ -79,7 +80,14 @@ export function redeemCode(input: RedeemInput): RedeemOutcome {
         project_id: releaseAssets.project_id,
       })
       .from(releaseAssets)
-      .where(eq(releaseAssets.id, assetId))
+      .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
+      .where(
+        and(
+          eq(releaseAssets.id, assetId),
+          eq(releases.draft, false),
+          inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
+        ),
+      )
       .get();
     if (!asset || asset.project_id !== projectId) {
       return { kind: 'error', code: ErrorCode.ASSET_NOT_FOUND } as RedeemOutcome;

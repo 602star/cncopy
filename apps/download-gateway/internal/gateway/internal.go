@@ -2,12 +2,12 @@ package gateway
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -17,7 +17,7 @@ func (s *server) internalAuth(r *http.Request) bool {
 		return false
 	}
 	token := r.Header.Get("X-Internal-Token")
-	return token == s.cfg.InternalToken
+	return subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.InternalToken)) == 1
 }
 
 // purgeRequest 缓存清理请求体。
@@ -90,15 +90,11 @@ func (s *server) removeCacheObject(ctx context.Context, o *CacheObject) error {
 		if !filepath.IsAbs(absPath) {
 			absPath = filepath.Join(s.cfg.CacheRoot, o.Path)
 		}
-		// 安全检查：确保路径在 cacheRoot 内
+		// 安全检查：复用 pathWithinRoot(filepath.Rel 语义)，确保路径严格落在 cacheRoot 内。
 		absPath = filepath.Clean(absPath)
 		cacheRoot := filepath.Clean(s.cfg.CacheRoot)
 
-		// 使用 EqualFold 做大小写不敏感前缀比较（Windows 兼容）
-		safe := strings.HasPrefix(strings.ToLower(absPath), strings.ToLower(cacheRoot)) &&
-			strings.Count(absPath, string(filepath.Separator)) > strings.Count(cacheRoot, string(filepath.Separator))
-
-		if !safe {
+		if !pathWithinRoot(cacheRoot, absPath) {
 			slog.Warn("cache_purge_path_unsafe", "path", absPath, "cache_root", cacheRoot)
 			// 路径不安全，不删文件也不删元数据，避免孤儿文件
 			return nil
