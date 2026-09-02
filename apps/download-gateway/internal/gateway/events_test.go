@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -213,6 +215,53 @@ func TestEventWriteFlushError(t *testing.T) {
 
 	if m.eventFlushErrorsTotal.Load() == 0 {
 		t.Fatal("expected flush errors to be counted")
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	cases := []struct {
+		name       string
+		remoteAddr string
+		xff        string
+		xrip       string
+		want       string
+	}{
+		{"trusted proxy xff first hop", "10.0.0.5:1234", "1.2.3.4, 10.0.0.5", "", "1.2.3.4"},
+		{"trusted loopback proxy xff", "127.0.0.1:9999", "203.0.113.7", "", "203.0.113.7"},
+		{"trusted proxy xff empty falls back to xrip", "192.168.1.1:8080", "", "198.51.100.2", "198.51.100.2"},
+		{"untrusted direct ignores xff", "203.0.113.9:5555", "1.2.3.4", "", "203.0.113.9"},
+		{"trusted proxy no headers falls back to remote", "10.0.0.5:1234", "", "", "10.0.0.5"},
+		{"xff leading comma skips empty first", "10.0.0.5:1234", ", 1.2.3.4", "", "1.2.3.4"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/d/x", nil)
+			r.RemoteAddr = c.remoteAddr
+			if c.xff != "" {
+				r.Header.Set("X-Forwarded-For", c.xff)
+			}
+			if c.xrip != "" {
+				r.Header.Set("X-Real-IP", c.xrip)
+			}
+			if got := clientIP(r); got != c.want {
+				t.Fatalf("clientIP() = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestIsTrustedProxy(t *testing.T) {
+	trusted := []string{"127.0.0.1:80", "10.1.2.3:443", "192.168.0.1:1", "172.16.0.1:80", "[::1]:8080"}
+	untrusted := []string{"1.2.3.4:80", "8.8.8.8:443", "203.0.113.5:1234"}
+	for _, a := range trusted {
+		if !isTrustedProxy(a) {
+			t.Errorf("isTrustedProxy(%q) = false, want true", a)
+		}
+	}
+	for _, a := range untrusted {
+		if isTrustedProxy(a) {
+			t.Errorf("isTrustedProxy(%q) = true, want false", a)
+		}
 	}
 }
 

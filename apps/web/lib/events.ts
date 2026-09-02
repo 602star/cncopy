@@ -32,17 +32,24 @@ async function flush(): Promise<void> {
   if (buffer.length === 0) return;
   if (flushing) return; // 已有 flush 在进行,下一轮定时器会继续清空。
   flushing = true;
+  const batch = buffer.splice(0, buffer.length);
   try {
-    const batch = buffer.splice(0, buffer.length);
     const db = createDb(getPool());
     await db.insert(downloadEvents).values(batch);
   } catch (err) {
     logger.warn('event_flush_failed', {
-      count: buffer.length,
+      count: batch.length,
       error: err instanceof Error ? err.message : String(err),
     });
   } finally {
     flushing = false;
+    // flush 期间若又有新事件积压,补调度下一次 flush,避免长期滞留。
+    if (buffer.length > 0 && !flushTimer) {
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        void flush();
+      }, FLUSH_MS);
+    }
   }
 }
 
@@ -63,11 +70,16 @@ function enqueue(event: PendingEvent): void {
   scheduleFlush();
 }
 
-/** 提取客户端 IP(优先 X-Forwarded-For 首跳)。 */
+/** 提取客户端 IP(优先 X-Forwarded-For 首跳,跳过空段)。 */
 function requestIp(request: Request): string {
   const xff = request.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0]?.trim() ?? 'unknown';
-  return request.headers.get('x-real-ip') ?? 'unknown';
+  if (xff) {
+    for (const part of xff.split(',')) {
+      const first = part.trim();
+      if (first) return first;
+    }
+  }
+  return request.headers.get('x-real-ip')?.trim() || 'unknown';
 }
 
 /** SHA256(ip),与 download-gateway 的 hashIP 约定一致(不落明文 IP)。 */
