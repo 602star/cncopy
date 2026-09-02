@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyAsset } from './asset-classifier';
+import { classifyAsset, isDownloadableAsset } from './asset-classifier';
 
 test('windows x64 .exe', () => {
   assert.deepEqual(classifyAsset('Setup-x64.exe'), { platform: 'windows', arch: 'x64' });
@@ -53,4 +53,47 @@ test('non-asset filename', () => {
 
 test('empty filename', () => {
   assert.deepEqual(classifyAsset(''), { platform: 'other', arch: 'other' });
+});
+
+test('android arm64 .apk', () => {
+  assert.deepEqual(classifyAsset('app-arm64-v8a-release.apk'), {
+    platform: 'android',
+    arch: 'arm64',
+  });
+});
+
+test('android x86_64 .apk', () => {
+  assert.deepEqual(classifyAsset('app-x86_64-production-release.apk'), {
+    platform: 'android',
+    arch: 'x64',
+  });
+});
+
+test('android universal .apk (no arch token)', () => {
+  assert.deepEqual(classifyAsset('app-release.apk'), { platform: 'android', arch: 'other' });
+});
+
+test('android armeabi-v7a .apk maps to arm32', () => {
+  assert.deepEqual(classifyAsset('app-armeabi-v7a-release.apk'), {
+    platform: 'android',
+    arch: 'arm32',
+  });
+});
+
+test('android armeabi-v7a production .apk maps to arm32', () => {
+  assert.deepEqual(classifyAsset('app-armeabi-v7a-production-release.apk'), {
+    platform: 'android',
+    arch: 'arm32',
+  });
+});
+
+test('isDownloadableAsset filters config/docs/checksums', () => {
+  assert.equal(isDownloadableAsset('app-release.apk'), true);
+  assert.equal(isDownloadableAsset('Setup-x64.exe'), true);
+  assert.equal(isDownloadableAsset('docker-compose.yml'), false);
+  assert.equal(isDownloadableAsset('docker-compose.rootless.yml'), false);
+  assert.equal(isDownloadableAsset('example.env'), false);
+  assert.equal(isDownloadableAsset('prometheus.yml'), false);
+  assert.equal(isDownloadableAsset('README.md'), false);
+  assert.equal(isDownloadableAsset('checksums.sha256'), false);
 });

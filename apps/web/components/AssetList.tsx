@@ -19,6 +19,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   windows: 'Windows',
   macos: 'macOS',
   linux: 'Linux',
+  android: 'Android',
   other: '其他',
 };
 
@@ -26,6 +27,7 @@ const ARCH_LABEL: Record<string, string> = {
   x64: 'x64',
   x86: 'x86',
   arm64: 'ARM64',
+  arm32: 'ARM32',
   universal: '通用',
   other: '其他',
 };

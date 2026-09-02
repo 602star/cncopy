@@ -20,14 +20,15 @@ interface DownloadClientProps {
   downloadOrigin: string;
 }
 
-type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'other';
-type ArchFilter = 'all' | 'x64' | 'x86' | 'arm64' | 'universal' | 'other';
+type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'android' | 'other';
+type ArchFilter = 'all' | 'x64' | 'x86' | 'arm64' | 'arm32' | 'universal' | 'other';
 
 const PLATFORM_TABS: { key: PlatformFilter; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'windows', label: 'Windows' },
   { key: 'macos', label: 'macOS' },
   { key: 'linux', label: 'Linux' },
+  { key: 'android', label: 'Android' },
   { key: 'other', label: '其他' },
 ];
 
@@ -35,6 +36,7 @@ const ARCH_TABS: { key: ArchFilter; label: string }[] = [
   { key: 'all', label: '全部架构' },
   { key: 'x64', label: 'x64' },
   { key: 'arm64', label: 'ARM64' },
+  { key: 'arm32', label: 'ARM32' },
   { key: 'x86', label: 'x86' },
   { key: 'universal', label: '通用' },
   { key: 'other', label: '其他' },
@@ -47,6 +49,7 @@ function detectPlatform(): PlatformFilter {
   const platform = navigator.platform ?? '';
   if (/Mac|iPhone|iPad|iPod/i.test(platform) || /Macintosh/i.test(ua)) return 'macos';
   if (/Win/i.test(platform) || /Windows/i.test(ua)) return 'windows';
+  if (/Android/i.test(ua)) return 'android';
   if (/Linux|X11/i.test(platform) || /Linux/i.test(ua)) return 'linux';
   return 'all';
 }
@@ -56,6 +59,7 @@ function detectArch(): ArchFilter {
   if (typeof navigator === 'undefined') return 'all';
   const ua = navigator.userAgent;
   if (/aarch64|arm64|armv[89]/i.test(ua)) return 'arm64';
+  if (/armv[0-7]|armeabi/i.test(ua)) return 'arm32';
   if (/x86_64|amd64|x64|win64|wow64/i.test(ua)) return 'x64';
   if (/i[3-6]86|\bx86\b/i.test(ua)) return 'x86';
   return 'all';
