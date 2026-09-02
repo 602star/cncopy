@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Card, Button, Input, Tabs, Select, showToast, ToastContainer } from '@cncopy/ui';
-import { apiGet, apiPut } from '@/lib/api-client';
+import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 
 interface Site {
   id: number; domain: string; slug: string | null; name_zh: string | null; status: string;
@@ -41,6 +41,7 @@ export default function ContentPage() {
   const [saved, setSaved] = useState(false);
   const [cloneSourceId, setCloneSourceId] = useState<number | null>(null);
   const [cloning, setCloning] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
     apiGet<{ sites: Site[] }>('/api/sites', { toast: false })
@@ -90,6 +91,26 @@ export default function ContentPage() {
       // 错误 toast 已由 api-client 统一处理。
     } finally {
       setCloning(false);
+    }
+  }
+
+  /** 签发临时预览令牌并新窗口打开站点预览(支持 DRAFT / DISABLED)。 */
+  async function openPreview() {
+    if (!selectedSiteId) return;
+    setPreviewing(true);
+    try {
+      const data = await apiPost<{ token: string }>(
+        '/api/preview-token',
+        { siteId: selectedSiteId },
+        { toast: false },
+      );
+      const port = process.env.NEXT_PUBLIC_WEB_PORT || '3000';
+      const origin = `${window.location.protocol}//${window.location.hostname}:${port}`;
+      window.open(`${origin}/?preview=${encodeURIComponent(data.token)}`, '_blank', 'noopener');
+    } catch {
+      showToast('生成预览链接失败', 'error');
+    } finally {
+      setPreviewing(false);
     }
   }
 
@@ -180,14 +201,9 @@ export default function ContentPage() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {selectedSiteId && (
-            <a
-              href={`https://${sites.find((s) => s.id === selectedSiteId)?.domain ?? ''}/`}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-600 no-underline transition-colors hover:border-blue-400 hover:text-blue-600"
-            >
+            <Button variant="ghost" loading={previewing} onClick={() => void openPreview()}>
               预览 ↗
-            </a>
+            </Button>
           )}
           <Select
             value={String(selectedSiteId ?? '')}

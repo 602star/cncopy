@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { resolveSiteByHost } from './site-resolver';
+import { resolvePreviewSite } from './preview';
 import type { ResolvedSite } from '@cncopy/site-config';
 
 /**
@@ -8,9 +9,25 @@ import type { ResolvedSite } from '@cncopy/site-config';
  *
  * - ALIAS:301 到 canonical PRIMARY。
  * - unknown / disabled / download / system:一律 404,绝不 fallback。
+ * - preview:请求头携带 `x-cncopy-preview` 令牌(middleware 透传)且校验通过时,
+ *   绕过 Host / status 直接按 siteId 解析,支持预览 DRAFT / DISABLED 站点。
  */
+
+const PREVIEW_HEADER = 'x-cncopy-preview';
+
+async function resolvePreviewOrNull(): Promise<ResolvedSite | null> {
+  const h = await headers();
+  const token = h.get(PREVIEW_HEADER);
+  if (!token) return null;
+  return resolvePreviewSite(token);
+}
+
 export async function requirePrimarySite(): Promise<ResolvedSite> {
   const h = await headers();
+
+  const preview = await resolvePreviewOrNull();
+  if (preview) return preview;
+
   const resolution = await resolveSiteByHost(h.get('host'));
 
   if (resolution.kind === 'alias') {
@@ -22,9 +39,13 @@ export async function requirePrimarySite(): Promise<ResolvedSite> {
   return resolution.site;
 }
 
-/** generateMetadata 使用的非抛错解析:仅 primary 返回站点,其余返回 null。 */
+/** generateMetadata 使用的非抛错解析:preview 或 primary 返回站点,其余返回 null。 */
 export async function resolvePrimaryForMetadata(): Promise<ResolvedSite | null> {
   const h = await headers();
+
+  const preview = await resolvePreviewOrNull();
+  if (preview) return preview;
+
   const resolution = await resolveSiteByHost(h.get('host'));
   return resolution.kind === 'primary' ? resolution.site : null;
 }
@@ -35,6 +56,15 @@ export async function peekSiteBrand(): Promise<{
   domain: string;
 } | null> {
   const h = await headers();
+
+  const preview = await resolvePreviewOrNull();
+  if (preview) {
+    return {
+      brand: preview.brandName ?? preview.nameZh ?? preview.projectName ?? preview.domain,
+      domain: preview.domain,
+    };
+  }
+
   const resolution = await resolveSiteByHost(h.get('host'));
   if (resolution.kind === 'primary' || resolution.kind === 'alias' || resolution.kind === 'download') {
     const site = resolution.site;
@@ -47,11 +77,15 @@ export async function peekSiteBrand(): Promise<{
 }
 
 /**
- * Route Handler 使用的非抛错解析:仅 primary 返回站点,其余(alias/unknown/
+ * Route Handler 使用的非抛错解析:preview 或 primary 返回站点,其余(alias/unknown/
  * disabled/download/system)返回 null,由调用方映射到 404 响应。
  */
 export async function resolvePrimarySiteForRoute(): Promise<ResolvedSite | null> {
   const h = await headers();
+
+  const preview = await resolvePreviewOrNull();
+  if (preview) return preview;
+
   const resolution = await resolveSiteByHost(h.get('host'));
   return resolution.kind === 'primary' ? resolution.site : null;
 }

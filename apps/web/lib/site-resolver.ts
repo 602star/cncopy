@@ -10,7 +10,7 @@ import { getPool } from './db';
  * 此处仅注入本进程的连接池与平台级 Host(admin/analytics)。
  */
 
-export const { resolveSiteByHost } = createSiteResolver({
+export const { resolveSiteByHost, resolveSiteById } = createSiteResolver({
   getDb: () => createDb(getPool()),
   systemHostnames: systemHostnames(),
 });
