@@ -9,6 +9,7 @@ import { PinIcon } from '@/components/icons';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { getDistributionsForAssets, getPanDistributionsForProject } from '@/lib/distributions';
 import { listPublicAssetsByProject, listPublicReleases } from '@/lib/releases';
+import { formatDate } from '@/lib/format';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
 import { type BreadcrumbItem } from '@/lib/structured-data';
@@ -111,7 +112,12 @@ export default async function DownloadPage() {
         </h2>
         {releases.length > 0 ? (
           <DownloadClient
-            releases={releases.map((r) => ({ tag: r.tag, name: r.name, prerelease: r.prerelease }))}
+            releases={releases.map((r) => ({
+              tag: r.tag,
+              name: r.name,
+              prerelease: r.prerelease,
+              publishedAt: formatDate(r.publishedAt) || null,
+            }))}
             assetsByTag={assetsByTag}
             githubVisibility={site.githubVisibility}
             downloadOrigin={downloadOrigin}

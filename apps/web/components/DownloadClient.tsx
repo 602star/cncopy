@@ -10,6 +10,8 @@ interface ReleaseOption {
   tag: string;
   name: string | null;
   prerelease: boolean;
+  /** 已格式化的发布日期(YYYY-MM-DD,上海时区);无则 null。 */
+  publishedAt: string | null;
 }
 
 interface DownloadClientProps {
@@ -130,12 +132,14 @@ export default function DownloadClient({
             <option key={r.tag} value={r.tag}>
               {r.name ?? r.tag}
               {r.prerelease ? ' (预发布)' : ''}
+              {r.publishedAt ? ` · ${r.publishedAt}` : ''}
             </option>
           ))}
         </select>
         {current && (
           <span className="text-sm text-[var(--color-muted-foreground)]">
             {current.name ?? current.tag}
+            {current.publishedAt ? ` · ${current.publishedAt}` : ''}
           </span>
         )}
       </div>
