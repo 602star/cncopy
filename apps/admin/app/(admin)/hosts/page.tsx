@@ -11,6 +11,7 @@ interface Host { id: number; site_id: number; hostname: string; host_type: strin
 interface Site { id: number; domain: string; name_zh: string; project_id: number; }
 
 interface EditForm {
+  site_id: string;
   hostname: string;
   host_type: string;
   is_canonical: boolean;
@@ -92,18 +93,28 @@ export default function HostsPage() {
 
   function startEdit(h: Host) {
     setEditing(h);
-    setEditForm({ hostname: h.hostname, host_type: h.host_type, is_canonical: h.is_canonical, enabled: h.enabled });
+    setEditForm({
+      site_id: String(h.site_id),
+      hostname: h.hostname,
+      host_type: h.host_type,
+      is_canonical: h.is_canonical,
+      enabled: h.enabled,
+    });
     setEditErrors({});
   }
 
   async function saveEdit() {
     if (!editing || !editForm) return;
-    const errs = validateFields({ hostname: editForm.hostname }, [req('hostname', '域名')]);
+    const errs = validateFields(
+      { site_id: editForm.site_id, hostname: editForm.hostname },
+      [req('site_id', '站点'), req('hostname', '域名')],
+    );
     setEditErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setSaving(true);
     try {
       await apiPatch(`/api/hosts/${editing.id}`, {
+        site_id: Number(editForm.site_id),
         hostname: editForm.hostname,
         host_type: editForm.host_type,
         is_canonical: editForm.is_canonical,
@@ -178,6 +189,7 @@ export default function HostsPage() {
       <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑域名 — ${editing?.hostname ?? ''}`} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={() => void saveEdit()}>保存</Button></>}>
         {editForm && (
           <div className="space-y-4">
+            <Select label="站点 / 项目" value={editForm.site_id} error={editErrors.site_id} onChange={(e) => setEditForm({ ...editForm, site_id: e.target.value })} options={[{ value: '', label: '选择站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain} (#${s.id})` }))]} required />
             <Input label="域名" value={editForm.hostname} error={editErrors.hostname} onChange={(e) => setEditForm({ ...editForm, hostname: e.target.value })} />
             <Select label="类型" value={editForm.host_type} onChange={(e) => setEditForm({ ...editForm, host_type: e.target.value })} options={[{ value: 'PRIMARY', label: 'PRIMARY - 主域名' }, { value: 'ALIAS', label: 'ALIAS - 别名' }, { value: 'DOWNLOAD', label: 'DOWNLOAD - 下载域名' }]} />
             <div className="flex gap-4">
