@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ResolvedSite } from '@cncopy/site-config';
 import { umamiConfigFor } from '@cncopy/site-config';
 import { buildSiteJsonLd, buildPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
+import { isPreviewRequest } from '@/lib/site-context';
 import { AdSlotKey } from '@cncopy/shared';
 import { themeToCssVars, themeDarkToCssVars, parseTheme } from '@cncopy/ui';
 import AdSlot from './AdSlot';
@@ -55,6 +56,7 @@ export default async function SiteShell({
     ? buildPageJsonLd(site, breadcrumb)
     : buildSiteJsonLd(site);
   const umami = umamiConfigFor(site);
+  const isPreview = await isPreviewRequest();
 
   // 主题色 CSS 变量:品牌色常驻,表面色随亮/暗切换。
   const theme = parseTheme(site.theme);
@@ -74,6 +76,26 @@ export default async function SiteShell({
       />
       {umami ? (
         <script defer src={umami.scriptUrl} data-website-id={umami.websiteId} />
+      ) : null}
+
+      {/* 预览模式提示条(仅预览态渲染,退出链接触发中间件清 cookie) */}
+      {isPreview ? (
+        <div className="border-b border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 px-4 py-2">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
+            <span className="font-data text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
+              预览模式 · Preview
+            </span>
+            <span className="text-[var(--color-muted-foreground)]">
+              当前展示的是预览内容,退出后回到正式站点
+            </span>
+            <a
+              href="?preview="
+              className="font-semibold text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80"
+            >
+              退出预览
+            </a>
+          </div>
+        </div>
       ) : null}
 
       {/* Header */}

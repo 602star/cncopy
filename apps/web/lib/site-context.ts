@@ -15,6 +15,17 @@ import type { ResolvedSite } from '@cncopy/site-config';
 
 const PREVIEW_HEADER = 'x-cncopy-preview';
 
+/**
+ * 是否为预览请求:middleware 透传的 `x-cncopy-preview` 请求头存在即视为预览态。
+ *
+ * 仅做「是否存在」判断,不做密码学校验;供 SiteShell 渲染「预览模式」提示条
+ * 与退出入口使用。真正的 HMAC 校验与站点解析仍由 resolvePreviewSite 完成。
+ */
+export async function isPreviewRequest(): Promise<boolean> {
+  const h = await headers();
+  return h.get(PREVIEW_HEADER) != null;
+}
+
 async function resolvePreviewOrNull(): Promise<ResolvedSite | null> {
   const h = await headers();
   const token = h.get(PREVIEW_HEADER);
