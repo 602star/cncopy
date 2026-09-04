@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { SETTINGS_KEYS, SENSITIVE_SETTING_KEYS } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
-import { getAllSettings, setSettings } from '@/lib/settings';
+import { getAllSettings, getSetting, setSettings } from '@/lib/settings';
+import { rescheduleProjects } from '@/lib/sync-runner';
 import { defineApi, err, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
@@ -59,9 +60,21 @@ export const PUT = defineApi({
       toWrite[k] = v;
     }
 
+    // 自动同步间隔变更：写入前记录旧值，写入后重排 next_sync_at，使新间隔立即生效。
+    const syncKey = SETTINGS_KEYS.SYNC_INTERVAL_HOURS;
+    const prevSyncInterval = toWrite[syncKey] !== undefined ? await getSetting(syncKey) : undefined;
+
     if (Object.keys(toWrite).length > 0) {
       await setSettings(toWrite);
     }
+
+    if (toWrite[syncKey] !== undefined && toWrite[syncKey] !== prevSyncInterval) {
+      const hours = Number(toWrite[syncKey]);
+      if (Number.isFinite(hours) && hours > 0) {
+        await rescheduleProjects(hours);
+      }
+    }
+
     await writeAudit({
       action: 'settings.update',
       entity_type: 'system',

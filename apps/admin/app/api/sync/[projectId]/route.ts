@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createDb, eq, projects } from '@cncopy/db';
-import { syncProject } from '@cncopy/github-sync';
 import { getPool } from '@/lib/db';
 import { isAuthenticated, clientIp } from '@/lib/auth';
 import { writeAudit } from '@/lib/audit';
+import { enqueueSyncJob, runSyncJob } from '@/lib/sync-runner';
 
 export const runtime = 'nodejs';
 
@@ -15,7 +15,10 @@ function unauthorized(): NextResponse {
 
 /**
  * POST /api/sync/{projectId}
- * 手动触发单项目 GitHub Release 元数据同步(复用 github-sync 的单项目逻辑)。
+ * 手动触发单项目 GitHub Release 元数据同步（异步化）。
+ *
+ * 立即入队一条 sync_jobs 并返回 job_id，后台 fire-and-forget 执行 syncProject；
+ * 前端轮询 GET /api/sync/jobs/{id} 获取终态，避免 HTTP 请求长时间阻塞。
  */
 export async function POST(request: Request, { params }: Params): Promise<NextResponse> {
   if (!(await isAuthenticated(request))) return unauthorized();
@@ -30,16 +33,21 @@ export async function POST(request: Request, { params }: Params): Promise<NextRe
   const rows = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
   const project = rows[0];
   if (!project) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  if (!project.github_owner || !project.github_repo) {
+    return NextResponse.json({ error: 'not_configured', message: '项目未配置 GitHub 仓库' }, { status: 400 });
+  }
 
-  const result = await syncProject(db, project);
+  const jobId = await enqueueSyncJob(id, 'manual');
+  // 后台执行（秒级开始，不阻塞请求）。
+  void runSyncJob(jobId);
 
   await writeAudit({
     action: 'project.sync',
     entity_type: 'project',
     entity_id: id,
-    after: { result: result.kind, ...(result.kind === 'error' ? { message: result.message } : {}) },
+    after: { job_id: jobId, trigger: 'manual' },
     ip: clientIp(request),
   });
 
-  return NextResponse.json({ result });
+  return NextResponse.json({ job_id: jobId });
 }

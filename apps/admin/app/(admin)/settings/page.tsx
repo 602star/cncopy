@@ -16,6 +16,7 @@ const K = {
   ALERT_WEBHOOK_TYPE: 'alert.webhook_type',
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
+  SYNC_INTERVAL_HOURS: 'sync.interval_hours',
 };
 
 const BOOL_OPTIONS = [
@@ -287,6 +288,23 @@ export default function SettingsPage() {
             onChange={(e) => setField(K.BACKUP_RETENTION_DAYS, e.target.value)}
           />
         </div>
+      </Card>
+
+      {/* GitHub 同步 */}
+      <Card>
+        <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">GitHub 同步</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input
+            label="自动同步间隔（小时）"
+            type="number"
+            min={1}
+            value={form[K.SYNC_INTERVAL_HOURS] ?? ''}
+            onChange={(e) => setField(K.SYNC_INTERVAL_HOURS, e.target.value)}
+          />
+        </div>
+        <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+          每个项目的 GitHub Release 元数据自动同步间隔（默认 24 小时）。保存后立即生效，失败项目仍按指数退避重试。
+        </p>
       </Card>
 
       {/* 审计留存 */}

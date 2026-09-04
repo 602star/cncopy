@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Badge, Button, Card, Table, ConfirmDialog, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
+import { pollJobUntilDone, pollJobsUntilDone } from '@/lib/sync-poll';
 
 interface Project {
   id: number;
@@ -84,12 +85,21 @@ export default function SyncPage() {
     setBulkSyncing(true);
     setSyncResult(null);
     try {
-      const res = await apiPost<{ results: { id: number; key: string; kind: string; message?: string }[] }>(
+      const res = await apiPost<{ job_ids: number[]; skipped_unconfigured?: number }>(
         '/api/sync/batch',
         { project_ids: Array.from(selected) },
       );
-      const ok = res.results.filter((r) => r.kind === 'ok' || r.kind === 'not_modified').length;
-      const fail = res.results.filter((r) => r.kind === 'error').length;
+      const jobIds = res.job_ids ?? [];
+      if (jobIds.length === 0) {
+        setSyncResult('没有可同步的项目（未配置 GitHub 仓库）');
+        showToast('无可同步项目', 'error');
+        setSelected(new Set());
+        return;
+      }
+      setSyncResult(`已提交 ${jobIds.length} 个同步任务，后台执行中…`);
+      const jobs = await pollJobsUntilDone(jobIds);
+      const ok = jobs.filter((j) => j.status === 'ok' || j.status === 'not_modified').length;
+      const fail = jobs.filter((j) => j.status === 'error').length;
       setSyncResult(`批量同步完成：成功 ${ok} 个，失败 ${fail} 个`);
       showToast(`批量同步完成（成功 ${ok}，失败 ${fail}）`, fail > 0 ? 'error' : 'success');
       setSelected(new Set());
@@ -105,19 +115,18 @@ export default function SyncPage() {
     setSyncingId(p.id);
     setSyncResult(null);
     try {
-      const res = await apiPost<{ result: { kind: string; releases?: number; message?: string } }>(
-        `/api/sync/${p.id}`,
-        undefined,
-      );
-      const r = res.result;
-      if (r.kind === 'ok') {
-        setSyncResult(`同步完成，处理 ${r.releases} 个 Release`);
+      const res = await apiPost<{ job_id: number }>(`/api/sync/${p.id}`, undefined);
+      setSyncResult('同步中…');
+      const job = await pollJobUntilDone(res.job_id);
+      if (job.status === 'ok') {
+        const releases = (job.result as { releases?: number } | null)?.releases;
+        setSyncResult(`同步完成，处理 ${releases ?? '—'} 个 Release`);
         showToast('同步完成', 'success');
-      } else if (r.kind === 'not_modified') {
+      } else if (job.status === 'not_modified') {
         setSyncResult('无更新（304 not modified）');
         showToast('无更新', 'success');
       } else {
-        setSyncResult(`同步失败：${r.message ?? '未知错误'}`);
+        setSyncResult(`同步失败：${job.error ?? '未知错误'}`);
         showToast('同步失败', 'error');
       }
       void reload();

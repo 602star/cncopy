@@ -5,6 +5,7 @@ import { Badge, Button, Card, Table, ConfirmDialog, showToast, type Column } fro
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { RefreshIcon, CheckCircleIcon } from '../_components/icons';
 import { useDataTable } from '@/lib/use-data-table';
+import { pollJobUntilDone } from '@/lib/sync-poll';
 
 interface Project {
   id: number;
@@ -35,6 +36,11 @@ export default function WorkersPage() {
     () => apiGet('/api/projects', { toast: false }),
     [],
   );
+  const settingsApi = useApi<{ settings: Record<string, string> }>(
+    () => apiGet('/api/settings', { toast: false }),
+    [],
+  );
+  const syncIntervalHours = settingsApi.data?.settings['sync.interval_hours'] ?? '24';
   const projects = data?.projects ?? [];
 
   const activeProjects = projects.filter((p) => p.status === 'ACTIVE');
@@ -73,14 +79,13 @@ export default function WorkersPage() {
   async function triggerSync(p: Project) {
     setSyncingId(p.id);
     try {
-      const res = await apiPost<{ result: { kind: string; releases?: number; message?: string } }>(
-        `/api/sync/${p.id}`,
-        undefined,
-      );
-      const r = res.result;
-      if (r.kind === 'ok') showToast(`同步完成，处理 ${r.releases} 个 Release`, 'success');
-      else if (r.kind === 'not_modified') showToast('无更新（304 not modified）', 'success');
-      else showToast(`同步失败：${r.message ?? '未知错误'}`, 'error');
+      const res = await apiPost<{ job_id: number }>(`/api/sync/${p.id}`, undefined);
+      const job = await pollJobUntilDone(res.job_id);
+      if (job.status === 'ok') {
+        const releases = (job.result as { releases?: number } | null)?.releases;
+        showToast(`同步完成，处理 ${releases ?? '—'} 个 Release`, 'success');
+      } else if (job.status === 'not_modified') showToast('无更新（304 not modified）', 'success');
+      else showToast(`同步失败：${job.error ?? '未知错误'}`, 'error');
       void reload();
     } catch {
       // 错误已 toast。
@@ -151,7 +156,7 @@ export default function WorkersPage() {
           <p className="mt-1 flex items-center gap-2 text-lg font-semibold text-gray-900">
             <RefreshIcon className="h-5 w-5 text-[var(--color-primary)]" /> github-sync
           </p>
-          <p className="mt-0.5 text-xs text-gray-400">GitHub Release 元数据同步</p>
+          <p className="mt-0.5 text-xs text-gray-400">自动同步间隔 {syncIntervalHours} 小时</p>
         </Card>
         <Card>
           <p className="text-sm font-medium text-gray-500">调度状态</p>
