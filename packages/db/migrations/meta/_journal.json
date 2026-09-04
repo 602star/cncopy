@@ -85,6 +85,13 @@
       "when": 1788444555502,
       "tag": "0011_closed_black_panther",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1788501233671,
+      "tag": "0012_nifty_mercury",
+      "breakpoints": true
     }
   ]
 }

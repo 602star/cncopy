@@ -4,6 +4,7 @@ export * from './redeem';
 export * from './download';
 export * from './ads';
 export * from './audit';
+export * from './login-logs';
 export * from './gateway';
 export * from './settings';
 export * from './admin_sessions';
