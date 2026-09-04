@@ -83,6 +83,8 @@ export default function DownloadClient({
   const [arch, setArch] = useState<ArchFilter>('all');
   const [detected, setDetected] = useState<PlatformFilter | null>(null);
   const [detectedArch, setDetectedArch] = useState<ArchFilter | null>(null);
+  const [detectFallback, setDetectFallback] = useState(false);
+  const [autoApplied, setAutoApplied] = useState(false);
 
   // 从 URL ?tag= 进入时自动选中对应版本(供站内搜索落点跳转)。
   useEffect(() => {
@@ -96,6 +98,13 @@ export default function DownloadClient({
     autoDetect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 切换版本后,若筛选仍来自自动检测,则按新版本重新判断是否需要回退到「全部」。
+  useEffect(() => {
+    if (!autoApplied) return;
+    autoDetect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tag]);
 
   const assets = assetsByTag[tag] ?? [];
 
@@ -115,8 +124,21 @@ export default function DownloadClient({
     const a = detectArch();
     setDetected(p);
     setDetectedArch(a);
-    if (p !== 'all') setPlatform(p);
-    if (a !== 'all') setArch(a);
+
+    // 是否存在匹配当前平台/架构的二进制(跨平台/源码包不计入,避免误判为「有匹配」)。
+    const hasMatch = assets.some((x) => {
+      if (isPortableAsset(x.name)) return false;
+      const c = classifyAsset(x.name);
+      if (p !== 'all' && c.platform !== p) return false;
+      if (a !== 'all' && c.arch !== a) return false;
+      return true;
+    });
+
+    // 没有适配当前系统的文件时回退到「全部」,避免出现空列表/误导性筛选。
+    setDetectFallback(!hasMatch);
+    setPlatform(hasMatch ? p : 'all');
+    setArch(hasMatch ? a : 'all');
+    setAutoApplied(true);
   }
 
   const current = releases.find((r) => r.tag === tag);
@@ -153,7 +175,7 @@ export default function DownloadClient({
         {PLATFORM_TABS.map((t) => (
           <button
             key={t.key}
-            onClick={() => setPlatform(t.key)}
+            onClick={() => { setAutoApplied(false); setPlatform(t.key); }}
             className={`border px-3 py-1.5 text-sm transition-all ${
               platform === t.key
                 ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
@@ -170,7 +192,7 @@ export default function DownloadClient({
         {ARCH_TABS.map((t) => (
           <button
             key={t.key}
-            onClick={() => setArch(t.key)}
+            onClick={() => { setAutoApplied(false); setArch(t.key); }}
             className={`border px-3 py-1.5 text-sm transition-all ${
               arch === t.key
                 ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
@@ -188,7 +210,13 @@ export default function DownloadClient({
         </button>
       </div>
 
-      {detected && detected !== 'all' && (
+      {autoApplied && detected && detected !== 'all' && detectFallback && (
+        <p className="mb-4 flex items-center gap-1.5 text-sm text-[var(--color-muted-foreground)]">
+          <CheckCircleIcon className="h-4 w-4 text-[var(--color-primary)]" />
+          未找到匹配当前系统的版本，已回退显示全部。
+        </p>
+      )}
+      {autoApplied && detected && detected !== 'all' && !detectFallback && (platform !== 'all' || arch !== 'all') && (
         <p className="mb-4 flex items-center gap-1.5 text-sm text-[var(--color-muted-foreground)]">
           <CheckCircleIcon className="h-4 w-4 text-[var(--color-primary)]" />
           已为你筛选{' '}
