@@ -70,7 +70,7 @@ function makeBundle(): SiteBundle {
     ],
     content: {
       home: { heroTitle: '测试标题', heroSubtitle: '副标题', heroImage: '', features: [{ title: '特性', body: '说明' }] },
-      download: { intro: '下载引导', notes: ['注意'] },
+      download: { intro: '下载引导', notes: ['注意'], purchaseUrl: '' },
       install: { intro: '安装', steps: [{ title: '步骤', body: '内容' }] },
       faq: [{ q: '问题', a: '回答' }],
       about: { title: '关于本站', intro: '', body: '介绍' },

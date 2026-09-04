@@ -31,19 +31,16 @@ export default async function InstallPage() {
       ) : null}
 
       {content.install.steps.length > 0 ? (
-        <ol className="space-y-4">
+        <ol className="border-t border-[var(--color-border)]">
           {content.install.steps.map((step, i) => (
-            <li
-              key={step.title}
-              className="flex gap-4 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-4"
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-sm font-bold text-[var(--color-primary-foreground)]">
+            <li key={step.title} className="flex gap-5 border-b border-[var(--color-border)] py-6">
+              <span className="font-data mt-1 flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[var(--color-foreground)] text-sm font-bold text-[var(--color-foreground)]">
                 {i + 1}
               </span>
               <div>
-                <strong className="text-[var(--color-foreground)]">{step.title}</strong>
+                <h2 className="font-display text-lg font-semibold text-[var(--color-foreground)]">{step.title}</h2>
                 {step.body ? (
-                  <p className="mt-1 text-sm text-[var(--color-muted-foreground)]">{step.body}</p>
+                  <p className="mt-2 leading-relaxed text-[var(--color-muted-foreground)]">{step.body}</p>
                 ) : null}
               </div>
             </li>

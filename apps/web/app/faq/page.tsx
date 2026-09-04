@@ -4,7 +4,6 @@ import PageHeader from '@/components/PageHeader';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
-import { Card } from '@cncopy/ui';
 import { type BreadcrumbItem } from '@/lib/structured-data';
 
 export const dynamic = 'force-dynamic';
@@ -30,12 +29,17 @@ export default async function FaqPage() {
       {content.faq.length === 0 ? (
         <p className="text-[var(--color-muted-foreground)]">暂无常见问题。</p>
       ) : (
-        <div className="space-y-3">
-          {content.faq.map((item) => (
-            <Card key={item.q}>
-              <h2 className="text-base font-semibold text-[var(--color-foreground)]">{item.q}</h2>
-              <p className="mt-2 leading-relaxed text-[var(--color-muted-foreground)]">{item.a}</p>
-            </Card>
+        <div className="border-t border-[var(--color-border)]">
+          {content.faq.map((item, i) => (
+            <div key={item.q} className="group border-b border-[var(--color-border)] py-6">
+              <div className="flex items-baseline gap-4">
+                <span className="font-data shrink-0 text-sm font-bold text-[var(--color-accent)]">
+                  Q{String(i + 1).padStart(2, '0')}
+                </span>
+                <h2 className="font-display text-lg font-semibold text-[var(--color-foreground)]">{item.q}</h2>
+              </div>
+              <p className="mt-3 pl-12 leading-relaxed text-[var(--color-muted-foreground)]">{item.a}</p>
+            </div>
           ))}
         </div>
       )}

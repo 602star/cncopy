@@ -18,7 +18,7 @@ export default function BackToTop() {
       type="button"
       aria-label="回到顶部"
       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-      className={`fixed bottom-6 right-6 z-40 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-card-background)] text-[var(--color-foreground)] shadow-md transition-all hover:bg-[var(--color-border)] ${
+      className={`fixed bottom-6 right-6 z-40 flex h-11 w-11 items-center justify-center border-2 border-[var(--color-foreground)] bg-[var(--color-card-background)] text-[var(--color-foreground)] transition-all hover:bg-[var(--color-foreground)] hover:text-[var(--color-background)] ${
         visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'
       }`}
     >

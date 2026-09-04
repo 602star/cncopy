@@ -56,11 +56,14 @@ export default function AssetList({
   assets,
   githubVisibility,
   downloadOrigin,
+  purchaseUrl,
 }: {
   assets: AssetRow[];
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
   downloadOrigin: string;
+  /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
+  purchaseUrl?: string;
 }) {
   if (assets.length === 0) {
     return <p className="text-[var(--color-muted-foreground)]">暂无下载文件。</p>;
@@ -68,65 +71,64 @@ export default function AssetList({
 
   const showOfficial = githubVisibility !== ProjectVisibility.DISABLED;
   const officialLabel =
-    githubVisibility === ProjectVisibility.AUTH_REQUIRED ? '官方下载（需授权）' : '官方下载';
+    githubVisibility === ProjectVisibility.AUTH_REQUIRED ? 'GitHub 官方下载（需授权）' : 'GitHub 官方下载';
 
   return (
     <ul className="space-y-3">
       {assets.map((asset) => {
         const c = classifyAsset(asset.name);
-        // 手动上传资产的 browser_download_url 为 local://，无 GITHUB 分发；隐藏「官方下载」按钮，
+        // 手动上传资产的 browser_download_url 为 local://，无 GITHUB 分发；隐藏「GitHub 官方下载」按钮，
         // 避免点击后 404。GitHub 资产必有 GITHUB 分发。
         const hasGithub = asset.distributions.some((d) => d.type === DistributionType.GITHUB);
         return (
           <li
             key={asset.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-4"
+            className="group border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)] sm:p-5"
           >
-            <div className="min-w-0">
-              <div className="break-all font-semibold text-[var(--color-foreground)]">
-                {asset.name}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
-                <span>
-                  {isPortableAsset(asset.name)
-                    ? '跨平台 / 源码'
-                    : `${PLATFORM_LABEL[c.platform] ?? c.platform} · ${ARCH_LABEL[c.arch] ?? c.arch}`}
-                  {asset.size > 0 ? ` · ${formatBytes(asset.size)}` : ''}
-                </span>
-                {isPortableAsset(asset.name) && (
-                  <span className="rounded bg-[var(--color-border)] px-1.5 py-0.5 text-xs">
-                    跨平台
-                  </span>
-                )}
-              </div>
-              {asset.digest ? (
-                <div className="mt-1 flex items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
-                  <span className="font-mono" title={asset.digest}>
-                    SHA-256:{asset.digest.slice(0, 16)}…
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyDigest(asset.digest as string)}
-                    className="rounded border border-[var(--color-border)] px-1.5 py-0.5 text-[var(--color-foreground)] transition-colors hover:bg-[var(--color-border)]"
-                  >
-                    复制
-                  </button>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="font-data break-all text-[15px] font-semibold text-[var(--color-foreground)]">
+                  {asset.name}
                 </div>
-              ) : null}
-            </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+                  <span className="border border-[var(--color-border)] px-1.5 py-0.5 text-xs">
+                    {isPortableAsset(asset.name)
+                      ? '跨平台 / 源码'
+                      : `${PLATFORM_LABEL[c.platform] ?? c.platform} · ${ARCH_LABEL[c.arch] ?? c.arch}`}
+                  </span>
+                  {asset.size > 0 ? (
+                    <span className="font-data text-xs">{formatBytes(asset.size)}</span>
+                  ) : null}
+                </div>
+                {asset.digest ? (
+                  <div className="mt-2 flex items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
+                    <span className="font-data" title={asset.digest}>
+                      SHA-256:{asset.digest.slice(0, 16)}…
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyDigest(asset.digest as string)}
+                      className="border border-[var(--color-border)] px-1.5 py-0.5 text-[var(--color-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                    >
+                      复制
+                    </button>
+                  </div>
+                ) : null}
+              </div>
 
-            <div className="flex flex-wrap gap-2">
-              {showOfficial && hasGithub ? (
-                <a
-                  href={`/go/github/${asset.id}`}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="inline-flex items-center whitespace-nowrap rounded-md bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-primary-foreground)] no-underline transition-colors hover:opacity-90"
-                >
-                  {officialLabel}
-                </a>
-              ) : null}
-              <RedeemDownload assetId={asset.id} downloadOrigin={downloadOrigin} />
+              <div className="flex flex-wrap gap-2">
+                <RedeemDownload assetId={asset.id} downloadOrigin={downloadOrigin} purchaseUrl={purchaseUrl} />
+                {showOfficial && hasGithub ? (
+                  <a
+                    href={`/go/github/${asset.id}`}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center whitespace-nowrap border border-[var(--color-border)] px-5 py-2 text-sm font-medium text-[var(--color-muted-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
+                  >
+                    {officialLabel}
+                  </a>
+                ) : null}
+              </div>
             </div>
           </li>
         );

@@ -110,10 +110,10 @@ export default function SearchClient() {
 
   return (
     <div>
-      <div className="mb-6">
+      <div className="mb-8">
         <div className="relative">
           <svg
-            className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--color-muted-foreground)]"
+            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--color-muted-foreground)]"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -131,7 +131,7 @@ export default function SearchClient() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索版本、下载文件或常见问题…"
             autoFocus
-            className="w-full rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] py-3 pl-11 pr-4 text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+            className="w-full border-2 border-[var(--color-foreground)] bg-[var(--color-card-background)] py-3.5 pl-12 pr-4 text-base text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
           />
         </div>
       </div>
@@ -140,22 +140,22 @@ export default function SearchClient() {
 
       {!loading && searched && results && (
         <>
-          <p className="mb-4 text-sm text-[var(--color-muted-foreground)]">
+          <p className="font-data mb-5 text-xs text-[var(--color-muted-foreground)]">
             找到 {results.length} 条结果
           </p>
           {results.length === 0 ? (
-            <div className="py-8 text-center">
+            <div className="border border-[var(--color-border)] bg-[var(--color-card-background)] py-12 text-center">
               <p className="text-[var(--color-muted-foreground)]">
                 未找到与「{query.trim()}」相关的内容。
               </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                 <span className="text-xs text-[var(--color-muted-foreground)]">试试:</span>
                 {SUGGESTIONS.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setQuery(s)}
-                    className="rounded-md border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                    className="border border-[var(--color-border)] px-2.5 py-1 text-xs text-[var(--color-foreground)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
                   >
                     {s}
                   </button>
@@ -168,16 +168,16 @@ export default function SearchClient() {
                 <li key={`${hit.type}-${i}`}>
                   <Link
                     href={hit.href}
-                    className="block rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 no-underline transition-colors hover:border-[var(--color-primary)]"
+                    className="group block border border-[var(--color-border)] bg-[var(--color-card-background)] p-5 no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <Badge variant={TYPE_VARIANT[hit.type]}>{TYPE_LABEL[hit.type]}</Badge>
-                      <span className="font-semibold text-[var(--color-foreground)]">
+                      <span className="font-semibold text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
                         <Highlight text={hit.title} query={query} />
                       </span>
                     </div>
                     {hit.snippet && (
-                      <p className="mt-1.5 text-sm text-[var(--color-muted-foreground)]">
+                      <p className="mt-2 text-sm leading-relaxed text-[var(--color-muted-foreground)]">
                         <Highlight text={hit.snippet} query={query} />
                       </p>
                     )}

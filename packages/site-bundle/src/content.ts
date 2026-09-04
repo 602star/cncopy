@@ -30,6 +30,8 @@ export interface HomeContent {
 export interface DownloadContent {
   intro: string;
   notes: string[];
+  /** 兑换码购买入口(外部平台,可空)。非空时在「无兑换码」态展示「去购买」引导。 */
+  purchaseUrl: string;
 }
 
 export interface InstallStep {
@@ -87,7 +89,7 @@ const homeContentSchema = z
   .strict();
 
 const downloadContentSchema = z
-  .object({ intro: z.string(), notes: z.array(z.string()) })
+  .object({ intro: z.string(), notes: z.array(z.string()), purchaseUrl: z.string() })
   .strict();
 
 const installStepSchema = z
@@ -124,7 +126,7 @@ export type SiteContentSchema = z.infer<typeof siteContentSchema>;
 
 export const emptyContent: SiteContent = {
   home: { heroTitle: '', heroSubtitle: '', heroImage: '', features: [] },
-  download: { intro: '', notes: [] },
+  download: { intro: '', notes: [], purchaseUrl: '' },
   install: { intro: '', steps: [] },
   faq: [],
   about: { title: '关于本站', intro: '', body: '' },
@@ -182,6 +184,7 @@ export function parseSiteContent(input: unknown): SiteContent {
     download: {
       intro: asString(download.intro),
       notes: asStringArray(download.notes),
+      purchaseUrl: asString(download.purchaseUrl),
     },
     install: {
       intro: asString(install.intro),

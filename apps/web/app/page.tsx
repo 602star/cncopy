@@ -35,13 +35,19 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildSiteMetadata(site);
 }
 
-/** 区块标题:等宽编号 + 标题 + 分隔线(档案目录风格)。 */
+/** 区块标题:期刊目录风 - 等宽编号 + 标题 + 双线分隔。 */
 function SectionHeader({ index, title }: { index: string; title: string }) {
   return (
-    <div className="mb-6 flex items-baseline gap-3">
-      <span className="font-data text-sm font-semibold text-[var(--color-primary)]">{index}</span>
-      <h2 className="text-xl font-bold tracking-tight text-[var(--color-foreground)]">{title}</h2>
-      <span className="h-px flex-1 self-center bg-[var(--color-border)]" />
+    <div className="mb-7">
+      <div className="flex items-baseline gap-3">
+        <span className="font-data text-sm font-bold text-[var(--color-accent)]">{index}</span>
+        <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--color-foreground)]">{title}</h2>
+        <span className="h-px flex-1 self-center bg-[var(--color-border)]" />
+        <span className="font-data hidden text-[10px] uppercase tracking-[0.2em] text-[var(--color-muted-foreground)] sm:inline">
+          §{index}
+        </span>
+      </div>
+      <div className="mt-1.5 h-0.5 w-10 bg-[var(--color-accent)]" />
     </div>
   );
 }
@@ -89,49 +95,50 @@ export default async function Home() {
 
   return (
     <SiteShell site={site} breadcrumb={breadcrumb} path="/">
-      {/* Hero —— 左右两栏:左文右图(品牌图标) */}
-      <section className="relative border-b border-[var(--color-border)] pb-14 pt-8 sm:pb-20 sm:pt-14">
+      {/* Hero —— 期刊封面式:左侧大字标题 + 右侧品牌图版 */}
+      <section className="relative border-b-2 border-[var(--color-foreground)] pb-16 pt-10 sm:pt-16">
         {heroImage && (
           <div
             className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.04]"
             style={{ backgroundImage: `url(${heroImage})` }}
           />
         )}
-        <div className="relative grid gap-10 lg:grid-cols-[1fr_auto] lg:items-center">
+        <div className="relative grid gap-12 lg:grid-cols-[1fr_320px] lg:items-center">
           <div>
-            {/* 顶部索引行 */}
-            <div className="mb-9 flex items-center gap-3">
-              <span className="font-data text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--color-muted-foreground)]">
-                官方中文站 · Official
+            {/* 期刊眉线:栏目标签 + 域名 */}
+            <div className="reveal reveal-1 mb-8 flex items-center gap-3">
+              <span className="border border-[var(--color-accent)] px-2 py-0.5 font-data text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--color-accent)]">
+                官方中文站
               </span>
               <span className="h-px flex-1 bg-[var(--color-border)]" />
-              <span className="font-data text-[11px] text-[var(--color-muted-foreground)]">{site.domain}</span>
+              <span className="font-data text-[11px] tracking-wide text-[var(--color-muted-foreground)]">{site.domain}</span>
             </div>
 
-            <h1 className="max-w-4xl text-4xl font-bold leading-[1.05] tracking-tight text-[var(--color-foreground)] sm:text-6xl">
+            <h1 className="reveal reveal-2 font-display max-w-4xl text-4xl font-bold leading-[1.08] tracking-tight text-[var(--color-foreground)] sm:text-6xl">
               {heroTitle}
+              <span className="text-[var(--color-accent)]">.</span>
             </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-[var(--color-muted-foreground)] sm:text-xl">
+            <p className="reveal reveal-3 mt-6 max-w-2xl border-l-2 border-[var(--color-primary)] pl-5 text-lg leading-relaxed text-[var(--color-muted-foreground)]">
               {heroSubtitle}
             </p>
 
             {/* 行动区 + 版本元数据 */}
-            <div className="mt-10 flex flex-wrap items-center gap-x-10 gap-y-6">
+            <div className="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-10 gap-y-6">
               <Link
                 href="/download"
-                className="group inline-flex items-center gap-2.5 bg-[var(--color-primary)] px-7 py-3.5 text-base font-semibold text-[var(--color-primary-foreground)] no-underline transition-colors hover:opacity-90"
+                className="btn-hard inline-flex items-center gap-2.5 bg-[var(--color-primary)] px-7 py-3.5 text-base font-semibold text-[var(--color-primary-foreground)] no-underline"
               >
                 <DownloadIcon className="h-4 w-4" />
                 立即下载
               </Link>
               {latest && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="font-data text-[11px] font-semibold uppercase tracking-[0.15em] text-[var(--color-muted-foreground)]">
+                <div className="flex flex-col gap-1">
+                  <span className="font-data text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--color-muted-foreground)]">
                     最新版本 · Latest
                   </span>
                   <Link
                     href={`/releases/${encodeURIComponent(latest.tag)}`}
-                    className="font-data text-2xl font-bold text-[var(--color-primary)] no-underline hover:underline"
+                    className="font-data text-2xl font-bold text-[var(--color-foreground)] no-underline hover:text-[var(--color-primary)]"
                   >
                     {latest.tag}
                   </Link>
@@ -145,72 +152,104 @@ export default async function Home() {
             </div>
           </div>
 
-          {/* Hero 视觉区:品牌图标(有 logo 显示 logo,否则回退首字母方块) */}
-          <div className="hidden shrink-0 lg:flex">
-            <div className="flex h-44 w-44 items-center justify-center overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-card-background)] p-7">
-              <BrandLogo
-                src={site.logoUrl}
-                alt={brand}
-                className="h-full w-full object-contain"
-                fallback={
-                  <span className="flex h-full w-full items-center justify-center bg-[var(--color-primary)]/5 text-[var(--color-primary)]">
-                    <span className="font-data text-7xl font-bold">{brandInitial}</span>
-                  </span>
-                }
-              />
+          {/* Hero 视觉区:品牌图版(圆点底纹 + 硬边框) */}
+          <div className="reveal reveal-3 hidden shrink-0 lg:block">
+            <div className="relative">
+              <div className="plate-dots absolute -left-4 -top-4 h-full w-full border border-[var(--color-border)]" />
+              <div className="relative flex h-52 w-52 items-center justify-center border-2 border-[var(--color-foreground)] bg-[var(--color-card-background)] p-8">
+                <BrandLogo
+                  src={site.logoUrl}
+                  alt={brand}
+                  className="h-full w-full object-contain"
+                  fallback={
+                    <span className="flex h-full w-full items-center justify-center bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
+                      <span className="font-display text-8xl font-bold">{brandInitial}</span>
+                    </span>
+                  }
+                />
+              </div>
+              <span className="font-data absolute -bottom-3 -right-3 bg-[var(--color-accent)] px-2 py-1 text-[10px] font-bold uppercase tracking-widest text-[var(--color-accent-foreground)]">
+                Official
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 最新版本 */}
+      {/* 首页 Hero 后广告位 */}
       <AdSlot siteId={site.id} slotKey={AdSlotKey.HOME_AFTER_HERO} path="/" />
-      {latest ? (
-        <section className="py-10 sm:py-12">
-          <SectionHeader index="01" title="最新版本" />
-          <div className="border border-[var(--color-border)] border-l-2 border-l-[var(--color-primary)] bg-[var(--color-card-background)] p-6 transition-shadow hover:shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-col gap-1.5">
-                <span className="font-data text-xs uppercase tracking-wider text-[var(--color-muted-foreground)]">
-                  {latest.name ?? latest.tag}
-                </span>
-                <Link
-                  href={`/releases/${encodeURIComponent(latest.tag)}`}
-                  className="text-lg font-semibold text-[var(--color-foreground)] no-underline hover:text-[var(--color-primary)]"
-                >
-                  {latest.tag}
-                </Link>
-                {latest.publishedAt && (
-                  <span className="text-sm text-[var(--color-muted-foreground)]">
-                    {formatDate(latest.publishedAt)}
+
+      {/* 最新版本 + 快速上手 453合并为双栏:左版本右步骤 */}
+      <section className="grid gap-10 py-12 lg:grid-cols-[1.2fr_1fr]">
+        {latest ? (
+          <div>
+            <SectionHeader index="01" title="最新版本" />
+            <Link
+              href={`/releases/${encodeURIComponent(latest.tag)}`}
+              className="group block border-2 border-[var(--color-border)] bg-[var(--color-card-background)] p-6 no-underline transition-colors hover:border-[var(--color-foreground)]"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col gap-2">
+                  <span className="font-data text-xs uppercase tracking-wider text-[var(--color-muted-foreground)]">
+                    {latest.name ?? latest.tag}
                   </span>
-                )}
+                  <span className="font-data text-3xl font-bold text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
+                    {latest.tag}
+                  </span>
+                  {latest.publishedAt && (
+                    <span className="text-sm text-[var(--color-muted-foreground)]">
+                      {formatDate(latest.publishedAt)}
+                    </span>
+                  )}
+                </div>
+                <ArrowRightIcon className="mt-1 h-5 w-5 text-[var(--color-muted-foreground)] transition-all group-hover:translate-x-1 group-hover:text-[var(--color-primary)]" />
               </div>
-              <Link
-                href="/releases"
-                className="group inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-primary)] no-underline hover:underline"
-              >
-                查看全部
-                <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-            </div>
+            </Link>
+            <Link
+              href="/releases"
+              className="link-sweep mt-4 inline-block text-sm font-medium text-[var(--color-primary)] no-underline"
+            >
+              查看全部版本 →
+            </Link>
           </div>
-        </section>
-      ) : null}
+        ) : null}
+
+        {/* 快速上手(复用安装页步骤) */}
+        {content.install.steps.length > 0 ? (
+          <div className={latest ? '' : 'lg:col-span-2'}>
+            <SectionHeader index="02" title="快速上手" />
+            <ol className="border-t border-[var(--color-border)]">
+              {content.install.steps.map((s, i) => (
+                <li key={s.title} className="group flex gap-4 border-b border-[var(--color-border)] py-4">
+                  <span className="font-data mt-0.5 text-sm font-bold text-[var(--color-accent)]">
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <div>
+                    <h3 className="text-base font-semibold text-[var(--color-foreground)]">{s.title}</h3>
+                    {s.body && (
+                      <p className="mt-1 text-sm leading-relaxed text-[var(--color-muted-foreground)]">{s.body}</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+      </section>
 
       {/* 功能特性 */}
       {content.home.features.length > 0 ? (
-        <section className="py-10 sm:py-12">
-          <SectionHeader index="02" title="功能特性" />
-          <div className="grid gap-px bg-[var(--color-border)] sm:grid-cols-2 lg:grid-cols-3">
+        <section className="border-t border-[var(--color-border)] py-12">
+          <SectionHeader index="03" title="功能特性" />
+          <div className="grid gap-px border border-[var(--color-border)] bg-[var(--color-border)] sm:grid-cols-2 lg:grid-cols-4">
             {content.home.features.map((f, i) => {
               const Icon =
                 (f.icon && ICON_MAP[f.icon]) || FEATURE_ICONS[i % FEATURE_ICONS.length]!;
               const idx = String(i + 1).padStart(2, '0');
               return (
-                <div key={f.title} className="group bg-[var(--color-card-background)] p-6 transition-colors hover:bg-[var(--color-background)]">
+                <div key={f.title} className="group relative bg-[var(--color-card-background)] p-6 transition-colors hover:bg-[var(--color-background)]">
                   <div className="mb-4 flex items-center justify-between">
-                    <span className="flex h-10 w-10 items-center justify-center bg-[var(--color-primary)]/10 text-[var(--color-primary)] transition-colors group-hover:bg-[var(--color-primary)] group-hover:text-[var(--color-primary-foreground)]">
+                    <span className="flex h-10 w-10 items-center justify-center border border-[var(--color-border)] bg-[var(--color-primary)]/5 text-[var(--color-primary)] transition-colors group-hover:border-[var(--color-primary)]">
                       <Icon className="h-5 w-5" />
                     </span>
                     <span className="font-data text-xs text-[var(--color-muted-foreground)]">{idx}</span>
@@ -226,47 +265,30 @@ export default async function Home() {
         </section>
       ) : null}
 
-      {/* 三步上手(复用安装页步骤) */}
-      {content.install.steps.length > 0 ? (
-        <section className="py-10 sm:py-12">
-          <SectionHeader index="03" title="快速上手" />
-          <div className="grid gap-px bg-[var(--color-border)] sm:grid-cols-3">
-            {content.install.steps.map((s, i) => (
-              <div key={s.title} className="bg-[var(--color-card-background)] p-6">
-                <span className="font-data text-xs font-semibold text-[var(--color-primary)]">
-                  STEP {String(i + 1).padStart(2, '0')}
-                </span>
-                <h3 className="mt-3 text-base font-semibold text-[var(--color-foreground)]">{s.title}</h3>
-                {s.body && (
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--color-muted-foreground)]">{s.body}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
       {/* 首页下载区前(合作 Banner) */}
       <AdSlot siteId={site.id} slotKey={AdSlotKey.HOME_BEFORE_DOWNLOAD} path="/" />
 
       {/* 快速链接 */}
-      <section className="py-10 sm:py-12">
+      <section className="border-t-2 border-[var(--color-foreground)] py-12">
         <SectionHeader index="04" title="快速开始" />
-        <div className="grid gap-px bg-[var(--color-border)] sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-px border-2 border-[var(--color-foreground)] bg-[var(--color-foreground)] sm:grid-cols-2 lg:grid-cols-4">
           {[
             { href: '/download', label: '下载页面', desc: '选择平台与架构' },
             { href: '/install', label: '安装指南', desc: '分步安装说明' },
             { href: '/faq', label: '常见问题', desc: '快速排障' },
             { href: '/about', label: '关于本站', desc: '了解项目' },
-          ].map((item) => (
+          ].map((item, i) => (
             <Link
               key={item.href}
               href={item.href}
-              className="group flex flex-col gap-1 bg-[var(--color-card-background)] p-5 no-underline transition-colors hover:bg-[var(--color-background)]"
+              className="group relative flex flex-col gap-1.5 bg-[var(--color-background)] p-6 no-underline transition-colors hover:bg-[var(--color-accent)]/5"
             >
-              <span className="flex items-center gap-2 text-sm font-semibold text-[var(--color-foreground)]">
+              <span className="font-data mb-3 text-[10px] font-bold uppercase tracking-widest text-[var(--color-accent)]">
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <span className="flex items-center gap-2 text-base font-semibold text-[var(--color-foreground)]">
                 {item.label}
-                <ArrowRightIcon className="h-3.5 w-3.5 text-[var(--color-muted-foreground)] transition-all group-hover:translate-x-0.5 group-hover:text-[var(--color-primary)]" />
+                <ArrowRightIcon className="h-3.5 w-3.5 text-[var(--color-muted-foreground)] transition-all group-hover:translate-x-1 group-hover:text-[var(--color-accent)]" />
               </span>
               <span className="text-xs text-[var(--color-muted-foreground)]">{item.desc}</span>
             </Link>

@@ -38,7 +38,7 @@ function buildThemeStyle(css: Record<string, string>, darkCss: Record<string, st
   return `:root{${brand}}:root[data-theme='light']{${surface}}:root[data-theme='dark']{${dark}}`;
 }
 
-/** 站点级外壳: 统一品牌头/尾，主题色注入，内容按站点隔离。 */
+/** 站点级外壳: 期刊式报头/报尾,主题色注入,内容按站点隔离。 */
 export default async function SiteShell({
   site,
   breadcrumb,
@@ -81,17 +81,17 @@ export default async function SiteShell({
 
       {/* 预览模式提示条(仅预览态渲染,退出链接触发中间件清 cookie) */}
       {isPreview ? (
-        <div className="border-b border-[var(--color-primary)]/40 bg-[var(--color-primary)]/10 px-4 py-2">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
-            <span className="font-data text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
-              预览模式 · Preview
+        <div className="border-b-2 border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-4 py-2">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm">
+            <span className="font-data text-xs font-semibold uppercase tracking-widest text-[var(--color-accent)]">
+              预览 · Preview
             </span>
             <span className="text-[var(--color-muted-foreground)]">
               当前展示的是预览内容,退出后回到正式站点
             </span>
             <a
               href="?preview="
-              className="font-semibold text-[var(--color-primary)] underline underline-offset-2 hover:opacity-80"
+              className="font-semibold text-[var(--color-accent)] underline underline-offset-2 hover:opacity-80"
             >
               退出预览
             </a>
@@ -99,32 +99,32 @@ export default async function SiteShell({
         </div>
       ) : null}
 
-      {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-[var(--color-border)] bg-[var(--color-background)]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
-          <Link href="/" className="group flex shrink-0 items-center gap-2.5 no-underline">
+      {/* 期刊式报头:细顶线 + 品牌字标 + 导航 */}
+      <header className="sticky top-0 z-50 border-b border-[var(--color-foreground)]/80 bg-[var(--color-background)]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
+          <Link href="/" className="group flex shrink-0 items-center gap-3 no-underline">
             <BrandLogo
               src={site.logoUrl}
               alt={brand}
-              className="h-8 w-8 shrink-0 object-contain"
+              className="h-9 w-9 shrink-0 object-contain"
               fallback={
-                <span className="flex h-8 w-8 items-center justify-center bg-[var(--color-primary)] text-[var(--color-primary-foreground)]">
-                  <span className="font-data text-sm font-bold">{brandInitial}</span>
+                <span className="flex h-9 w-9 items-center justify-center border border-[var(--color-foreground)] bg-[var(--color-foreground)] text-[var(--color-background)]">
+                  <span className="font-display text-sm font-bold">{brandInitial}</span>
                 </span>
               }
             />
             <span className="flex flex-col leading-none">
-              <span className="text-[15px] font-bold tracking-tight text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
+              <span className="font-display text-[17px] font-bold tracking-tight text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
                 {brand}
               </span>
-              <span className="font-data mt-1 text-[10px] tracking-wide text-[var(--color-muted-foreground)]">
+              <span className="font-data mt-1 text-[10px] tracking-[0.08em] text-[var(--color-muted-foreground)]">
                 {site.domain}
               </span>
             </span>
           </Link>
           {/* Desktop nav */}
           <DesktopNav />
-          {/* Mobile hamburger */}
+          {/* Mobile hamburger + theme */}
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <MobileNav />
@@ -132,62 +132,72 @@ export default async function SiteShell({
         </div>
       </header>
 
-      {/* Main */}
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
+      {/* Main:双栏边界 - 主内容 + 右侧装订线刻度 */}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6">
         <div className="animate-fade-in">{children}</div>
       </main>
 
       {/* Footer Ad(横向横幅) */}
       <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_PROMO} path={path} />
 
-      {/* Footer */}
-      <footer className="border-t border-[var(--color-border)] bg-[var(--color-card-background)]">
-        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-          <div className="grid gap-8 sm:grid-cols-3">
+      {/* 期刊式报尾 */}
+      <footer className="border-t-2 border-[var(--color-foreground)] bg-[var(--color-card-background)]">
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+          <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <BrandLogo
                   src={site.logoUrl}
                   alt={brand}
-                  className="h-6 w-6 shrink-0 object-contain"
+                  className="h-7 w-7 shrink-0 object-contain"
                   fallback={
-                    <span className="flex h-6 w-6 items-center justify-center bg-[var(--color-primary)] text-[var(--color-primary-foreground)]">
-                      <span className="font-data text-[11px] font-bold">{brandInitial}</span>
+                    <span className="flex h-7 w-7 items-center justify-center border border-[var(--color-foreground)] bg-[var(--color-foreground)] text-[var(--color-background)]">
+                      <span className="font-display text-[11px] font-bold">{brandInitial}</span>
                     </span>
                   }
                 />
-                <span className="text-sm font-bold text-[var(--color-foreground)]">{brand}</span>
+                <span className="font-display text-base font-bold text-[var(--color-foreground)]">{brand}</span>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-[var(--color-muted-foreground)]">
+              <p className="mt-4 max-w-xs text-sm leading-relaxed text-[var(--color-muted-foreground)]">
                 安全、稳定的软件下载与版本更新。
               </p>
-              <p className="font-data mt-3 text-xs text-[var(--color-muted-foreground)]">{site.domain}</p>
+              <p className="font-data mt-4 text-xs tracking-wide text-[var(--color-muted-foreground)]">
+                {site.domain}
+              </p>
             </div>
             <div>
-              <p className="font-data mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)]">
-                导航
+              <p className="font-data mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-foreground)]">
+                下载 / Downloads
               </p>
-              <ul className="space-y-2 text-sm">
-                <li><Link href="/download" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">下载</Link></li>
-                <li><Link href="/releases" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">更新日志</Link></li>
-                <li><Link href="/install" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">安装指南</Link></li>
-                <li><Link href="/faq" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">常见问题</Link></li>
+              <ul className="space-y-2.5 text-sm">
+                <li><Link href="/download" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">下载页面</Link></li>
+                <li><Link href="/install" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">安装指南</Link></li>
+                <li><Link href="/releases" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">更新日志</Link></li>
               </ul>
             </div>
             <div>
-              <p className="font-data mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--color-muted-foreground)]">
-                关于
+              <p className="font-data mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-foreground)]">
+                支持 / Support
               </p>
-              <ul className="space-y-2 text-sm">
-                <li><Link href="/about" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">关于本站</Link></li>
-                <li><Link href="/privacy" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">隐私政策</Link></li>
-                <li><Link href="/contact" className="text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-primary)]">联系我们</Link></li>
+              <ul className="space-y-2.5 text-sm">
+                <li><Link href="/faq" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">常见问题</Link></li>
+                <li><Link href="/search" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">站内搜索</Link></li>
+                <li><Link href="/contact" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">联系我们</Link></li>
+              </ul>
+            </div>
+            <div>
+              <p className="font-data mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-foreground)]">
+                关于 / About
+              </p>
+              <ul className="space-y-2.5 text-sm">
+                <li><Link href="/about" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">关于本站</Link></li>
+                <li><Link href="/privacy" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">隐私政策</Link></li>
               </ul>
             </div>
           </div>
-          <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-[var(--color-border)] pt-6 text-xs text-[var(--color-muted-foreground)] sm:flex-row sm:items-center">
+          <div className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-[var(--color-border)] pt-6 text-xs text-[var(--color-muted-foreground)] sm:flex-row sm:items-center">
             <span>© {year} {brand}. 保留所有权利。</span>
-            <span className="font-data">{site.domain}</span>
+            <span className="font-data tracking-wide">{site.domain}</span>
           </div>
 
           {/* 赞助商墙(合作伙伴 logo 网格) */}

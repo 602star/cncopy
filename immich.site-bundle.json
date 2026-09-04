@@ -54,7 +54,8 @@
         "移动端 App 需配合自托管的 Immich 服务器使用。",
         "服务器端通过 Docker Compose 一键部署，配置文件可在发布资产中获取。",
         "所有文件均来自官方 GitHub Release，平台仅同步元数据并转发官方下载地址。"
-      ]
+      ],
+      "purchaseUrl": ""
     },
     "install": {
       "intro": "Immich 采用「自托管服务器 + 客户端」架构，分两步完成。",

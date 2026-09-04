@@ -48,14 +48,14 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
 
   return (
     <div>
-      <div className="mb-4 flex items-center gap-2">
+      <div className="mb-6 flex items-center gap-3">
         <input
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder="搜索版本号 / 名称"
-          className="w-64 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+          className="w-64 border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
         />
-        <span className="text-sm text-[var(--color-muted-foreground)]">{filtered.length} 个版本</span>
+        <span className="font-data text-xs text-[var(--color-muted-foreground)]">{filtered.length} 个版本</span>
       </div>
 
       <div className="space-y-3">
@@ -63,28 +63,34 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
           <Link
             key={r.id}
             href={`/releases/${encodeURIComponent(r.tag)}`}
-            className="block rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 no-underline transition-shadow hover:shadow-md"
+            className="group block border border-[var(--color-border)] bg-[var(--color-card-background)] p-5 no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
           >
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-[var(--color-foreground)]">
-                {r.name ?? r.tag}
-              </span>
-              {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="font-display text-lg font-semibold text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
+                  {r.name ?? r.tag}
+                </span>
+                {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
+              </div>
+              {r.publishedAt && (
+                <span className="font-data text-xs text-[var(--color-muted-foreground)]">
+                  {formatDate(r.publishedAt)}
+                </span>
+              )}
             </div>
-            <div className="mt-1 text-sm text-[var(--color-muted-foreground)]">
-              <code className="rounded bg-[var(--color-border)] px-1 py-0.5 text-xs">{r.tag}</code>
-              {r.publishedAt ? ` · ${formatDate(r.publishedAt)}` : ''}
+            <div className="mt-2 flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+              <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-1.5 py-0.5 text-xs">{r.tag}</code>
             </div>
           </Link>
         ))}
       </div>
 
       {mounted && totalPages > 1 && (
-        <div className="mt-6 flex items-center justify-center gap-1">
+        <div className="mt-8 flex items-center justify-center gap-1">
           <button
             onClick={() => setPage(Math.max(1, safePage - 1))}
             disabled={safePage <= 1}
-            className="rounded-md px-3 py-1.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-border)] disabled:cursor-not-allowed disabled:opacity-30"
+            className="border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] disabled:cursor-not-allowed disabled:opacity-30"
           >
             ‹
           </button>
@@ -92,10 +98,10 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
             <button
               key={p}
               onClick={() => setPage(p)}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+              className={`font-data border px-3 py-1.5 text-sm font-medium transition-all ${
                 p === safePage
-                  ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
-                  : 'text-[var(--color-muted-foreground)] hover:bg-[var(--color-border)]'
+                  ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] text-[var(--color-background)]'
+                  : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
               }`}
             >
               {p}
@@ -104,7 +110,7 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
           <button
             onClick={() => setPage(Math.min(totalPages, safePage + 1))}
             disabled={safePage >= totalPages}
-            className="rounded-md px-3 py-1.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-border)] disabled:cursor-not-allowed disabled:opacity-30"
+            className="border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] disabled:cursor-not-allowed disabled:opacity-30"
           >
             ›
           </button>

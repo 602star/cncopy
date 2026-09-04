@@ -20,6 +20,8 @@ interface DownloadClientProps {
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
   downloadOrigin: string;
+  /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
+  purchaseUrl?: string;
 }
 
 type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'android' | 'other';
@@ -72,6 +74,7 @@ export default function DownloadClient({
   assetsByTag,
   githubVisibility,
   downloadOrigin,
+  purchaseUrl,
 }: DownloadClientProps) {
   // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
   const defaultTag = releases.find((r) => !r.prerelease)?.tag ?? releases[0]?.tag ?? '';
@@ -121,12 +124,12 @@ export default function DownloadClient({
   return (
     <div>
       {/* 版本选择 */}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <label className="text-sm text-[var(--color-muted-foreground)]">版本</label>
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <label className="font-data text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">版本</label>
         <select
           value={tag}
           onChange={(e) => setTag(e.target.value)}
-          className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm text-[var(--color-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+          className="border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] focus:outline-none"
         >
           {releases.map((r) => (
             <option key={r.tag} value={r.tag}>
@@ -145,16 +148,16 @@ export default function DownloadClient({
       </div>
 
       {/* 平台 + 架构筛选 + 系统检测 */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-sm text-[var(--color-muted-foreground)]">平台</span>
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <span className="font-data mr-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">平台</span>
         {PLATFORM_TABS.map((t) => (
           <button
             key={t.key}
             onClick={() => setPlatform(t.key)}
-            className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+            className={`border px-3 py-1.5 text-sm transition-all ${
               platform === t.key
-                ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
-                : 'border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-border)]'
+                ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
+                : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
             }`}
           >
             {t.label}
@@ -162,16 +165,16 @@ export default function DownloadClient({
         ))}
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-sm text-[var(--color-muted-foreground)]">架构</span>
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <span className="font-data mr-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">架构</span>
         {ARCH_TABS.map((t) => (
           <button
             key={t.key}
             onClick={() => setArch(t.key)}
-            className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+            className={`border px-3 py-1.5 text-sm transition-all ${
               arch === t.key
-                ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
-                : 'border border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-border)]'
+                ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
+                : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
             }`}
           >
             {t.label}
@@ -179,7 +182,7 @@ export default function DownloadClient({
         ))}
         <button
           onClick={autoDetect}
-          className="ml-auto rounded-md border border-[var(--color-primary)] px-3 py-1.5 text-sm text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
+          className="ml-auto border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
         >
           检测当前系统
         </button>
@@ -205,6 +208,7 @@ export default function DownloadClient({
         assets={filtered}
         githubVisibility={githubVisibility}
         downloadOrigin={downloadOrigin}
+        purchaseUrl={purchaseUrl}
       />
     </div>
   );

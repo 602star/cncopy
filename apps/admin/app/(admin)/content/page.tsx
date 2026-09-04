@@ -10,7 +10,7 @@ interface Site {
 
 interface Content {
   home: { heroTitle: string; heroSubtitle: string; heroImage: string; features: { title: string; body: string; icon?: string }[] };
-  download: { intro: string; notes: string[] };
+  download: { intro: string; notes: string[]; purchaseUrl: string };
   install: { intro: string; steps: { title: string; body: string }[] };
   faq: { q: string; a: string }[];
   about: { title: string; intro: string; body: string };
@@ -320,6 +320,7 @@ export default function ContentPage() {
               <h3 className="mb-4 text-base font-semibold text-gray-900">下载页</h3>
               <div className="space-y-4">
                 <Input label="介绍文字" value={content.download.intro} onChange={(e) => updateDownload('intro', e.target.value)} />
+                <Input label="兑换码购买链接 (可选)" value={content.download.purchaseUrl} onChange={(e) => updateDownload('purchaseUrl', e.target.value)} placeholder="https://…（无兑换码时引导用户去购买）" />
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <p className="text-sm font-medium text-gray-700">注意事项</p>

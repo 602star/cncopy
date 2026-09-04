@@ -43,7 +43,7 @@ function validBundle(): SiteBundle {
     hosts: [{ hostname: 'demo.cn', host_type: 'PRIMARY', is_canonical: true, enabled: true }],
     content: {
       home: { heroTitle: '标题', heroSubtitle: '副标题', heroImage: '', features: [{ title: '特性', body: '说明' }] },
-      download: { intro: '下载', notes: [] },
+      download: { intro: '下载', notes: [], purchaseUrl: '' },
       install: { intro: '安装', steps: [] },
       faq: [{ q: '问题', a: '回答' }],
       about: { title: '关于本站', intro: '', body: '' },

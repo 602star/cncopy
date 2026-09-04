@@ -8,6 +8,8 @@ interface RedeemDownloadProps {
   assetId: number;
   /** 兑换码下载直链 origin(含协议),由服务端按 Host 解析,本地开发指向本地 gateway。 */
   downloadOrigin: string;
+  /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
+  purchaseUrl?: string;
 }
 
 /** 兑换码错误码 → 友好中文(不泄露内部实现,§24)。 */
@@ -42,10 +44,15 @@ async function copyText(text: string): Promise<void> {
 }
 
 /**
- * 兑换码 → 高速直链入口。
+ * 高速直链下载入口(主按钮)。
  * 输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
+ * 无兑换码时引导用户前往 GitHub 官方下载 / 网盘,并提供可选的「去购买」外链。
  */
-export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownloadProps) {
+export default function RedeemDownload({
+  assetId,
+  downloadOrigin,
+  purchaseUrl,
+}: RedeemDownloadProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -90,8 +97,6 @@ export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownlo
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ticket) {
-        // 不自动跳转:兑换成功后展示直链与回退提示,避免扣码后直连网关不可达
-        // 导致用户直接看到 502 却无法补救(上方官方/网盘按钮始终可用)。
         setTicket(data.ticket);
         if (typeof data.expires_at === 'string') setExpiresAt(data.expires_at);
         if (typeof data.max_requests === 'number') setMaxRequests(data.max_requests);
@@ -109,35 +114,35 @@ export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownlo
   if (ticket && directUrl) {
     const expired = remainingMs !== null && remainingMs <= 0;
     return (
-      <div className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] p-3 text-sm">
-        <div className="flex items-center gap-2 font-medium text-[var(--color-foreground)]">
-          <CheckCircleIcon className="h-4 w-4 text-[var(--color-primary)]" /> 兑换成功，高速直链已就绪
+      <div className="w-full border-l-2 border-[var(--color-success)] bg-[var(--color-card-background)] p-4 text-sm">
+        <div className="flex items-center gap-2 font-semibold text-[var(--color-foreground)]">
+          <CheckCircleIcon className="h-4 w-4 text-[var(--color-success)]" /> 兑换成功
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <a
             href={directUrl}
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex items-center rounded-md bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-primary-foreground)] no-underline transition-colors hover:opacity-90"
+            className="inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)]"
           >
-            立即下载
+            下载文件
           </a>
           <button
             type="button"
             onClick={() => void copyText(directUrl)}
-            className="inline-flex items-center rounded-md border border-[var(--color-border)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] transition-colors hover:bg-[var(--color-border)]"
+            className="inline-flex items-center border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
           >
-            复制直链
+            复制链接
           </button>
           {remainingMs !== null && (
-            <span className={`text-xs ${expired ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}`}>
+            <span className={`font-data text-xs ${expired ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}`}>
               {expired ? '直链已过期' : `剩余 ${formatRemaining(remainingMs)}`}
               {maxRequests != null ? ` · 可用 ${maxRequests} 次` : ''}
             </span>
           )}
         </div>
-        <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
-          直链有时效;若无法访问,可改用上方「官方下载」或网盘渠道。
+        <p className="mt-2.5 text-xs text-[var(--color-muted-foreground)]">
+          直链有时效;推荐使用上方「GitHub 官方下载」或网盘渠道,更稳定。
         </p>
       </div>
     );
@@ -148,9 +153,9 @@ export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownlo
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center whitespace-nowrap rounded-md border border-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
+        className="btn-hard inline-flex items-center whitespace-nowrap bg-[var(--color-primary)] px-5 py-2 text-sm font-semibold text-[var(--color-primary-foreground)] no-underline"
       >
-        兑换码下载
+        高速直链下载
       </button>
     );
   }
@@ -163,12 +168,12 @@ export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownlo
           onChange={(e) => setCode(e.target.value)}
           placeholder="输入兑换码"
           autoFocus
-          className="w-36 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+          className="w-40 border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
         />
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex items-center whitespace-nowrap rounded-md bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-[var(--color-primary-foreground)] transition-colors hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center whitespace-nowrap bg-[var(--color-foreground)] px-4 py-2 text-sm font-semibold text-[var(--color-background)] transition-colors hover:opacity-90 disabled:opacity-50"
         >
           {loading ? '兑换中…' : '兑换'}
         </button>
@@ -179,12 +184,29 @@ export default function RedeemDownload({ assetId, downloadOrigin }: RedeemDownlo
             setError(null);
             setCode('');
           }}
-          className="rounded-md border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-border)]"
+          className="border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
         >
           取消
         </button>
       </div>
       {error && <p className="text-xs text-[var(--color-danger)]">{error}</p>}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted-foreground)]">
+        {purchaseUrl ? (
+          <>
+            <span>没有兑换码？</span>
+            <a
+              href={purchaseUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="font-semibold text-[var(--color-primary)] no-underline hover:underline"
+            >
+              前往平台购买 →
+            </a>
+          </>
+        ) : (
+          <span>没有兑换码？请使用上方「GitHub 官方下载」或网盘渠道。</span>
+        )}
+      </div>
     </form>
   );
 }

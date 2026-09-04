@@ -34,18 +34,18 @@ export interface SiteTheme {
   dark?: SiteThemeDark;
 }
 
-/** 默认主题 (瑞士档案风:暖灰 stone + 钴蓝 + 信号橙) */
+/** 默认主题 (期刊风:奶油纸底 + 墨色 + 钴蓝 + 信号橙) */
 export const DEFAULT_THEME: SiteTheme = {
   primary: '#1d4ed8',
   primaryForeground: '#ffffff',
   accent: '#ea580c',
   accentForeground: '#ffffff',
-  background: '#fafaf9',
-  cardBackground: '#ffffff',
-  foreground: '#1c1917',
-  mutedForeground: '#57534e',
-  border: '#e7e5e4',
-  radius: '0.375rem',
+  background: '#f7f4ec',
+  cardBackground: '#fffdf8',
+  foreground: '#1c1812',
+  mutedForeground: '#6d6658',
+  border: '#e5ddcd',
+  radius: '0.25rem',
 };
 
 /**
@@ -53,11 +53,11 @@ export const DEFAULT_THEME: SiteTheme = {
  * 当某套主题未配置 dark 时,回退到这一套中性暗色。
  */
 export const DEFAULT_DARK_THEME: Required<SiteThemeDark> = {
-  background: '#0c0a09',
-  cardBackground: '#1c1917',
-  foreground: '#f5f5f4',
-  mutedForeground: '#a8a29e',
-  border: '#292524',
+  background: '#171411',
+  cardBackground: '#211d19',
+  foreground: '#ede8dd',
+  mutedForeground: '#a59d8f',
+  border: '#35302a',
 };
 
 /** 将 SiteTheme 转为 CSS 自定义属性字符串(亮色表面)。 */

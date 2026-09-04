@@ -1,21 +1,29 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { Space_Grotesk, JetBrains_Mono } from 'next/font/google';
+import { Bricolage_Grotesque, Schibsted_Grotesk, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 
 /**
  * 三层字体架构:
- * - --font-sans: Space Grotesk(西文/数字/品牌显示,几何字符性)
- * - --font-mono: JetBrains Mono(版本号/哈希/大小/日期等"技术数据")
+ * - --font-display: Bricolage Grotesque(标题/品牌,有性格的紧凑 grotesque)
+ * - --font-sans: Schibsted Grotesk(正文,编辑部书卷气)
+ * - --font-mono: IBM Plex Mono(版本号/哈希/大小/日期等"技术数据")
  * 中文正文回退系统字体栈。next/font 构建期自托管,零运行时 CDN 依赖。
  */
-const spaceGrotesk = Space_Grotesk({
+const bricolage = Bricolage_Grotesque({
+  subsets: ['latin'],
+  variable: '--font-display',
+  display: 'swap',
+});
+
+const schibsted = Schibsted_Grotesk({
   subsets: ['latin'],
   variable: '--font-sans',
   display: 'swap',
 });
 
-const jetBrainsMono = JetBrains_Mono({
+const plexMono = IBM_Plex_Mono({
+  weight: ['400', '500', '600', '700'],
   subsets: ['latin'],
   variable: '--font-mono',
   display: 'swap',
@@ -35,7 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="zh-CN"
       suppressHydrationWarning
-      className={`${spaceGrotesk.variable} ${jetBrainsMono.variable}`}
+      className={`${bricolage.variable} ${schibsted.variable} ${plexMono.variable}`}
     >
       <head>
         <script

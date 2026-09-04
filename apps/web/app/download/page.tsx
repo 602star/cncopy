@@ -70,10 +70,10 @@ export default async function DownloadPage() {
       <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_TOP} path="/download" />
 
       {content.download.notes.length > 0 ? (
-        <ul className="mb-6 space-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 text-sm text-[var(--color-muted-foreground)]">
+        <ul className="mb-8 space-y-2 border-l-2 border-[var(--color-accent)] bg-[var(--color-card-background)] p-5 text-sm text-[var(--color-muted-foreground)]">
           {content.download.notes.map((note) => (
-            <li key={note} className="flex items-start gap-2">
-              <PinIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-primary)]" />
+            <li key={note} className="flex items-start gap-2.5">
+              <PinIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-accent)]" />
               <span>{note}</span>
             </li>
           ))}
@@ -81,8 +81,8 @@ export default async function DownloadPage() {
       ) : null}
 
       {/* 网盘下载(项目级渠道,固定陈列) */}
-      <section className="mt-6">
-        <h2 className="mb-3 text-lg font-semibold text-[var(--color-foreground)]">网盘下载</h2>
+      <section className="mt-8">
+        <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">网盘下载</h2>
         {panDists.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {panDists.map((d) => (
@@ -91,7 +91,7 @@ export default async function DownloadPage() {
                 href={`/go/pan/${d.id}`}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex items-center whitespace-nowrap rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:bg-[var(--color-border)]"
+                className="inline-flex items-center whitespace-nowrap border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
               >
                 {PAN_PROVIDER_LABELS[d.provider] ?? '网盘'}
                 {d.accessCode ? ` · 提取码 ${d.accessCode}` : ''}
@@ -106,8 +106,8 @@ export default async function DownloadPage() {
       {/* 下载渠道后(引流) */}
       <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_AFTER_CHANNELS} path="/download" />
 
-      <section className="mt-6">
-        <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">
+      <section className="mt-10">
+        <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">
           {latest ? `最新版本 ${latest.tag}` : '下载文件'}
         </h2>
         {releases.length > 0 ? (
@@ -121,6 +121,7 @@ export default async function DownloadPage() {
             assetsByTag={assetsByTag}
             githubVisibility={site.githubVisibility}
             downloadOrigin={downloadOrigin}
+            purchaseUrl={content.download.purchaseUrl}
           />
         ) : (
           <p className="text-[var(--color-muted-foreground)]">

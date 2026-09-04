@@ -18,11 +18,11 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** 桌面端导航,含当前页高亮(档案式:激活项加主色下划线)。 */
+/** 桌面端导航,期刊式:激活项加信号橙下划线。 */
 export function DesktopNav() {
   const pathname = usePathname();
   return (
-    <nav className="hidden flex-1 items-center justify-center gap-1 sm:flex">
+    <nav className="hidden flex-1 items-center justify-center gap-0.5 lg:flex">
       {NAV_ITEMS.map((item) => {
         const active = isActive(pathname, item.href);
         return (
@@ -30,7 +30,7 @@ export function DesktopNav() {
             key={item.href}
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            className={`relative px-3 py-2 text-sm no-underline transition-colors ${
+            className={`relative px-3.5 py-2 text-sm no-underline transition-colors ${
               active
                 ? 'font-semibold text-[var(--color-foreground)]'
                 : 'font-medium text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
@@ -39,7 +39,7 @@ export function DesktopNav() {
             {item.label}
             <span
               className={`absolute inset-x-3 -bottom-px h-0.5 transition-colors ${
-                active ? 'bg-[var(--color-primary)]' : 'bg-transparent'
+                active ? 'bg-[var(--color-accent)]' : 'bg-transparent'
               }`}
             />
           </Link>

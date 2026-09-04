@@ -8,6 +8,7 @@ import { formatDate } from '@/lib/format';
 import { attachDistributions } from '@/lib/distributions';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { getPublicReleaseByTag } from '@/lib/releases';
+import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
 import { Badge } from '@cncopy/ui';
 import { AdSlotKey } from '@cncopy/shared';
@@ -36,6 +37,7 @@ export default async function ReleaseDetailPage({
   const site = await requirePrimarySite();
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
+  const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const { tag } = await params;
   const detail = await getPublicReleaseByTag(site.projectId, tag);
 
@@ -54,18 +56,20 @@ export default async function ReleaseDetailPage({
 
   return (
     <SiteShell site={site} breadcrumb={breadcrumb} path={`/releases/${encodeURIComponent(tag)}`}>
-      <h1 className="text-2xl font-bold text-[var(--color-foreground)]">
+      <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--color-foreground)]">
         {release.name ?? release.tag}
       </h1>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
-        <code className="rounded bg-[var(--color-border)] px-1.5 py-0.5 text-xs">{release.tag}</code>
-        {release.published_at ? <span>{formatDate(release.published_at)}</span> : null}
+      <div className="mt-3 flex flex-wrap items-center gap-2.5 text-sm text-[var(--color-muted-foreground)]">
+        <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-0.5 text-xs">{release.tag}</code>
+        {release.published_at ? (
+          <span className="font-data text-xs">{formatDate(release.published_at)}</span>
+        ) : null}
         {release.prerelease ? <Badge variant="warning">预发布</Badge> : null}
       </div>
 
       {release.body ? (
-        <section className="my-6 rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-6">
-          <h2 className="mb-3 text-lg font-semibold text-[var(--color-foreground)]">更新说明</h2>
+        <section className="my-8 border-l-2 border-[var(--color-accent)] bg-[var(--color-card-background)] p-6 sm:p-8">
+          <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">更新说明</h2>
           <ReleaseBody body={release.body} />
         </section>
       ) : null}
@@ -74,9 +78,9 @@ export default async function ReleaseDetailPage({
         <div className="min-w-0">
           <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_AFTER_INFO} path={`/releases/${encodeURIComponent(tag)}`} />
 
-          <section className="mt-6">
-            <h2 className="mb-4 text-lg font-semibold text-[var(--color-foreground)]">下载文件</h2>
-            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadOrigin={downloadOrigin} />
+          <section className="mt-8">
+            <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">下载文件</h2>
+            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadOrigin={downloadOrigin} purchaseUrl={content.download.purchaseUrl} />
           </section>
         </div>
 
