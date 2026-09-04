@@ -16,6 +16,8 @@ import { z } from 'zod';
 export interface FeatureItem {
   title: string;
   body: string;
+  /** 可选图标键(见 web 端 ICON_MAP),为空时按索引回退循环图标。 */
+  icon?: string;
 }
 
 export interface HomeContent {
@@ -72,7 +74,7 @@ export interface SiteContent {
 // --- 严格 zod schema(供 bundle 校验;拒绝未知字段,保证确定性) ---
 
 const featureItemSchema = z
-  .object({ title: z.string(), body: z.string() })
+  .object({ title: z.string(), body: z.string(), icon: z.string().optional() })
   .strict();
 
 const homeContentSchema = z
@@ -157,12 +159,17 @@ export function parseSiteContent(input: unknown): SiteContent {
   const privacy = asRecord(raw.privacy);
   const contact = asRecord(raw.contact);
 
-  const toItems = (arr: unknown): Array<{ title: string; body: string }> =>
+  const toItems = (arr: unknown): Array<{ title: string; body: string; icon?: string }> =>
     Array.isArray(arr)
-      ? (arr as Array<Record<string, unknown>>).map((f) => ({
-          title: asString(f?.title),
-          body: asString(f?.body),
-        }))
+      ? (arr as Array<Record<string, unknown>>).map((f) => {
+          const icon = asString(f?.icon);
+          const item: { title: string; body: string; icon?: string } = {
+            title: asString(f?.title),
+            body: asString(f?.body),
+          };
+          if (icon) item.icon = icon;
+          return item;
+        })
       : [];
 
   return {

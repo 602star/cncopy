@@ -9,7 +9,7 @@ interface Site {
 }
 
 interface Content {
-  home: { heroTitle: string; heroSubtitle: string; heroImage: string; features: { title: string; body: string }[] };
+  home: { heroTitle: string; heroSubtitle: string; heroImage: string; features: { title: string; body: string; icon?: string }[] };
   download: { intro: string; notes: string[] };
   install: { intro: string; steps: { title: string; body: string }[] };
   faq: { q: string; a: string }[];
@@ -29,6 +29,24 @@ const TABS: { key: EditorTab; label: string }[] = [
   { key: 'about', label: '关于' },
   { key: 'privacy', label: '隐私政策' },
   { key: 'contact', label: '联系我们' },
+];
+
+/** 特性卡片可选图标键(与 web 端 ICON_MAP 对齐)。 */
+const ICON_OPTIONS = [
+  { value: '', label: '自动(按序循环)' },
+  { value: 'download', label: '下载' },
+  { value: 'shield', label: '安全' },
+  { value: 'zap', label: '速度' },
+  { value: 'rocket', label: '发布' },
+  { value: 'star', label: '亮点' },
+  { value: 'refresh', label: '更新' },
+  { value: 'search', label: '搜索' },
+  { value: 'smartphone', label: '移动端' },
+  { value: 'database', label: '数据库' },
+  { value: 'heart', label: '喜爱' },
+  { value: 'lock', label: '锁定' },
+  { value: 'image', label: '图片' },
+  { value: 'code', label: '代码' },
 ];
 
 export default function ContentPage() {
@@ -119,18 +137,18 @@ export default function ContentPage() {
     setContent({ ...content, home: { ...content.home, [field]: value } });
   }
 
-  function updateFeature(idx: number, field: 'title' | 'body', value: string) {
+  function updateFeature(idx: number, field: 'title' | 'body' | 'icon', value: string) {
     if (!content) return;
     const features = [...content.home.features];
     const f = features[idx];
     if (!f) return;
-    features[idx] = { title: f.title, body: f.body, [field]: value };
+    features[idx] = { title: f.title, body: f.body, icon: f.icon, [field]: value };
     setContent({ ...content, home: { ...content.home, features } });
   }
 
   function addFeature() {
     if (!content) return;
-    setContent({ ...content, home: { ...content.home, features: [...content.home.features, { title: '', body: '' }] } });
+    setContent({ ...content, home: { ...content.home, features: [...content.home.features, { title: '', body: '', icon: '' }] } });
   }
 
   function removeFeature(idx: number) {
@@ -282,6 +300,11 @@ export default function ContentPage() {
                       <div className="flex-1 space-y-2">
                         <Input value={f.title} onChange={(e) => updateFeature(i, 'title', e.target.value)} placeholder="标题" />
                         <Input value={f.body} onChange={(e) => updateFeature(i, 'body', e.target.value)} placeholder="描述" />
+                        <Select
+                          value={f.icon ?? ''}
+                          onChange={(e) => updateFeature(i, 'icon', e.target.value)}
+                          options={ICON_OPTIONS}
+                        />
                       </div>
                       <button onClick={() => removeFeature(i)} className="self-start rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">✕</button>
                     </div>

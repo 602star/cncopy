@@ -8,6 +8,7 @@ import { AdSlotKey } from '@cncopy/shared';
 import { themeToCssVars, themeDarkToCssVars, parseTheme } from '@cncopy/ui';
 import AdSlot from './AdSlot';
 import BackToTop from './BackToTop';
+import { BrandLogo } from './BrandLogo';
 import { DesktopNav } from './NavLinks';
 import { MobileNav } from './MobileNav';
 import ThemeToggle from './ThemeToggle';
@@ -102,9 +103,16 @@ export default async function SiteShell({
       <header className="sticky top-0 z-50 border-b border-[var(--color-border)] bg-[var(--color-background)]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
           <Link href="/" className="group flex shrink-0 items-center gap-2.5 no-underline">
-            <span className="flex h-8 w-8 items-center justify-center bg-[var(--color-primary)] text-[var(--color-primary-foreground)] transition-colors">
-              <span className="font-data text-sm font-bold">{brandInitial}</span>
-            </span>
+            <BrandLogo
+              src={site.logoUrl}
+              alt={brand}
+              className="h-8 w-8 shrink-0 object-contain"
+              fallback={
+                <span className="flex h-8 w-8 items-center justify-center bg-[var(--color-primary)] text-[var(--color-primary-foreground)]">
+                  <span className="font-data text-sm font-bold">{brandInitial}</span>
+                </span>
+              }
+            />
             <span className="flex flex-col leading-none">
               <span className="text-[15px] font-bold tracking-tight text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
                 {brand}
@@ -138,9 +146,16 @@ export default async function SiteShell({
           <div className="grid gap-8 sm:grid-cols-3">
             <div>
               <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center bg-[var(--color-primary)] text-[var(--color-primary-foreground)]">
-                  <span className="font-data text-[11px] font-bold">{brandInitial}</span>
-                </span>
+                <BrandLogo
+                  src={site.logoUrl}
+                  alt={brand}
+                  className="h-6 w-6 shrink-0 object-contain"
+                  fallback={
+                    <span className="flex h-6 w-6 items-center justify-center bg-[var(--color-primary)] text-[var(--color-primary-foreground)]">
+                      <span className="font-data text-[11px] font-bold">{brandInitial}</span>
+                    </span>
+                  }
+                />
                 <span className="text-sm font-bold text-[var(--color-foreground)]">{brand}</span>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-[var(--color-muted-foreground)]">

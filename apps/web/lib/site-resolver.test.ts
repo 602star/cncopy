@@ -30,6 +30,7 @@ function setupDb(): ReturnType<typeof createPool> {
       name_zh TEXT,
       brand_name TEXT,
       locale TEXT NOT NULL DEFAULT 'zh-CN',
+      logo_url TEXT,
       theme_json TEXT NOT NULL DEFAULT '{}',
       seo_json TEXT NOT NULL DEFAULT '{}',
       analytics_json TEXT NOT NULL DEFAULT '{}',

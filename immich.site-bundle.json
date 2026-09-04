@@ -27,7 +27,7 @@
     "name_zh": "Immich 中文站",
     "brand_name": "Immich",
     "locale": "zh-CN",
-    "logo_url": null,
+    "logo_url": "/logos/immich.svg",
     "theme": {},
     "seo": {},
     "analytics": {},
@@ -42,10 +42,10 @@
       "heroSubtitle": "开源自托管的照片与视频备份方案，数据完全由你掌控。",
       "heroImage": "",
       "features": [
-        { "title": "完全自托管", "body": "照片与视频存储在你自己的服务器上，无第三方托管，隐私自主可控。" },
-        { "title": "智能搜索", "body": "内置 AI 人脸识别、物体检测与语义搜索，快速定位每一张照片。" },
-        { "title": "多端自动备份", "body": "iOS 与 Android 客户端后台自动备份，Web 端随时浏览管理。" },
-        { "title": "开源免费", "body": "采用 AGPL-3.0 开源协议，社区活跃，可自由自建与扩展。" }
+        { "title": "完全自托管", "body": "照片与视频存储在你自己的服务器上，无第三方托管，隐私自主可控。", "icon": "shield" },
+        { "title": "智能搜索", "body": "内置 AI 人脸识别、物体检测与语义搜索，快速定位每一张照片。", "icon": "search" },
+        { "title": "多端自动备份", "body": "iOS 与 Android 客户端后台自动备份，Web 端随时浏览管理。", "icon": "smartphone" },
+        { "title": "开源免费", "body": "采用 AGPL-3.0 开源协议，社区活跃，可自由自建与扩展。", "icon": "heart" }
       ]
     },
     "download": {

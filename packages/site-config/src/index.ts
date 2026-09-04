@@ -17,6 +17,8 @@ export interface ResolvedSite {
   nameZh: string | null;
   brandName: string | null;
   locale: string;
+  /** 品牌 Logo 图片 URL(sites.logo_url),为空时回退首字母方块。 */
+  logoUrl: string | null;
   /** 项目 GitHub 可见性,决定「官方下载」按钮语义(§10 / §20.5)。 */
   githubVisibility: ProjectVisibility;
   theme: Record<string, unknown>;
