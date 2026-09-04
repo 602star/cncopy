@@ -3,6 +3,10 @@ import { headers } from 'next/headers';
 import { clientIp, issueSession, passwordMatches, usernameMatches, SESSION_COOKIE } from '@/lib/auth';
 import { isAllowedAdminHost } from '@/lib/admin-host';
 import { writeAudit } from '@/lib/audit';
+import { writeLoginLog } from '@cncopy/db';
+import { createDb } from '@cncopy/db';
+import { getPool } from '@/lib/db';
+import { lookupAddress } from '@/lib/geoip';
 import {
   checkLocked,
   getThrottleConfig,
@@ -20,9 +24,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const ip = clientIp(request) ?? 'unknown';
+  const userAgent = request.headers.get('user-agent');
   const { maxAttempts, lockoutMs } = await getThrottleConfig();
 
-  // 1. 锁定期间直接拒绝。
+  // 1. 锁定期间直接拒绝（此时尚未解析凭据，不记登录日志）。
   const retryAfter = checkLocked(ip);
   if (retryAfter !== null) {
     return NextResponse.json({ error: 'locked', retry_after_seconds: retryAfter }, { status: 429 });
@@ -35,12 +40,24 @@ export async function POST(request: Request): Promise<NextResponse> {
   // 2. 账号 + 密码校验（统一 401，避免用户名枚举）。
   if (!(await usernameMatches(username)) || !(await passwordMatches(password))) {
     const locked = recordLoginFailure(ip, maxAttempts, lockoutMs);
+    const status = locked ? 'lockout' : 'fail';
+    const address = await lookupAddress(ip);
+
     await writeAudit({
       action: locked ? 'auth.login.lockout' : 'auth.login.fail',
       entity_type: 'system',
       ip,
       actor: 'anonymous',
     });
+    await writeLoginLog(createDb(getPool()), {
+      username,
+      ip,
+      address,
+      status,
+      userAgent,
+      message: locked ? '连续失败触发锁定' : '用户名或密码错误',
+    });
+
     if (locked) {
       return NextResponse.json(
         { error: 'locked', retry_after_seconds: Math.ceil(lockoutMs / 1000) },
@@ -50,13 +67,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'invalid_credentials' }, { status: 401 });
   }
 
-  // 3. 成功：清计数 + 审计 + 签发会话。
+  // 3. 成功：清计数 + 审计 + 登录日志 + 签发会话。
   recordLoginSuccess(ip);
+  const address = await lookupAddress(ip);
   await writeAudit({ action: 'auth.login.success', entity_type: 'system', ip, actor: username });
+  await writeLoginLog(createDb(getPool()), {
+    username,
+    ip,
+    address,
+    status: 'success',
+    userAgent,
+  });
 
   const { token, expiresAt } = await issueSession({
     ip,
-    userAgent: request.headers.get('user-agent'),
+    userAgent,
   });
 
   const res = NextResponse.json({ ok: true });

@@ -1,4 +1,4 @@
-import { desc, eq, syncJobs } from '@cncopy/db';
+import { eq, syncJobs } from '@cncopy/db';
 import { defineIdApi, notFound, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';

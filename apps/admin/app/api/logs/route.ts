@@ -6,9 +6,16 @@ export const runtime = 'nodejs';
 
 const LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 
+function parseDateParam(url: URL, key: string): Date | undefined {
+  const raw = url.searchParams.get(key);
+  if (!raw) return undefined;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
 /**
  * GET /api/logs — 系统运行日志（G8）。
- * 参数：limit / before（游标）/ level / service / query。
+ * 参数：limit / before（游标）/ level / service / query / from / to。
  */
 export const GET = defineApi({
   handler: async ({ db, request }) => {
@@ -26,12 +33,20 @@ export const GET = defineApi({
       return err('validation_failed', 400, { message: 'level 取值不合法' });
     }
 
+    const from = parseDateParam(url, 'from');
+    const to = parseDateParam(url, 'to');
+    if (from && to && from.getTime() > to.getTime()) {
+      return err('validation_failed', 400, { message: 'from 不能晚于 to' });
+    }
+
     const rows = await listSystemLogs(db, {
       limit,
       before: before && Number.isInteger(before) && before > 0 ? before : undefined,
       level: level as 'debug' | 'info' | 'warn' | 'error' | undefined,
       service,
       query,
+      from,
+      to,
     });
 
     return ok({ logs: rows, next_before: rows.length > 0 ? rows[rows.length - 1]!.id : null });

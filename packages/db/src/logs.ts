@@ -1,4 +1,4 @@
-import { desc, eq, sql, systemLogs } from './index';
+import { desc, eq, gte, lte, sql, systemLogs } from './index';
 import type { Db } from './client';
 
 /**
@@ -47,6 +47,10 @@ export interface ListSystemLogsInput {
   service?: string;
   /** 仅返回该关键字的 message 包含匹配。 */
   query?: string;
+  /** 起始时间（含，按 created_at）。 */
+  from?: Date;
+  /** 结束时间（含，按 created_at）。 */
+  to?: Date;
 }
 
 export async function listSystemLogs(db: Db, input: ListSystemLogsInput = {}): Promise<SystemLogRow[]> {
@@ -59,6 +63,8 @@ export async function listSystemLogs(db: Db, input: ListSystemLogsInput = {}): P
   if (input.query && input.query.trim().length > 0) {
     conditions.push(sql`${systemLogs.message} LIKE ${`%${input.query.trim()}%`}`);
   }
+  if (input.from) conditions.push(gte(systemLogs.created_at, input.from));
+  if (input.to) conditions.push(lte(systemLogs.created_at, input.to));
 
   const rows = await db
     .select({
