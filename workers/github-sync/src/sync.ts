@@ -1,4 +1,16 @@
-import { and, assetDistributions, eq, inArray, isNotNull, projects, releaseAssets, releases } from '@cncopy/db';
+import {
+  and,
+  assetDistributions,
+  DEFAULT_SETTINGS,
+  eq,
+  inArray,
+  isNotNull,
+  projects,
+  releaseAssets,
+  releases,
+  SETTINGS_KEYS,
+  settings,
+} from '@cncopy/db';
 import type { Db } from '@cncopy/db';
 import { isDownloadableAsset } from '@cncopy/shared/asset-classifier';
 import { computeReleaseStatus, planSync } from './plan';
@@ -7,9 +19,17 @@ import { listReleases } from './github';
 type ProjectRow = typeof projects.$inferSelect;
 
 export type SyncProjectResult =
-  | { kind: 'ok'; releases: number }
-  | { kind: 'not_modified' }
-  | { kind: 'error'; message: string };
+  | {
+      kind: 'ok';
+      releases: number;
+      /** 实际 insert/update 的次数（release + asset + distribution）；为 0 表示 ETag 变了但无实质变化。 */
+      writes: number;
+      removed: number;
+      suspectedRemoved: number;
+      durationMs: number;
+    }
+  | { kind: 'not_modified'; durationMs: number }
+  | { kind: 'error'; message: string; durationMs: number };
 
 function resolveToken(p: ProjectRow): string | null {
   if (p.github_visibility !== 'PUBLIC' || p.source_auth_mode !== 'NONE') {
@@ -18,9 +38,21 @@ function resolveToken(p: ProjectRow): string | null {
   return process.env.GITHUB_TOKEN_PUBLIC ?? null;
 }
 
-function nextSyncAt(fastRecheck: boolean): Date {
-  const ms = fastRecheck ? 5 * 60 * 1000 : 15 * 60 * 1000;
-  return new Date(Date.now() + ms);
+/** 读取自动同步间隔（小时 → 毫秒），缺省/非法回退 24h。 */
+async function readSyncIntervalMs(db: Db): Promise<number> {
+  const rows = await db
+    .select({ value: settings.value })
+    .from(settings)
+    .where(eq(settings.key, SETTINGS_KEYS.SYNC_INTERVAL_HOURS))
+    .limit(1);
+  const raw = rows[0]?.value ?? DEFAULT_SETTINGS[SETTINGS_KEYS.SYNC_INTERVAL_HOURS];
+  const n = Number(raw);
+  const hours = Number.isFinite(n) && n > 0 ? n : 24;
+  return hours * 60 * 60 * 1000;
+}
+
+function nextSyncAt(intervalMs: number): Date {
+  return new Date(Date.now() + intervalMs);
 }
 
 function backoff(consecutiveFailures: number): Date {
@@ -30,28 +62,10 @@ function backoff(consecutiveFailures: number): Date {
   return new Date(Date.now() + ms);
 }
 
-async function ensureGithubDistribution(db: Db, assetId: number, url: string): Promise<void> {
-  const existing = await db
-    .select({ id: assetDistributions.id })
-    .from(assetDistributions)
-    .where(and(eq(assetDistributions.asset_id, assetId), eq(assetDistributions.type, 'GITHUB')))
-    .limit(1);
-
-  if (existing[0]) {
-    await db
-      .update(assetDistributions)
-      .set({ url, status: 'READY', updated_at: new Date() })
-      .where(eq(assetDistributions.id, existing[0].id));
-  } else {
-    await db.insert(assetDistributions).values({
-      asset_id: assetId,
-      type: 'GITHUB',
-      provider: 'NONE',
-      url,
-      status: 'READY',
-      sort_order: 0,
-    });
-  }
+/** published_at 按秒比较，避免 SQLite timestamp 秒精度导致的毫秒抖动误判。 */
+function publishedSec(d: Date | null): number | null {
+  if (!d) return null;
+  return Math.floor(d.getTime() / 1000);
 }
 
 /**
@@ -80,8 +94,10 @@ async function ensurePanPlaceholder(db: Db, projectId: number): Promise<void> {
 
 export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProjectResult> {
   if (!project.github_owner || !project.github_repo) {
-    return { kind: 'error', message: 'project missing github_owner/github_repo' };
+    return { kind: 'error', message: 'project missing github_owner/github_repo', durationMs: 0 };
   }
+
+  const startedAt = Date.now();
 
   try {
     const outcome = await listReleases({
@@ -97,50 +113,95 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
         .update(projects)
         .set({ last_sync_at: new Date(), sync_status: 'ok', consecutive_failures: 0, last_error: null })
         .where(eq(projects.id, project.id));
-      return { kind: 'not_modified' };
+      return { kind: 'not_modified', durationMs: Date.now() - startedAt };
     }
 
-    const existing = await db
+    // 一次查出全部现有 release / asset / GITHUB distribution，内存 diff，只写变化项。
+    const existingReleases = await db
       .select({
+        id: releases.id,
         github_release_id: releases.github_release_id,
-        status: releases.status,
+        tag: releases.tag,
+        name: releases.name,
+        body: releases.body,
+        published_at: releases.published_at,
         prerelease: releases.prerelease,
+        draft: releases.draft,
+        status: releases.status,
       })
       .from(releases)
-      .where(
-        and(
-          eq(releases.project_id, project.id),
-          isNotNull(releases.github_release_id),
-        ),
-      );
+      .where(and(eq(releases.project_id, project.id), isNotNull(releases.github_release_id)));
+
+    const existingAssets = await db
+      .select({
+        id: releaseAssets.id,
+        github_asset_id: releaseAssets.github_asset_id,
+        release_id: releaseAssets.release_id,
+        name: releaseAssets.name,
+        size: releaseAssets.size,
+        content_type: releaseAssets.content_type,
+        digest: releaseAssets.digest,
+        browser_download_url: releaseAssets.browser_download_url,
+      })
+      .from(releaseAssets)
+      .where(eq(releaseAssets.project_id, project.id));
+
+    // GITHUB distribution 挂在 asset 上（project_id 为 null），按该项目现有 asset_id 集合精确查询。
+    const existingAssetIds = existingAssets.map((a) => a.id);
+    const existingDists =
+      existingAssetIds.length > 0
+        ? await db
+            .select({
+              id: assetDistributions.id,
+              asset_id: assetDistributions.asset_id,
+              url: assetDistributions.url,
+              status: assetDistributions.status,
+            })
+            .from(assetDistributions)
+            .where(
+              and(
+                inArray(assetDistributions.asset_id, existingAssetIds),
+                eq(assetDistributions.type, 'GITHUB'),
+              ),
+            )
+        : [];
+
+    const releaseByGithubId = new Map<number, (typeof existingReleases)[number]>();
+    for (const r of existingReleases) {
+      if (r.github_release_id != null) releaseByGithubId.set(r.github_release_id, r);
+    }
+    const assetByGithubAssetId = new Map<number, (typeof existingAssets)[number]>();
+    for (const a of existingAssets) {
+      if (a.github_asset_id != null) assetByGithubAssetId.set(a.github_asset_id, a);
+    }
+    const distByAssetId = new Map<number, (typeof existingDists)[number]>();
+    for (const d of existingDists) {
+      if (d.asset_id != null) distByAssetId.set(d.asset_id, d);
+    }
 
     // 只同步稳定版:draft 与 prerelease(rc/beta)不参与同步,也不参与 removal 状态机,
     // 避免「过滤 rc 后把历史预发布版本误标 REMOVED」。
     const stableReleases = outcome.releases.filter((r) => !r.prerelease && !r.draft);
-    const stableExisting = existing.filter((r) => !r.prerelease);
+    const stableExisting = existingReleases
+      .filter((r) => !r.prerelease)
+      .map((r) => ({ github_release_id: r.github_release_id, status: r.status }));
 
     const plan = planSync(stableExisting, stableReleases);
-    let hadRemoval = false;
 
-    // 1) upsert releases(含 assets 元数据与 GITHUB distribution)。
+    let writes = 0;
+
+    // 1) upsert releases + assets + GITHUB distribution（内存 diff，只写变化项）。
     for (const r of stableReleases) {
       const status = computeReleaseStatus(r);
-      const releaseRows = await db
-        .insert(releases)
-        .values({
-          project_id: project.id,
-          github_release_id: r.github_release_id,
-          tag: r.tag,
-          name: r.name,
-          body: r.body,
-          published_at: r.published_at,
-          prerelease: r.prerelease,
-          draft: r.draft,
-          status,
-        })
-        .onConflictDoUpdate({
-          target: [releases.project_id, releases.github_release_id],
-          set: {
+      const existingRelease = releaseByGithubId.get(r.github_release_id);
+
+      let releaseId: number | undefined;
+      if (!existingRelease) {
+        const inserted = await db
+          .insert(releases)
+          .values({
+            project_id: project.id,
+            github_release_id: r.github_release_id,
             tag: r.tag,
             name: r.name,
             body: r.body,
@@ -148,44 +209,106 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
             prerelease: r.prerelease,
             draft: r.draft,
             status,
-            updated_at: new Date(),
-          },
-        })
-        .returning({ id: releases.id });
-      const releaseId = releaseRows[0]?.id;
+          })
+          .returning({ id: releases.id });
+        releaseId = inserted[0]?.id;
+        writes++;
+      } else {
+        releaseId = existingRelease.id;
+        const changed =
+          existingRelease.tag !== r.tag ||
+          existingRelease.name !== r.name ||
+          existingRelease.body !== r.body ||
+          publishedSec(existingRelease.published_at) !== publishedSec(r.published_at) ||
+          existingRelease.prerelease !== r.prerelease ||
+          existingRelease.draft !== r.draft ||
+          existingRelease.status !== status;
+        if (changed) {
+          await db
+            .update(releases)
+            .set({
+              tag: r.tag,
+              name: r.name,
+              body: r.body,
+              published_at: r.published_at,
+              prerelease: r.prerelease,
+              draft: r.draft,
+              status,
+              updated_at: new Date(),
+            })
+            .where(eq(releases.id, existingRelease.id));
+          writes++;
+        }
+      }
       if (!releaseId) continue;
 
       for (const a of r.assets) {
         // 过滤非下载资产(部署配置/说明/校验文件),避免混入下载列表。
         if (!isDownloadableAsset(a.name)) continue;
-        const assetRows = await db
-          .insert(releaseAssets)
-          .values({
-            release_id: releaseId,
-            project_id: project.id,
-            github_asset_id: a.github_asset_id,
-            name: a.name,
-            size: a.size,
-            content_type: a.content_type,
-            digest: a.digest,
-            browser_download_url: a.browser_download_url,
-          })
-          .onConflictDoUpdate({
-            target: [releaseAssets.project_id, releaseAssets.github_asset_id],
-            set: {
+
+        const existingAsset = assetByGithubAssetId.get(a.github_asset_id);
+        let assetId: number | undefined;
+        if (!existingAsset) {
+          const inserted = await db
+            .insert(releaseAssets)
+            .values({
               release_id: releaseId,
+              project_id: project.id,
+              github_asset_id: a.github_asset_id,
               name: a.name,
               size: a.size,
               content_type: a.content_type,
               digest: a.digest,
               browser_download_url: a.browser_download_url,
-              updated_at: new Date(),
-            },
-          })
-          .returning({ id: releaseAssets.id });
-        const assetId = assetRows[0]?.id;
-        if (assetId) {
-          await ensureGithubDistribution(db, assetId, a.browser_download_url);
+            })
+            .returning({ id: releaseAssets.id });
+          assetId = inserted[0]?.id;
+          writes++;
+        } else {
+          assetId = existingAsset.id;
+          const changed =
+            existingAsset.release_id !== releaseId ||
+            existingAsset.name !== a.name ||
+            existingAsset.size !== a.size ||
+            existingAsset.content_type !== a.content_type ||
+            existingAsset.digest !== a.digest ||
+            existingAsset.browser_download_url !== a.browser_download_url;
+          if (changed) {
+            await db
+              .update(releaseAssets)
+              .set({
+                release_id: releaseId,
+                name: a.name,
+                size: a.size,
+                content_type: a.content_type,
+                digest: a.digest,
+                browser_download_url: a.browser_download_url,
+                updated_at: new Date(),
+              })
+              .where(eq(releaseAssets.id, existingAsset.id));
+            writes++;
+          }
+        }
+        if (!assetId) continue;
+
+        // GITHUB distribution：内存 map 匹配，只写缺失/变化项（消除原有 N+1）。
+        const dist = distByAssetId.get(assetId);
+        if (!dist) {
+          await db.insert(assetDistributions).values({
+            asset_id: assetId,
+            type: 'GITHUB',
+            provider: 'NONE',
+            url: a.browser_download_url,
+            status: 'READY',
+            sort_order: 0,
+          });
+          writes++;
+        } else if (dist.url !== a.browser_download_url || dist.status !== 'READY') {
+          await db
+            .update(assetDistributions)
+            .set({ url: a.browser_download_url, status: 'READY', updated_at: new Date() })
+            .where(eq(assetDistributions.id, dist.id));
+          writes++;
         }
       }
     }
@@ -201,7 +324,6 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
         .update(releases)
         .set({ status: 'SUSPECTED_REMOVED', updated_at: new Date() })
         .where(and(eq(releases.project_id, project.id), inArray(releases.github_release_id, plan.suspectIds)));
-      hadRemoval = true;
     }
     if (plan.removeIds.length > 0) {
       await db
@@ -211,11 +333,12 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
     }
 
     // 3) 更新 sync state。
+    const intervalMs = await readSyncIntervalMs(db);
     await db
       .update(projects)
       .set({
         last_sync_at: new Date(),
-        next_sync_at: nextSyncAt(hadRemoval),
+        next_sync_at: nextSyncAt(intervalMs),
         sync_status: 'ok',
         consecutive_failures: 0,
         last_error: null,
@@ -224,7 +347,14 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
       })
       .where(eq(projects.id, project.id));
 
-    return { kind: 'ok', releases: stableReleases.length };
+    return {
+      kind: 'ok',
+      releases: stableReleases.length,
+      writes,
+      removed: plan.removeIds.length,
+      suspectedRemoved: plan.suspectIds.length,
+      durationMs: Date.now() - startedAt,
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await db
@@ -237,6 +367,6 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
         last_error: message,
       })
       .where(eq(projects.id, project.id));
-    return { kind: 'error', message };
+    return { kind: 'error', message, durationMs: Date.now() - startedAt };
   }
 }

@@ -92,13 +92,49 @@ async function main(): Promise<void> {
         continue;
       }
       const result = await syncProject(db, p);
-      if (result.kind === 'ok') ok++;
-      else if (result.kind === 'not_modified') notModified++;
-      else {
+      if (result.kind === 'ok') {
+        ok++;
+        // 有实质变更 → 写 per-project info 详情（供后台「运行日志」按项目排查）。
+        if (result.writes > 0 || result.removed > 0 || result.suspectedRemoved > 0) {
+          await writeSystemLog(db, {
+            service: 'github-sync',
+            level: 'info',
+            message: `github sync project ok: ${p.key}`,
+            context: {
+              project_id: p.id,
+              project_key: p.key,
+              trigger: 'auto',
+              releases: result.releases,
+              writes: result.writes,
+              removed: result.removed,
+              suspected_removed: result.suspectedRemoved,
+              duration_ms: result.durationMs,
+            },
+          });
+        }
+      } else if (result.kind === 'not_modified') {
+        notModified++;
+        // 无变更（304）→ 不写 per-project 详情，仅计入汇总，避免日志膨胀。
+      } else {
         errored++;
         console.error(JSON.stringify({ event: 'sync_error', project: p.key, message: result.message }));
+        await writeSystemLog(db, {
+          service: 'github-sync',
+          level: 'error',
+          message: `github sync project error: ${p.key}`,
+          context: {
+            project_id: p.id,
+            project_key: p.key,
+            trigger: 'auto',
+            message: result.message,
+            duration_ms: result.durationMs,
+          },
+        });
       }
     }
+
+    // 无到期项目时静默退出，避免每轮空扫都写一条 cycle 日志导致日志表膨胀。
+    if (due.length === 0) return;
 
     console.log(
       JSON.stringify({
