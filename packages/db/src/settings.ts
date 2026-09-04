@@ -26,6 +26,8 @@ export const SETTINGS_KEYS = {
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
   /** 审计日志留存天数。 */
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
+  /** GitHub Release 自动同步间隔（小时）。 */
+  SYNC_INTERVAL_HOURS: 'sync.interval_hours',
   /** 管理员登录账号（用户名），缺省 admin。 */
   USERNAME: 'auth.username',
   /** 管理员密码 bcrypt 哈希（空则回退 ADMIN_PASSWORD 环境变量）。 */
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.ALERT_WEBHOOK_TYPE]: '',
   [SETTINGS_KEYS.ALERT_WEBHOOK_URL]: '',
   [SETTINGS_KEYS.AUDIT_RETENTION_DAYS]: '90',
+  [SETTINGS_KEYS.SYNC_INTERVAL_HOURS]: '24',
   [SETTINGS_KEYS.USERNAME]: 'admin',
   [SETTINGS_KEYS.PASSWORD_HASH]: '',
 };

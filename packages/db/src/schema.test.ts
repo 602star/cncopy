@@ -26,6 +26,8 @@ test('schema exports the M1 baseline tables', () => {
     // V2 新增
     'settings',
     'adminSessions',
+    // 异步同步任务
+    'syncJobs',
   ];
   const exported = schema as unknown as Record<string, unknown>;
   for (const name of tables) {

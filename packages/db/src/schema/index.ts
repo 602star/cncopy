@@ -9,3 +9,4 @@ export * from './settings';
 export * from './admin_sessions';
 export * from './logs';
 export * from './site-content';
+export * from './sync';
