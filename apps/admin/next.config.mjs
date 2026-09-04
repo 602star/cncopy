@@ -4,6 +4,14 @@ import { withSentryConfig } from '@sentry/nextjs';
 const nextConfig = {
   output: 'standalone',
   transpilePackages: ['@cncopy/shared', '@cncopy/db', '@cncopy/ui'],
+  // ip2region 内部用 __dirname 相对路径读 data/*.db，须保持外部化（不被打包），
+  // 否则 bundle 后路径错位、来源地址静默降级为空。
+  serverExternalPackages: ['ip2region'],
+  // 其离线数据（data/*.db）在运行时通过 fs.readFileSync 读取，不会被静态 import
+  // 追踪到，需显式打入 standalone 输出。
+  outputFileTracingIncludes: {
+    '/api/auth/login': ['./node_modules/ip2region/data/**/*'],
+  },
 };
 
 // Sentry 为可选接入：未配置 SENTRY_DSN 时完全跳过，不影响常规构建。

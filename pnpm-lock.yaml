@@ -62,9 +62,6 @@ importers:
       '@cncopy/github-sync':
         specifier: workspace:*
         version: link:../../workers/github-sync
-      '@cncopy/maintenance':
-        specifier: workspace:*
-        version: link:../../workers/maintenance
       '@cncopy/services':
         specifier: workspace:*
         version: link:../../packages/services
@@ -86,6 +83,9 @@ importers:
       bcryptjs:
         specifier: ^3.0.3
         version: 3.0.3
+      ip2region:
+        specifier: ^2.3.0
+        version: 2.3.0(@types/node@26.2.0)
       next:
         specifier: ^16.3.1
         version: 16.3.1(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.62.1)(@types/node@26.2.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -2980,6 +2980,11 @@ packages:
   internmap@2.0.3:
     resolution: {integrity: sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==}
     engines: {node: '>=12'}
+
+  ip2region@2.3.0:
+    resolution: {integrity: sha512-zV5Xsadzrx9Ej6heoyhbXMsfGWWQ3C6bAIYStrHhw9kzLpGpVNlnAyRBxxPgxA1GNqr1Ti7oUxcWsMWNN3jZBg==}
+    peerDependencies:
+      '@types/node': '*'
 
   is-alphabetical@2.0.1:
     resolution: {integrity: sha512-FWyyY60MeTNyeSRpkM2Iry0G9hpr7/9kD40mD/cGQEuilcZYS4okz8SN2Q6rLCJ8gbCt6fN+rC+6tMGS99LaxQ==}
@@ -6508,6 +6513,10 @@ snapshots:
   inline-style-parser@0.2.7: {}
 
   internmap@2.0.3: {}
+
+  ip2region@2.3.0(@types/node@26.2.0):
+    dependencies:
+      '@types/node': 26.2.0
 
   is-alphabetical@2.0.1: {}
 
