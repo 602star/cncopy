@@ -12,6 +12,7 @@ export type { Column } from './table';
 export { Tabs } from './tabs';
 export { Select } from './select';
 export { Modal } from './modal';
+export { Drawer } from './drawer';
 export { showToast, ToastContainer } from './toast';
 export type { ToastItem } from './toast';
 export { Pagination } from './pagination';

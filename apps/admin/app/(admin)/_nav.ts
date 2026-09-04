@@ -14,7 +14,6 @@ import {
   ServerIcon,
   ChartIcon,
   AuditIcon,
-  LogsIcon,
   WorkersIcon,
   WrenchIcon,
   SlidersIcon,
@@ -62,8 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: '数据',
     items: [
       { href: '/stats', label: '统计', icon: ChartIcon },
-      { href: '/audit', label: '审计', icon: AuditIcon },
-      { href: '/logs', label: '日志', icon: LogsIcon },
+      { href: '/logs', label: '日志审计', icon: AuditIcon },
     ],
   },
   {
