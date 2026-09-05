@@ -30,8 +30,8 @@ CREATE TABLE gateway_nodes (
   weight INTEGER NOT NULL DEFAULT 5,
   enabled INTEGER NOT NULL DEFAULT 1,
   last_heartbeat_at INTEGER,
-  created_at INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL DEFAULT 0
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 CREATE TABLE gateway_metrics (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

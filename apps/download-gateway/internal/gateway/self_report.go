@@ -62,14 +62,16 @@ func (r *SelfReporter) Report(ctx context.Context) {
 	now := time.Now().Unix()
 
 	// 1) upsert 节点 + 心跳(node_id 唯一冲突时只更新心跳与 endpoint)
+	// 注意:gateway_nodes.created_at / updated_at 为 NOT NULL 且无 DB 层 DEFAULT
+	// (drizzle $defaultFn 是应用层填值),Go 直写必须显式提供,否则 NOT NULL 约束失败。
 	if _, err := r.db.ExecContext(ctx, `
-INSERT INTO gateway_nodes (node_id, name, endpoint, region, last_heartbeat_at, updated_at)
-VALUES (?, ?, ?, 'default', ?, ?)
+INSERT INTO gateway_nodes (node_id, name, endpoint, region, last_heartbeat_at, created_at, updated_at)
+VALUES (?, ?, ?, 'default', ?, ?, ?)
 ON CONFLICT(node_id) DO UPDATE SET
   last_heartbeat_at = excluded.last_heartbeat_at,
   updated_at = excluded.updated_at,
   endpoint = excluded.endpoint`,
-		r.nodeID, r.nodeID, r.endpoint, now, now,
+		r.nodeID, r.nodeID, r.endpoint, now, now, now,
 	); err != nil {
 		slog.Warn("self_report_upsert_error", "error", err.Error())
 		return
