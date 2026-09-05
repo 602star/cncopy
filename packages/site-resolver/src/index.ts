@@ -258,5 +258,5 @@ export function createSiteResolver(opts: SiteResolverOptions) {
     };
   }
 
-  return { resolveSiteByHost, resolveSiteById };
+  return { resolveSiteByHost, resolveSiteById, getCacheSize: () => cache.size };
 }

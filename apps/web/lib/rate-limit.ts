@@ -20,6 +20,11 @@ function store(): Map<string, FixedWindowState> {
   return g.__cncopyRateLimit;
 }
 
+/** 当前限流键数量（供可观测性 gauge 上报）。 */
+export function rateLimitKeyCount(): number {
+  return store().size;
+}
+
 export interface RateLimitResult {
   allowed: boolean;
   retryAfterMs: number;

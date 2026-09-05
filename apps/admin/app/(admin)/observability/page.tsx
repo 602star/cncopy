@@ -15,7 +15,6 @@ interface ObsSnapshot {
   dbSizeBytes: { service: string; file: string; bytes: number }[];
   httpRequests: { service: string; method: string; route: string; status: string; total: number }[];
   httpAvgMs: number;
-  gauges: { name: string; value: number }[];
 }
 
 const TABLE_LABEL: Record<string, string> = {
@@ -39,12 +38,6 @@ const OP_LABEL: Record<string, string> = {
   DROP: '删表',
   ALTER: '改表',
   OTHER: '其他',
-};
-
-const GAUGE_LABEL: Record<string, string> = {
-  rate_limit_keys: '限流键数',
-  site_cache_entries: '站点缓存条目',
-  event_buffer_depth: '事件缓冲深度',
 };
 
 function formatBytes(n: number): string {
@@ -263,19 +256,6 @@ export default function ObservabilityPage() {
                 </table>
               </div>
             )}
-          </Card>
-
-          {/* 内存水位 */}
-          <Card>
-            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">内存水位</h2>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {data.gauges.map((g) => (
-                <div key={g.name} className="rounded-md border border-[var(--color-border)] p-3">
-                  <p className="text-xs text-[var(--color-muted-foreground)]">{GAUGE_LABEL[g.name] ?? g.name}</p>
-                  <p className="mt-1 text-xl font-bold text-[var(--color-foreground)]">{formatNumber(g.value)}</p>
-                </div>
-              ))}
-            </div>
           </Card>
         </>
       )}

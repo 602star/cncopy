@@ -70,6 +70,11 @@ function enqueue(event: PendingEvent): void {
   scheduleFlush();
 }
 
+/** 当前事件缓冲深度（供可观测性 gauge 上报）。 */
+export function eventBufferDepth(): number {
+  return buffer.length;
+}
+
 /** 提取客户端 IP(优先 X-Forwarded-For 首跳,跳过空段)。 */
 function requestIp(request: Request): string {
   const xff = request.headers.get('x-forwarded-for');

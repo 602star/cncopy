@@ -25,7 +25,6 @@ test('observabilitySnapshot 生成结构化指标', async () => {
   assert.ok(Array.isArray(snap.tableRows));
   assert.ok(Array.isArray(snap.dbSizeBytes));
   assert.ok(Array.isArray(snap.httpRequests));
-  assert.ok(Array.isArray(snap.gauges));
   assert.equal(typeof snap.sqliteAvgQueryMs, 'number');
   assert.equal(typeof snap.httpAvgMs, 'number');
 

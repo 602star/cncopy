@@ -29,13 +29,20 @@ function labelKey(labels: Record<string, string | number>, exclude: string[] = [
   return entries.map(([k, v]) => `${k}=${v}`).join(',');
 }
 
+/** 按指标名建一次索引，避免反复 O(n) find。 */
+function indexByMetric(json: JsonMetric[]): Map<string, JsonMetric> {
+  const idx = new Map<string, JsonMetric>();
+  for (const m of json) idx.set(m.name, m);
+  return idx;
+}
+
 /** 聚合 counter（sum）为一个 Map<标签串, 数值>。 */
 function counterSeries(
-  json: JsonMetric[],
+  index: Map<string, JsonMetric>,
   name: string,
   exclude: string[] = [],
 ): Record<string, number> {
-  const metric = json.find((m) => m.name === name);
+  const metric = index.get(name);
   if (!metric) return {};
   const out: Record<string, number> = {};
   for (const v of metric.values) {
@@ -46,11 +53,11 @@ function counterSeries(
 
 /** 读 gauge 最新值，按标签键索引。 */
 function gaugeSeries(
-  json: JsonMetric[],
+  index: Map<string, JsonMetric>,
   name: string,
   exclude: string[] = [],
 ): Record<string, number> {
-  const metric = json.find((m) => m.name === name);
+  const metric = index.get(name);
   if (!metric) return {};
   const out: Record<string, number> = {};
   for (const v of metric.values) {
@@ -60,8 +67,8 @@ function gaugeSeries(
 }
 
 /** histogram 的 sum / count（跨标签累加），用于平均延迟计算。 */
-function histogramAgg(json: JsonMetric[], name: string): { sum: number; count: number } {
-  const metric = json.find((m) => m.name === name);
+function histogramAgg(index: Map<string, JsonMetric>, name: string): { sum: number; count: number } {
+  const metric = index.get(name);
   if (!metric) return { sum: 0, count: 0 };
   let sum = 0;
   let count = 0;
@@ -94,18 +101,17 @@ export interface ObservabilitySnapshot {
   httpRequests: { service: string; method: string; route: string; status: string; total: number }[];
   /** HTTP 请求平均延迟（毫秒）。 */
   httpAvgMs: number;
-  /** 内存水位：限流键/站点缓存/事件缓冲。 */
-  gauges: { name: string; value: number }[];
 }
 
 /** 从 prom-client registry 生成结构化快照（admin 页面用）。 */
 export async function observabilitySnapshot(): Promise<ObservabilitySnapshot> {
   const json = (await getRegistry().getMetricsAsJSON()) as unknown as JsonMetric[];
+  const index = indexByMetric(json);
 
   // SQLite 查询量/慢查询/锁竞争：按 op 聚合。
-  const queries = counterSeries(json, 'cncopy_sqlite_queries_total', ['service']);
-  const slow = counterSeries(json, 'cncopy_sqlite_slow_queries_total', ['service']);
-  const locks = counterSeries(json, 'cncopy_sqlite_locked_total', ['service']);
+  const queries = counterSeries(index, 'cncopy_sqlite_queries_total', ['service']);
+  const slow = counterSeries(index, 'cncopy_sqlite_slow_queries_total', ['service']);
+  const locks = counterSeries(index, 'cncopy_sqlite_locked_total', ['service']);
 
   const ops = new Set<string>([...Object.keys(queries), ...Object.keys(slow), ...Object.keys(locks)]);
   const sqliteQueries = [...ops]
@@ -120,17 +126,17 @@ export async function observabilitySnapshot(): Promise<ObservabilitySnapshot> {
     .map((op) => ({ op: stripPrefix(op, 'op='), total: locks[op] ?? 0 }))
     .sort((a, b) => b.total - a.total);
 
-  const qDur = histogramAgg(json, 'cncopy_sqlite_query_duration_seconds');
-  const httpDur = histogramAgg(json, 'cncopy_http_request_duration_seconds');
+  const qDur = histogramAgg(index, 'cncopy_sqlite_query_duration_seconds');
+  const httpDur = histogramAgg(index, 'cncopy_http_request_duration_seconds');
 
   // 大表行数：service 标签排除，只取第一个服务的值（admin 进程自己的）。
-  const rowsSeries = gaugeSeries(json, 'cncopy_sqlite_table_rows', ['service']);
+  const rowsSeries = gaugeSeries(index, 'cncopy_sqlite_table_rows', ['service']);
   const tableRows = Object.entries(rowsSeries)
     .map(([table, rows]) => ({ table: stripPrefix(table, 'table='), rows }))
     .sort((a, b) => b.rows - a.rows);
 
   // DB 文件大小：带 service/file 标签。
-  const dbSizeSeries = gaugeSeries(json, 'cncopy_sqlite_db_size_bytes');
+  const dbSizeSeries = gaugeSeries(index, 'cncopy_sqlite_db_size_bytes');
   const dbSizeBytes = Object.entries(dbSizeSeries).map(([key, bytes]) => {
     const labels: Record<string, string> = {};
     for (const part of key.split(',')) {
@@ -141,7 +147,7 @@ export async function observabilitySnapshot(): Promise<ObservabilitySnapshot> {
   });
 
   // HTTP 请求总量。
-  const httpSeries = counterSeries(json, 'cncopy_http_requests_total');
+  const httpSeries = counterSeries(index, 'cncopy_http_requests_total');
   const httpRequests = Object.entries(httpSeries)
     .map(([key, total]) => {
       const labels: Record<string, string> = {};
@@ -160,13 +166,6 @@ export async function observabilitySnapshot(): Promise<ObservabilitySnapshot> {
     .sort((a, b) => b.total - a.total)
     .slice(0, 40);
 
-  // 内存水位。
-  const gauges = [
-    { name: 'rate_limit_keys', value: sumGauge(gaugeSeries(json, 'cncopy_rate_limit_keys')) },
-    { name: 'site_cache_entries', value: sumGauge(gaugeSeries(json, 'cncopy_site_cache_entries')) },
-    { name: 'event_buffer_depth', value: sumGauge(gaugeSeries(json, 'cncopy_event_buffer_depth')) },
-  ];
-
   return {
     slowQueryThresholdMs: slowQueryThresholdMs(),
     sqliteQueries,
@@ -177,12 +176,7 @@ export async function observabilitySnapshot(): Promise<ObservabilitySnapshot> {
     dbSizeBytes,
     httpRequests,
     httpAvgMs: httpDur.count > 0 ? (httpDur.sum / httpDur.count) * 1000 : 0,
-    gauges,
   };
-}
-
-function sumGauge(series: Record<string, number>): number {
-  return Object.values(series).reduce((a, b) => a + b, 0);
 }
 
 /** 去掉 labelKey 里的前缀（如 `op=SELECT` → `SELECT`）。 */

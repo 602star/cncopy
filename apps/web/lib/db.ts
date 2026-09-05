@@ -1,22 +1,42 @@
-import { createPool, resolveDbFile } from '@cncopy/db';
-import { attachObservability } from '@cncopy/observability';
+import { createPool, createDb, resolveDbFile, settings, eq } from '@cncopy/db';
+import { attachObservability, setRateLimitKeys, setEventBufferDepth, setSiteCacheEntries } from '@cncopy/observability';
 
 type Pool = ReturnType<typeof createPool>;
 
 const g = globalThis as unknown as { __cncopyWebPool?: Pool };
 
-/** 读取 settings 表单值（web 侧无 settings 依赖时直接返回 null，阈值走 env/默认）。 */
-async function readSetting(): Promise<string | null> {
-  // web 侧不引入 settings 读写，慢查询阈值走 env / 默认值。
-  return null;
-}
-
 export function getPool(): Pool {
   if (!g.__cncopyWebPool) {
     const pool = createPool();
+
+    // 读取 settings 表单值（用于慢查询阈值热更新）。直接捕获 pool，避免递归调用 getPool()。
+    async function readSetting(key: string): Promise<string | null> {
+      try {
+        const db = createDb(pool);
+        const rows = await db
+          .select({ value: settings.value })
+          .from(settings)
+          .where(eq(settings.key, key))
+          .limit(1);
+        return rows[0]?.value ?? null;
+      } catch {
+        return null;
+      }
+    }
+
     g.__cncopyWebPool = attachObservability(pool, 'web', {
       readSetting,
       dbPath: resolveDbFile(),
+      // 上报进程内业务水位（供 Prometheus 从 web /api/metrics 抓取）。
+      // 惰性 import 业务模块，避免 db.ts ↔ events.ts/site-resolver.ts 顶层循环依赖。
+      onSample: async () => {
+        const { rateLimitKeyCount } = await import('./rate-limit');
+        const { eventBufferDepth } = await import('./events');
+        const { getCacheSize } = await import('./site-resolver');
+        setRateLimitKeys('web', rateLimitKeyCount());
+        setEventBufferDepth('web', eventBufferDepth());
+        setSiteCacheEntries('web', getCacheSize());
+      },
     });
   }
   return g.__cncopyWebPool;

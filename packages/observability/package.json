@@ -11,7 +11,7 @@
   "scripts": {
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/observability.test.ts src/snapshot.test.ts"
+    "test": "node --import tsx --test src/observability.test.ts src/snapshot.test.ts src/regression.test.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
