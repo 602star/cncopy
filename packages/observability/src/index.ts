@@ -4,6 +4,7 @@ export * from './sqlite';
 export * from './http';
 export * from './gauges';
 export * from './tables';
+export * from './process';
 export * from './handler';
 export * from './attach';
 export * from './snapshot';

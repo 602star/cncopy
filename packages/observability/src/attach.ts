@@ -10,6 +10,7 @@ import type Database from 'better-sqlite3';
 import { instrumentDb, reportDbSize } from './sqlite';
 import { sampleTableRows } from './tables';
 import { refreshSlowQueryThreshold } from './threshold';
+import { enableDefaultMetrics } from './process';
 
 /** 后台采样间隔（毫秒）。默认 60s，可 env 覆盖。 */
 const SAMPLE_INTERVAL_MS_DEFAULT = 60_000;
@@ -43,6 +44,9 @@ export function attachObservability(
   },
 ): Database.Database {
   instrumentDb(db, service);
+
+  // 进程级默认指标（CPU/内存/事件循环/GC/句柄）——只在首次装配时启用，幂等。
+  enableDefaultMetrics();
 
   if (opts.enableSampling === false) return db;
 

@@ -1,4 +1,5 @@
 import { metricsText } from '@cncopy/observability';
+import { getPool } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,8 @@ export const dynamic = 'force-dynamic';
  * 生产由反向代理限制来源；本路由本身不返回敏感数据（仅聚合计数与水位）。
  */
 export async function GET(): Promise<Response> {
+  // 触发可观测性装配（getPool 惰性初始化），确保冷启动首抓也能拿到进程默认指标。
+  getPool();
   return new Response(await metricsText(), {
     headers: {
       'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',

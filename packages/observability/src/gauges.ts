@@ -4,7 +4,7 @@
  * 这些指标由 web/admin 各自的装配点在运行时设值（限流 store 大小、站点缓存条目、
  * 事件缓冲深度、同步队列深度等），本模块只提供 gauge 注册与 set 助手。
  */
-import { Gauge } from 'prom-client';
+import { Gauge, Counter } from 'prom-client';
 import { registerOrReuse } from './registry';
 
 const rateLimitKeys = registerOrReuse<Gauge>(
@@ -47,6 +47,36 @@ const syncJobsGauge = registerOrReuse<Gauge>(
     }),
 );
 
+const eventFlushTotal = registerOrReuse<Counter>(
+  'cncopy_event_flush_total',
+  () =>
+    new Counter({
+      name: 'cncopy_event_flush_total',
+      help: 'Download event buffer flush attempts by outcome.',
+      labelNames: ['service', 'outcome'] as const,
+    }),
+);
+
+const eventFlushedCount = registerOrReuse<Counter>(
+  'cncopy_event_flushed_total',
+  () =>
+    new Counter({
+      name: 'cncopy_event_flushed_total',
+      help: 'Download events successfully persisted (flush 批量 INSERT 行数)。',
+      labelNames: ['service'] as const,
+    }),
+);
+
+const eventDroppedCount = registerOrReuse<Counter>(
+  'cncopy_event_dropped_total',
+  () =>
+    new Counter({
+      name: 'cncopy_event_dropped_total',
+      help: 'Download events lost due to flush failure.',
+      labelNames: ['service'] as const,
+    }),
+);
+
 export function setRateLimitKeys(service: string, n: number): void {
   rateLimitKeys.set({ service }, n);
 }
@@ -61,4 +91,19 @@ export function setEventBufferDepth(service: string, n: number): void {
 
 export function setSyncJobs(service: string, status: string, n: number): void {
   syncJobsGauge.set({ service, status }, n);
+}
+
+/** 记录一次事件 flush 尝试的结果（成功 / 失败）。 */
+export function recordEventFlush(service: string, outcome: 'success' | 'failed'): void {
+  eventFlushTotal.inc({ service, outcome });
+}
+
+/** 记录成功持久化的事件条数。 */
+export function recordEventsFlushed(service: string, count: number): void {
+  eventFlushedCount.inc({ service }, count);
+}
+
+/** 记录因 flush 失败而丢失的事件条数。 */
+export function recordEventsDropped(service: string, count: number): void {
+  eventDroppedCount.inc({ service }, count);
 }

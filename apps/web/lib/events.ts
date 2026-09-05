@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createDb, downloadEvents } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
+import { recordEventFlush, recordEventsFlushed, recordEventsDropped } from '@cncopy/observability';
 import { getPool } from './db';
 
 const logger = createLogger('web');
@@ -36,7 +37,11 @@ async function flush(): Promise<void> {
   try {
     const db = createDb(getPool());
     await db.insert(downloadEvents).values(batch);
+    recordEventFlush('web', 'success');
+    recordEventsFlushed('web', batch.length);
   } catch (err) {
+    recordEventFlush('web', 'failed');
+    recordEventsDropped('web', batch.length);
     logger.warn('event_flush_failed', {
       count: batch.length,
       error: err instanceof Error ? err.message : String(err),
