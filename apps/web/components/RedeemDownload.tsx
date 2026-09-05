@@ -119,18 +119,25 @@ export default function RedeemDownload({
           <CheckCircleIcon className="h-4 w-4 text-[var(--color-success)]" /> 兑换成功
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <a
-            href={directUrl}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)]"
-          >
-            下载文件
-          </a>
+          {expired ? (
+            <span className="inline-flex items-center border border-[var(--color-border)] px-4 py-2 text-sm font-medium text-[var(--color-muted-foreground)] opacity-60">
+              直链已过期
+            </span>
+          ) : (
+            <a
+              href={directUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)]"
+            >
+              下载文件
+            </a>
+          )}
           <button
             type="button"
-            onClick={() => void copyText(directUrl)}
-            className="inline-flex items-center border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
+            onClick={() => !expired && void copyText(directUrl)}
+            disabled={expired}
+            className="inline-flex items-center border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             复制链接
           </button>

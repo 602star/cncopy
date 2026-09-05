@@ -141,8 +141,6 @@ export default function DownloadClient({
     setAutoApplied(true);
   }
 
-  const current = releases.find((r) => r.tag === tag);
-
   return (
     <div>
       {/* 版本选择 */}
@@ -161,12 +159,6 @@ export default function DownloadClient({
             </option>
           ))}
         </select>
-        {current && (
-          <span className="text-sm text-[var(--color-muted-foreground)]">
-            {current.name ?? current.tag}
-            {current.publishedAt ? ` · ${current.publishedAt}` : ''}
-          </span>
-        )}
       </div>
 
       {/* 平台 + 架构筛选 + 系统检测 */}
