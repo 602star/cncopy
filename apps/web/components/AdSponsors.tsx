@@ -41,7 +41,7 @@ function SponsorLogo({ ad }: { ad: ResolvedAd }) {
       alt={ad.alt}
       loading="lazy"
       onError={() => setBroken(true)}
-      className="h-10 max-w-full object-contain"
+      className="max-h-10 max-w-full object-contain"
     />
   );
 
@@ -51,7 +51,7 @@ function SponsorLogo({ ad }: { ad: ResolvedAd }) {
       rel="sponsored noopener"
       title={ad.alt}
       aria-label={ad.alt}
-      className="flex h-16 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 transition-opacity hover:opacity-75"
+      className="flex h-16 items-center justify-center rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 transition-colors hover:border-[var(--color-primary)]/40"
     >
       {img}
     </a>

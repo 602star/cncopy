@@ -218,6 +218,8 @@ export default function AdsPage() {
     const errs = validateFields(campaignForm, [
       req('name', '活动名称'),
       req('target_url', '目标 URL'),
+      // 创意图必填:解析层对无图活动直接跳过,缺失则前台永不展示且后台无感知(静默死亡)。
+      req('image_url', '创意图片 URL'),
       int('priority', '优先级'),
       int('weight', '权重'),
     ]);
@@ -549,7 +551,23 @@ function CampaignsView({ campaigns, loading, onEdit, onToggle, onDelete }: {
 
   const columns: Column<AdCampaign>[] = [
     { key: 'id', header: 'ID', sortable: true, render: (c) => <span className="text-[var(--color-muted-foreground)]">#{c.id}</span> },
-    { key: 'name', header: '名称', sortable: true, render: (c) => <span className="font-medium text-[var(--color-foreground)]">{c.name}</span> },
+    {
+      key: 'name',
+      header: '名称',
+      sortable: true,
+      render: (c) => {
+        const cr = (c.creative ?? {}) as Record<string, unknown>;
+        const hasImage = typeof cr.image_url === 'string' && cr.image_url;
+        return (
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-[var(--color-foreground)]">{c.name}</span>
+            {c.enabled && !hasImage && (
+              <Badge variant="danger">缺创意图</Badge>
+            )}
+          </div>
+        );
+      },
+    },
     { key: 'priority', header: '优先级', sortable: true, render: (c) => <span className="text-[var(--color-muted-foreground)]">{c.priority}</span> },
     { key: 'schedule', header: '排期', render: (c) => <span className="text-xs text-[var(--color-muted-foreground)]">{c.start_at ? new Date(c.start_at).toLocaleDateString('zh-CN') : '—'} ~ {c.end_at ? new Date(c.end_at).toLocaleDateString('zh-CN') : '—'}</span> },
     { key: 'enabled', header: '状态', render: (c) => <Badge variant={c.enabled ? 'success' : 'default'}>{c.enabled ? '上线' : '下线'}</Badge> },

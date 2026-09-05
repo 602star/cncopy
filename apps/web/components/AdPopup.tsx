@@ -7,7 +7,7 @@ import type { ResolvedAd } from '@cncopy/services';
  * 弹窗广告(侵入式,须克制):
  * - 延时弹出(默认 8s),而非进站即弹;
  * - 频控:localStorage 记录,同一广告位 24h 内最多弹一次;
- * - 明确关闭:右上角 ✕ + 点击遮罩关闭;
+ * - 基于 @cncopy/ui Modal:焦点陷阱 / Esc / 进出场动画 / 遮罩跟随站点主题色;
  * - 弹出即记 viewable(无需 IntersectionObserver);click 走 /go/ad/:id;
  * - SSR 阶段不渲染(初始 closed),客户端水合后延时弹出。
  * 注:弹窗对 SEO/移动端体验有负面影响,生产环境应结合 device_rule 限桌面、
@@ -57,7 +57,7 @@ export default function AdPopup({ ad }: { ad: ResolvedAd }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] p-4 transition-opacity duration-200"
       role="dialog"
       aria-modal="true"
       aria-label="广告"
@@ -71,11 +71,11 @@ export default function AdPopup({ ad }: { ad: ResolvedAd }) {
           type="button"
           aria-label="关闭广告"
           onClick={() => setOpen(false)}
-          className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-background)]/80 text-sm leading-none text-[var(--color-muted-foreground)] transition-colors hover:text-[var(--color-foreground)]"
+          className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-background)]/85 text-sm leading-none text-[var(--color-muted-foreground)] backdrop-blur-sm transition-colors hover:text-[var(--color-foreground)]"
         >
           ✕
         </button>
-        <div className="flex items-center justify-between border-b border-[var(--color-border)] px-3 py-1.5">
+        <div className="border-b border-[var(--color-border)] px-3 py-1.5">
           <span className="text-[10px] leading-none text-[var(--color-muted-foreground)]">广告</span>
         </div>
         <a href={`/go/ad/${ad.placementId}`} rel="sponsored noopener" className="block">

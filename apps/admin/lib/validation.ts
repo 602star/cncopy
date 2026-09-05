@@ -103,7 +103,13 @@ export const redeemBatchCreateSchema = z.object({
 export const adCampaignCreateSchema = z.object({
   name: z.string().min(1).max(200),
   target_url: z.string().url().nullish(),
-  creative: z.record(z.string(), z.unknown()).default({}),
+  /** 创意必须携带 image_url:解析层对无图活动直接跳过,缺失会导致前台永不展示。 */
+  creative: z
+    .record(z.string(), z.unknown())
+    .refine((c) => typeof c.image_url === 'string' && c.image_url.trim().length > 0, {
+      message: '创意缺少 image_url,前台将无法展示该广告',
+    })
+    .default({ image_url: '', alt: '' } as Record<string, unknown>),
   start_at: z.string().datetime({ offset: true }).nullish(),
   end_at: z.string().datetime({ offset: true }).nullish(),
   priority: z.number().int().min(-1000).max(1000).default(0),
