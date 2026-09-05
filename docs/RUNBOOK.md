@@ -122,6 +122,12 @@
 
 - 备份:控制库(SQLite 在线快照,`deploy/scripts/backup.sh`)+ 中文内容 `content/sites`。
   后台配置存储于控制库内,已由快照覆盖;`.env`(Secret)不落备份。
+- **定时快照(应用内)**:后台「设置 → 备份」开启后,维护任务(maintenance worker)按
+  `backup.interval_hours` 周期生成 SQLite 在线快照(存于控制库同目录 `backups/`,
+  文件名前缀 `cncopy-auto-`),并按 `backup.retention_days` 清理过期自动快照。
+  自动快照与手动/导入快照同目录,可在后台「运维」页统一查看/恢复;保留清理只针对
+  `cncopy-auto-` 前缀,不碰手动与导入快照。自动快照仅覆盖控制 DB,`content/sites` 与
+  `UPLOAD_ROOT` 仍需 shell 脚本备份(见上)。
 - 不备份:cache objects、partial、cache SQLite(均可重建)。
 - 恢复:`deploy/scripts/restore.sh <snapshot-dir>`(停写者 → 还原 DB 文件并清 `-wal`/`-shm`
   → 恢复内容 → 重启写者);缓存自动回源重建。演练见 `verify:backup`。

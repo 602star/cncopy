@@ -295,6 +295,10 @@ export default function SettingsPage() {
             onChange={(e) => setField(K.BACKUP_RETENTION_DAYS, e.target.value)}
           />
         </div>
+        <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+          由维护任务（maintenance worker）每 5 分钟巡检：开启后按间隔生成 SQLite 在线快照，过期自动快照按保留天数清理；
+          手动「立即备份」与导入的快照不受保留天数影响。快照可在「运维」页查看与恢复。
+        </p>
       </Card>
 
       {/* GitHub 同步 */}

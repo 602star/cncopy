@@ -50,6 +50,11 @@ apps/download-gateway/bin/
 *.exe~
 *~
 
+# === E2E (Playwright) ===
+.e2e-data/
+test-results/
+playwright-report/
+
 # === IDE / OS ===
 .idea/
 .vscode/

@@ -1,8 +1,8 @@
 /**
  * 平台级 Maintenance Worker（独立进程，可独立部署或内嵌于 admin 作为宿主）。
  *
- * 职责：过期 Ticket 清理、Audit Log 轮转归档、过期兑换码自动禁用、
- * Gateway Metrics 清理、数据一致性检查（best-effort）。
+ * 职责：定时数据库快照备份、过期 Ticket 清理、Audit Log 轮转归档、
+ * 过期兑换码自动禁用、Gateway Metrics 清理、数据一致性检查（best-effort）。
  *
  * 每个任务为独立导出函数，接受 Drizzle 实例。runMaintenance 编排全部任务。
  * 环境变量：
@@ -12,10 +12,9 @@
  *   MAINTENANCE_LOG_RETENTION_DAYS     — 系统运行日志保留天数（默认 7）
  */
 
-import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  createDb,
   auditLogs,
   downloadTickets,
   redeemCodes,
@@ -29,7 +28,13 @@ import {
   sql,
   writeSystemLog,
   pruneSystemLogs,
+  snapshotDbTo,
+  resolveDbFile,
+  settings as settingsTable,
+  DEFAULT_SETTINGS,
+  SETTINGS_KEYS,
 } from '@cncopy/db';
+import type { Db } from '@cncopy/db';
 import { TicketStatus, createLogger } from '@cncopy/shared';
 import { checkAlerts } from './alert-check';
 
@@ -60,9 +65,85 @@ export function logRetentionDays(): number {
   return envNumber('MAINTENANCE_LOG_RETENTION_DAYS', 7);
 }
 
-// ---- 辅助 ----
+// ---- 定时备份（消费 settings 的 backup.* 键，V2 补齐）----
 
-type Db = ReturnType<typeof createDb>;
+/** 自动备份快照文件名前缀。与手动「立即备份」的 cncopy- 前缀同目录共存，便于运维统一识别。 */
+export const AUTO_BACKUP_PREFIX = 'cncopy-auto-';
+
+/**
+ * 读取备份设置：settings 表优先，缺失/非法回退 DEFAULT_SETTINGS。
+ * settings 表不存在时（测试内存库）直接回退默认，不拖垮其它任务。
+ */
+export async function readBackupSettings(db: Db): Promise<{
+  enabled: boolean;
+  intervalHours: number;
+  retentionDays: number;
+}> {
+  const read = async (key: string): Promise<string | null> => {
+    try {
+      const rows = await db
+        .select({ value: settingsTable.value })
+        .from(settingsTable)
+        .where(eq(settingsTable.key, key))
+        .limit(1);
+      return rows[0]?.value ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const parsePositive = async (key: string, fallback: number): Promise<number> => {
+    const raw = await read(key);
+    if (raw === null || raw.trim() === '') return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  };
+  const enabledRaw = await read(SETTINGS_KEYS.BACKUP_ENABLED);
+  const enabled = enabledRaw === null
+    ? DEFAULT_SETTINGS[SETTINGS_KEYS.BACKUP_ENABLED] === 'true'
+    : ['true', '1', 'yes', 'on'].includes(enabledRaw.trim().toLowerCase());
+  return {
+    enabled,
+    intervalHours: await parsePositive(SETTINGS_KEYS.BACKUP_INTERVAL_HOURS, 24),
+    retentionDays: await parsePositive(SETTINGS_KEYS.BACKUP_RETENTION_DAYS, 14),
+  };
+}
+
+/** 快照目录：与 admin /api/backup 一致，位于控制库同目录的 backups/ 下。 */
+export function backupsDir(): string {
+  return path.join(path.dirname(resolveDbFile()), 'backups');
+}
+
+/**
+ * 删除保留窗口外的自动备份快照（按文件 mtime 早于 cutoff 判断）。
+ * 只处理 AUTO_BACKUP_PREFIX 前缀的文件，不动手动快照与导入快照。
+ */
+export function pruneAutoBackups(dir: string, retentionDays: number, now = new Date()): number {
+  if (!existsSync(dir)) return 0;
+  const cutoffMs = now.getTime() - retentionDays * 24 * 60 * 60 * 1000;
+  let removed = 0;
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith(AUTO_BACKUP_PREFIX) || !name.endsWith('.db')) continue;
+    const full = path.join(dir, name);
+    try {
+      if (statSync(full).mtimeMs < cutoffMs) {
+        rmSync(full, { force: true });
+        removed += 1;
+      }
+    } catch {
+      // 单文件失败不阻塞清理其它快照。
+    }
+  }
+  return removed;
+}
+
+/** 按文件名解析自动快照时间（cncopy-auto-<ISO>.db）。 */
+function parseAutoBackupTime(name: string): number | null {
+  const raw = name.slice(AUTO_BACKUP_PREFIX.length, -'.db'.length);
+  const t = Date.parse(raw.replace(/-/g, (m, i: number) => (i > 9 ? ':' : m)));
+  return Number.isFinite(t) ? t : null;
+}
+
+// ---- 辅助 ----
 
 function nowUnix(): number {
   return Math.floor(Date.now() / 1000);
@@ -288,6 +369,110 @@ export async function pruneLogs(db: Db): Promise<MaintenanceResult> {
   }
 }
 
+// ---- 任务 7：定时数据库快照备份 ----
+
+/** 记录上次自动备份完成时间，避免同一进程内重复快照（多实例部署由互斥锁/时间窗保证）。 */
+let lastAutoBackupAt = 0;
+
+/** 可注入的快照函数（测试替换用），默认调用 db 层的在线备份原语。 */
+const snapshotForTest = (globalThis as { __cncopyAutoBackupSnapshotForTest?: typeof snapshotDbTo })
+  .__cncopyAutoBackupSnapshotForTest;
+
+/**
+ * 定时备份任务：消费 settings 的 backup.enabled / backup.interval_hours /
+ * backup.retention_days，按周期生成 SQLite 在线快照并清理过期快照。
+ *
+ * - 关闭（默认）时跳过，但仍执行保留窗口清理，避免开启后改小天数时旧快照残留；
+ * - 周期未到时跳过（依据最近一次成功快照的时间戳）；
+ * - 快照与 admin「立即备份」同目录（backups/），文件名前缀 cncopy-auto-，
+ *   保留清理只针对该前缀，不会误删手动/导入快照。
+ */
+export async function runBackupTask(db: Db): Promise<MaintenanceResult> {
+  try {
+    const cfg = await readBackupSettings(db);
+    const dir = backupsDir();
+
+    // 保留窗口清理：无论开关如何都执行（与文件系统状态对齐）。
+    const pruned = pruneAutoBackups(dir, cfg.retentionDays);
+
+    if (!cfg.enabled) {
+      return {
+        task: 'auto-backup',
+        status: 'ok',
+        message: 'disabled',
+        count: pruned,
+      };
+    }
+
+    // 周期判定：以目录内最新自动快照的文件时间为准（跨进程/重启后仍正确），
+    // 进程内存缓存仅作快速路径。文件名解析失败时回退 mtime。
+    const latest = latestAutoBackupMs(dir);
+    const reference = Math.max(latest ?? 0, lastAutoBackupAt);
+    const intervalMs = cfg.intervalHours * 60 * 60 * 1000;
+    if (reference > 0 && Date.now() - reference < intervalMs) {
+      const hoursLeft = Math.max(0, (intervalMs - (Date.now() - reference)) / 3_600_000);
+      return {
+        task: 'auto-backup',
+        status: 'ok',
+        message: `not due yet (${hoursLeft.toFixed(1)}h left of ${cfg.intervalHours}h)`,
+        count: pruned,
+      };
+    }
+
+    mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const target = path.join(dir, `${AUTO_BACKUP_PREFIX}${stamp}.db`);
+
+    const snapshot = snapshotForTest ?? snapshotDbTo;
+    await snapshot(target);
+    lastAutoBackupAt = Date.now();
+
+    const size = statSync(target).size;
+    await writeSystemLog(db, {
+      service: 'maintenance',
+      level: 'info',
+      message: 'auto backup snapshot created',
+      context: {
+        name: path.basename(target),
+        size,
+        interval_hours: cfg.intervalHours,
+        retention_days: cfg.retentionDays,
+        pruned,
+      },
+    });
+    logger.info('auto backup created', { name: path.basename(target), size, pruned });
+    return {
+      task: 'auto-backup',
+      status: 'ok',
+      message: `Snapshot ${path.basename(target)} created (${size} bytes), pruned ${pruned}`,
+      count: pruned + 1,
+    };
+  } catch (err) {
+    logger.error('auto backup failed', { error: String(err) });
+    return { task: 'auto-backup', status: 'error', message: String(err) };
+  }
+}
+
+/** 目录内最新自动快照的时间（ms）；无则 null。文件名时间戳优先，解析失败回退 mtime。 */
+function latestAutoBackupMs(dir: string): number | null {
+  if (!existsSync(dir)) return null;
+  let latest: number | null = null;
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith(AUTO_BACKUP_PREFIX) || !name.endsWith('.db')) continue;
+    const parsed = parseAutoBackupTime(name);
+    let t = parsed;
+    if (t === null) {
+      try {
+        t = statSync(path.join(dir, name)).mtimeMs;
+      } catch {
+        continue;
+      }
+    }
+    if (t !== null && (latest === null || t > latest)) latest = t;
+  }
+  return latest;
+}
+
 // ---- 编排 ----
 
 export interface MaintenanceReport {
@@ -306,6 +491,7 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
 
   // 任务按依赖顺序执行（每个任务独立，互不依赖）
   const tasks: Array<[string, (db: Db) => Promise<MaintenanceResult>]> = [
+    ['auto-backup', runBackupTask],
     ['expire-tickets', expireTickets],
     ['rotate-audit-logs', rotateAuditLogs],
     ['disable-expired-codes', disableExpiredCodes],

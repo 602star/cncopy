@@ -6,11 +6,11 @@
 
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createPool,
-  createDb,
-  type Db,
-} from '@cncopy/db';
+import { mkdtempSync, rmSync, existsSync, readdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createPool, createDb, SETTINGS_KEYS } from '@cncopy/db';
+import type { Db } from '@cncopy/db';
 
 type Pool = ReturnType<typeof createPool>;
 import {
@@ -20,6 +20,11 @@ import {
   cleanMetrics,
   checkConsistency,
   runMaintenance,
+  runBackupTask,
+  readBackupSettings,
+  pruneAutoBackups,
+  backupsDir,
+  AUTO_BACKUP_PREFIX,
 } from './maintenance';
 
 // ---- 辅助 ----
@@ -115,6 +120,9 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL DEFAULT 'info',
       service TEXT NOT NULL, message TEXT NOT NULL, context TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )`,
+    `CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     )`,
   ];
 
@@ -309,9 +317,121 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 7);
+    assert.equal(report.results.length, 8);
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }
+  });
+});
+
+// ---- 定时备份任务（runBackupTask）----
+// 快照目录由 resolveDbFile() 推导，故用临时文件 DB 并临时切换 DATABASE_URL。
+
+describe('runBackupTask', () => {
+  let dir: string;
+  let dbFile: string;
+  let pool: Pool;
+  let db: Db;
+  let prevDbUrl: string | undefined;
+
+  before(async () => {
+    dir = mkdtempSync(path.join(tmpdir(), 'cncopy-auto-backup-'));
+    dbFile = path.join(dir, 'cncopy.db');
+    prevDbUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = dbFile;
+    pool = createPool(dbFile);
+    db = createDb(pool);
+    await ensureTables(pool);
+  });
+
+  after(() => {
+    pool.close();
+    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDbUrl;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function setSettings(entries: Record<string, string>): void {
+    const upsert = pool.prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    );
+    for (const [k, v] of Object.entries(entries)) upsert.run(k, v);
+  }
+
+  it('readBackupSettings: settings 优先，缺失回退默认', async () => {
+    setSettings({
+      [SETTINGS_KEYS.BACKUP_ENABLED]: 'true',
+      [SETTINGS_KEYS.BACKUP_INTERVAL_HOURS]: '6',
+      [SETTINGS_KEYS.BACKUP_RETENTION_DAYS]: '3',
+    });
+    const cfg = await readBackupSettings(db);
+    assert.equal(cfg.enabled, true);
+    assert.equal(cfg.intervalHours, 6);
+    assert.equal(cfg.retentionDays, 3);
+
+    pool.prepare('DELETE FROM settings').run();
+    const def = await readBackupSettings(db);
+    assert.equal(def.enabled, false);
+    assert.equal(def.intervalHours, 24);
+    assert.equal(def.retentionDays, 14);
+  });
+
+  it('关闭时不生成快照', async () => {
+    setSettings({ [SETTINGS_KEYS.BACKUP_ENABLED]: 'false' });
+    const result = await runBackupTask(db);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.message, 'disabled');
+    assert.equal(existsSync(backupsDir()), false);
+  });
+
+  it('开启且到期时生成快照；周期内重复执行不重复快照', async () => {
+    setSettings({
+      [SETTINGS_KEYS.BACKUP_ENABLED]: 'true',
+      [SETTINGS_KEYS.BACKUP_INTERVAL_HOURS]: '24',
+      [SETTINGS_KEYS.BACKUP_RETENTION_DAYS]: '14',
+    });
+    const r1 = await runBackupTask(db);
+    assert.equal(r1.status, 'ok');
+    const files = readdirSync(backupsDir()).filter((f) => f.startsWith(AUTO_BACKUP_PREFIX));
+    assert.equal(files.length, 1);
+
+    // 第二次运行（周期内）应跳过。
+    const r2 = await runBackupTask(db);
+    assert.equal(r2.status, 'ok');
+    assert.match(r2.message, /not due yet/);
+    const files2 = readdirSync(backupsDir()).filter((f) => f.startsWith(AUTO_BACKUP_PREFIX));
+    assert.equal(files2.length, 1);
+  });
+
+  it('pruneAutoBackups 只删保留窗口外的自动快照，不动手动/导入快照', () => {
+    const backupDir = backupsDir();
+    const mk = (name: string, mtime: Date) => {
+      const p = path.join(backupDir, name);
+      writeFileSync(p, 'x');
+      utimesSync(p, mtime, mtime);
+    };
+    const old = new Date(Date.now() - 20 * 86400_000);
+    const fresh = new Date();
+    mk(`${AUTO_BACKUP_PREFIX}old.db`, old);
+    mk(`${AUTO_BACKUP_PREFIX}fresh.db`, fresh);
+    mk('cncopy-manual.db', old); // 手动快照，超出窗口也不删
+    mk('cncopy-import-old.db', old); // 导入快照
+    mk('readme.txt', old); // 非快照文件
+
+    const removed = pruneAutoBackups(backupDir, 14);
+    assert.equal(removed, 1);
+    const names = readdirSync(backupDir);
+    assert.ok(!names.includes(`${AUTO_BACKUP_PREFIX}old.db`));
+    assert.ok(names.includes(`${AUTO_BACKUP_PREFIX}fresh.db`));
+    assert.ok(names.includes('cncopy-manual.db'));
+    assert.ok(names.includes('cncopy-import-old.db'));
+    assert.ok(names.includes('readme.txt'));
+  });
+
+  it('目录中已有周期内的旧快照时，到期前不新建', async () => {
+    // 上一条用例已写入 fresh 自动快照；周期内再跑应 not due yet。
+    const r = await runBackupTask(db);
+    assert.equal(r.status, 'ok');
+    assert.match(r.message, /not due yet/);
   });
 });

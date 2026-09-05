@@ -148,11 +148,14 @@ export function apiPost<T>(
   body?: unknown,
   options?: ApiRequestOptions,
 ): Promise<T> {
+  // options.body(如 FormData)优先:仅当调用方未显式提供 body 时才序列化 JSON 参数,
+  // 否则 FormData 会被 undefined 覆盖导致空请求体(运维页导入快照曾受此影响)。
+  const hasOptionBody = options?.body !== undefined;
   return apiRequest<T>(url, {
     ...options,
     method: 'POST',
-    headers: body === undefined ? undefined : jsonHeaders(),
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: options?.headers ?? (hasOptionBody || body === undefined ? undefined : jsonHeaders()),
+    body: hasOptionBody ? options.body : body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
