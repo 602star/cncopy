@@ -6,3 +6,4 @@ export * from './gauges';
 export * from './tables';
 export * from './handler';
 export * from './attach';
+export * from './snapshot';

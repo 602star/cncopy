@@ -17,6 +17,7 @@ import {
   WorkersIcon,
   WrenchIcon,
   SlidersIcon,
+  PulseIcon,
 } from './_components/icons';
 
 export type NavIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -68,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: '系统',
     items: [
       { href: '/workers', label: '任务', icon: WorkersIcon },
+      { href: '/observability', label: '可观测性', icon: PulseIcon },
       { href: '/ops', label: '运维', icon: WrenchIcon },
       { href: '/settings', label: '设置', icon: SlidersIcon },
     ],
