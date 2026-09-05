@@ -44,3 +44,59 @@ groups:
         annotations:
           summary: "出现上游回源错误"
           description: "近 5 分钟 upstream_errors 增加 {{ $value }},回源失败。"
+
+  - name: web-admin
+    rules:
+      - alert: WebAdminDown
+        expr: up{job=~"web|admin"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "web/admin 进程不可达"
+          description: "{{ $labels.job }} 指标抓取失败已持续 1 分钟。"
+
+      - alert: WebAdminDbUnavailable
+        expr: probe_success{job="web-admin-health"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "web/admin 健康检查失败"
+          description: "{{ $labels.instance }} 的 /api/health 返回非 2xx(控制库不可用)已持续 2 分钟。"
+
+      - alert: SQLiteSlowQueries
+        expr: increase(cncopy_sqlite_slow_queries_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SQLite 慢查询"
+          description: "{{ $labels.service }} 近 5 分钟慢查询 {{ $value }} 次(超过阈值,疑似锁竞争/缺索引)。"
+
+      - alert: SQLiteWALGrowth
+        expr: cncopy_sqlite_db_size_bytes{file="wal"} > 67108864
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SQLite WAL 持续增大"
+          description: "{{ $labels.service }} 的 WAL 文件达 {{ $value }} bytes,checkpoint 滞后。"
+
+      - alert: TableRowsHigh
+        expr: cncopy_sqlite_table_rows{table=~"download_events|download_sessions"} > 1000000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "大表行数超阈值"
+          description: "{{ $labels.table }}={{ $value }} 行,检查留存清理任务。"
+
+      - alert: SyncQueueBacklog
+        expr: cncopy_sync_jobs{status=~"pending|running"} > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "同步队列积压"
+          description: "pending/running 任务数 {{ $value }}。"

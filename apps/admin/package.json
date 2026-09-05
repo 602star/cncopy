@@ -13,6 +13,7 @@
   "dependencies": {
     "@cncopy/db": "workspace:*",
     "@cncopy/github-sync": "workspace:*",
+    "@cncopy/observability": "workspace:*",
     "@cncopy/services": "workspace:*",
     "@cncopy/shared": "workspace:*",
     "@cncopy/site-bundle": "workspace:*",

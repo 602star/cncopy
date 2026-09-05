@@ -2,11 +2,14 @@ import { NextResponse } from 'next/server';
 import { createDb } from '@cncopy/db';
 import type { z } from 'zod';
 import { createLogger } from '@cncopy/shared';
+import { observeHttp, inflightInc, inflightDec } from '@cncopy/observability';
 import { getPool } from './db';
 import { isAuthenticated, clientIp } from './auth';
 import { zodIssues } from './validation';
 
 const logger = createLogger('admin-api');
+
+const SERVICE = 'admin';
 
 /**
  * Admin API 路由的统一骨架。
@@ -80,26 +83,49 @@ function validationFailed(err: z.ZodError): NextResponse {
 
 async function runAuthenticated<TBody>(
   request: Request,
+  route: string,
   bodySchema: z.ZodType<TBody> | undefined,
   handler: (ctx: ApiContext, body: TBody) => Promise<ApiResponse> | ApiResponse,
 ): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
-
-  let body = undefined as TBody;
-  if (bodySchema) {
-    const raw = await request.json().catch(() => null);
-    const parsed = bodySchema.safeParse(raw);
-    if (!parsed.success) return validationFailed(parsed.error);
-    body = parsed.data;
-  }
-
-  const ctx: ApiContext = { db: createDb(getPool()), request, ip: clientIp(request) };
+  const t0 = process.hrtime.bigint();
+  inflightInc(SERVICE);
   try {
-    return toResponse(await handler(ctx, body));
-  } catch (err) {
-    logger.error('unhandled api error', { error: err instanceof Error ? err.message : String(err) });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    if (!(await isAuthenticated(request))) {
+      const res = unauthorized();
+      observeHttp(SERVICE, request.method, route, res.status, elapsedMs(t0));
+      return res;
+    }
+
+    let body = undefined as TBody;
+    if (bodySchema) {
+      const raw = await request.json().catch(() => null);
+      const parsed = bodySchema.safeParse(raw);
+      if (!parsed.success) {
+        const res = validationFailed(parsed.error);
+        observeHttp(SERVICE, request.method, route, res.status, elapsedMs(t0));
+        return res;
+      }
+      body = parsed.data;
+    }
+
+    const ctx: ApiContext = { db: createDb(getPool()), request, ip: clientIp(request) };
+    try {
+      const res = toResponse(await handler(ctx, body));
+      observeHttp(SERVICE, request.method, route, res.status, elapsedMs(t0));
+      return res;
+    } catch (err) {
+      logger.error('unhandled api error', { error: err instanceof Error ? err.message : String(err) });
+      const res = NextResponse.json({ error: 'internal_error' }, { status: 500 });
+      observeHttp(SERVICE, request.method, route, 500, elapsedMs(t0));
+      return res;
+    }
+  } finally {
+    inflightDec(SERVICE);
   }
+}
+
+function elapsedMs(t0: bigint): number {
+  return Number(process.hrtime.bigint() - t0) / 1e6;
 }
 
 // ---- 对外封装 ----
@@ -109,7 +135,10 @@ export function defineApi<TBody = undefined>(opts: {
   body?: z.ZodType<TBody>;
   handler: (ctx: ApiContext, body: TBody) => Promise<ApiResponse> | ApiResponse;
 }): (request: Request) => Promise<NextResponse> {
-  return (request: Request) => runAuthenticated(request, opts.body, opts.handler);
+  return (request: Request) => {
+    const route = new URL(request.url).pathname;
+    return runAuthenticated(request, route, opts.body, opts.handler);
+  };
 }
 
 /** 带 [id] 路径参数的 handler 包装(详情/更新/删除等)。 */
@@ -131,6 +160,7 @@ export function defineIdApi<TBody = undefined>(opts: {
     if (!Number.isInteger(numericId) || (opts.positive && numericId <= 0)) {
       return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
     }
-    return runAuthenticated(request, opts.body, (ctx, body) => opts.handler(ctx, numericId, body));
+    const route = new URL(request.url).pathname;
+    return runAuthenticated(request, route, opts.body, (ctx, body) => opts.handler(ctx, numericId, body));
   };
 }

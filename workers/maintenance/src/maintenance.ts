@@ -22,6 +22,7 @@ import {
   releases,
   releaseAssets,
   downloadSessions,
+  downloadEvents,
   eq,
   and,
   desc,
@@ -63,6 +64,38 @@ export function maintenanceIntervalMs(): number {
 
 export function logRetentionDays(): number {
   return envNumber('MAINTENANCE_LOG_RETENTION_DAYS', 7);
+}
+
+/**
+ * 下载事件 / 下载会话留存天数。优先读 settings 表（前端可调），
+ * env 兜底，缺省 90 天。settings 表不存在（测试内存库）时回退默认。
+ */
+async function readRetentionSetting(db: Db, key: string, fallback: number): Promise<number> {
+  try {
+    const rows = await db
+      .select({ value: settingsTable.value })
+      .from(settingsTable)
+      .where(eq(settingsTable.key, key))
+      .limit(1);
+    const raw = rows[0]?.value;
+    if (raw === undefined || raw === null || raw.trim() === '') return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function downloadEventRetentionDays(db: Db): Promise<number> {
+  const env = envNumber('MAINTENANCE_EVENT_RETENTION_DAYS', 90);
+  const fromSetting = await readRetentionSetting(db, SETTINGS_KEYS.DOWNLOAD_EVENT_RETENTION_DAYS, env);
+  return fromSetting;
+}
+
+export async function downloadSessionRetentionDays(db: Db): Promise<number> {
+  const env = envNumber('MAINTENANCE_SESSION_RETENTION_DAYS', 90);
+  const fromSetting = await readRetentionSetting(db, SETTINGS_KEYS.DOWNLOAD_SESSION_RETENTION_DAYS, env);
+  return fromSetting;
 }
 
 // ---- 定时备份（消费 settings 的 backup.* 键，V2 补齐）----
@@ -369,6 +402,48 @@ export async function pruneLogs(db: Db): Promise<MaintenanceResult> {
   }
 }
 
+// ---- 任务 6b：下载事件 / 下载会话留存清理 ----
+
+/**
+ * 删除 created_at < N 天前的 download_events。留存天数优先 settings 表（前端可调），
+ * 默认 90 天。这是 web 事件缓冲持续写入的表，不做清理会无限膨胀。
+ */
+export async function pruneDownloadEvents(db: Db): Promise<MaintenanceResult> {
+  try {
+    const days = await downloadEventRetentionDays(db);
+    const cutoff = daysAgoUnix(days);
+    const result = await db
+      .delete(downloadEvents)
+      .where(sql`${downloadEvents.created_at} < ${cutoff}`);
+    const count = result.changes ?? 0;
+    logger.info('pruned download events', { count, retentionDays: days });
+    return { task: 'prune-download-events', status: 'ok', message: `Pruned ${count} download event(s) older than ${days} days`, count };
+  } catch (err) {
+    logger.error('prune download events failed', { error: String(err) });
+    return { task: 'prune-download-events', status: 'error', message: String(err) };
+  }
+}
+
+/**
+ * 删除 created_at < N 天前的 download_sessions。留存天数优先 settings 表（前端可调），
+ * 默认 90 天。
+ */
+export async function pruneDownloadSessions(db: Db): Promise<MaintenanceResult> {
+  try {
+    const days = await downloadSessionRetentionDays(db);
+    const cutoff = daysAgoUnix(days);
+    const result = await db
+      .delete(downloadSessions)
+      .where(sql`${downloadSessions.created_at} < ${cutoff}`);
+    const count = result.changes ?? 0;
+    logger.info('pruned download sessions', { count, retentionDays: days });
+    return { task: 'prune-download-sessions', status: 'ok', message: `Pruned ${count} download session(s) older than ${days} days`, count };
+  } catch (err) {
+    logger.error('prune download sessions failed', { error: String(err) });
+    return { task: 'prune-download-sessions', status: 'error', message: String(err) };
+  }
+}
+
 // ---- 任务 7：定时数据库快照备份 ----
 
 /** 记录上次自动备份完成时间，避免同一进程内重复快照（多实例部署由互斥锁/时间窗保证）。 */
@@ -499,6 +574,8 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['check-consistency', checkConsistency],
     ['check-alerts', checkAlerts],
     ['prune-system-logs', pruneLogs],
+    ['prune-download-events', pruneDownloadEvents],
+    ['prune-download-sessions', pruneDownloadSessions],
   ];
 
   for (const [name, fn] of tasks) {

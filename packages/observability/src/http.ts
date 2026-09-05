@@ -1,0 +1,68 @@
+/**
+ * HTTP 请求量 / 延迟 / 并发观测。
+ *
+ * 暴露 `observeHttp` 供 web/admin 路由骨架（admin 的 defineApi、web 的关键路由包装）
+ * 在请求完成时上报。服务标识（service）由装配时绑定。
+ */
+import { Counter, Histogram, Gauge } from 'prom-client';
+import { registerOrReuse } from './registry';
+
+const requestsTotal = registerOrReuse<Counter>(
+  'cncopy_http_requests_total',
+  () =>
+    new Counter({
+      name: 'cncopy_http_requests_total',
+      help: 'Total HTTP requests handled by this service.',
+      labelNames: ['service', 'method', 'route', 'status'] as const,
+    }),
+);
+
+const durationSeconds = registerOrReuse<Histogram>(
+  'cncopy_http_request_duration_seconds',
+  () =>
+    new Histogram({
+      name: 'cncopy_http_request_duration_seconds',
+      help: 'HTTP request duration in seconds.',
+      labelNames: ['service', 'method', 'route'] as const,
+      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+    }),
+);
+
+const inflight = registerOrReuse<Gauge>(
+  'cncopy_http_inflight_requests',
+  () =>
+    new Gauge({
+      name: 'cncopy_http_inflight_requests',
+      help: 'Current in-flight HTTP requests.',
+      labelNames: ['service'] as const,
+    }),
+);
+
+/** 路由标签：把动态路径段归一化，避免标签基数爆炸（/api/releases/123 → /api/releases/:id）。 */
+export function normalizeRoute(path: string): string {
+  const clean = path.split('?')[0] ?? path;
+  return clean.replace(/\/\d+/g, '/:id');
+}
+
+/** 观测一次完成的请求。 */
+export function observeHttp(
+  service: string,
+  method: string,
+  route: string,
+  status: number,
+  durationMs: number,
+): void {
+  const label = normalizeRoute(route);
+  requestsTotal.inc({ service, method, route: label, status: String(status) });
+  durationSeconds.observe({ service, method, route: label }, durationMs / 1000);
+}
+
+/** 进入请求时自增并发（在 finally 里必须调用对应的 inflightDec）。 */
+export function inflightInc(service: string): void {
+  inflight.inc({ service });
+}
+
+/** 请求结束时自减并发。 */
+export function inflightDec(service: string): void {
+  inflight.dec({ service });
+}

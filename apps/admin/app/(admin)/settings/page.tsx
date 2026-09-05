@@ -18,6 +18,9 @@ const K = {
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
   SYNC_INTERVAL_HOURS: 'sync.interval_hours',
+  SQLITE_SLOW_QUERY_MS: 'observability.sqlite_slow_query_ms',
+  DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
+  DOWNLOAD_SESSION_RETENTION_DAYS: 'observability.download_session_retention_days',
 };
 
 const BOOL_OPTIONS = [
@@ -330,6 +333,39 @@ export default function SettingsPage() {
             onChange={(e) => setField(K.AUDIT_RETENTION_DAYS, e.target.value)}
           />
         </div>
+      </Card>
+
+      {/* 可观测性 */}
+      <Card>
+        <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">可观测性与数据留存</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input
+            label="SQLite 慢查询阈值（毫秒）"
+            type="number"
+            min={10}
+            value={form[K.SQLITE_SLOW_QUERY_MS] ?? '100'}
+            onChange={(e) => setField(K.SQLITE_SLOW_QUERY_MS, e.target.value)}
+          />
+          <Input
+            label="下载事件留存天数"
+            type="number"
+            min={1}
+            value={form[K.DOWNLOAD_EVENT_RETENTION_DAYS] ?? '90'}
+            onChange={(e) => setField(K.DOWNLOAD_EVENT_RETENTION_DAYS, e.target.value)}
+          />
+          <Input
+            label="下载会话留存天数"
+            type="number"
+            min={1}
+            value={form[K.DOWNLOAD_SESSION_RETENTION_DAYS] ?? '90'}
+            onChange={(e) => setField(K.DOWNLOAD_SESSION_RETENTION_DAYS, e.target.value)}
+          />
+        </div>
+        <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+          慢查询阈值由 web/admin 后台采样循环读取并热更新（默认 100ms，超过即计入
+          cncopy_sqlite_slow_queries_total 并告警）。下载事件/会话的留存由维护任务按天数清理，
+          防止大表无限膨胀。
+        </p>
       </Card>
 
       <div>

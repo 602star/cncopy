@@ -1,0 +1,61 @@
+/**
+ * 进程级观测装配：包装 DB 连接 + 启动后台采样循环。
+ *
+ * web / admin 各自在 lib/db.ts 里调用 `attachObservability(service)` 一次，
+ * 返回包装后的 better-sqlite3 实例。内部会：
+ *   1. instrumentDb 注入慢查询/锁竞争观测；
+ *   2. 启动后台循环：定期刷新慢查询阈值(读 settings 表)、采样大表行数、DB 文件大小。
+ */
+import type Database from 'better-sqlite3';
+import { instrumentDb, reportDbSize } from './sqlite';
+import { sampleTableRows } from './tables';
+import { refreshSlowQueryThreshold } from './threshold';
+
+/** 后台采样间隔（毫秒）。默认 60s，可 env 覆盖。 */
+const SAMPLE_INTERVAL_MS_DEFAULT = 60_000;
+
+function sampleIntervalMs(): number {
+  const raw = process.env.OBSERVABILITY_SAMPLE_INTERVAL_MS;
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : SAMPLE_INTERVAL_MS_DEFAULT;
+}
+
+/**
+ * 包装连接并启动采样循环。返回同一实例（已 instrument）。
+ * readSetting / dbPath 由调用方注入（web/admin 各自知道 settings 读取方式与 DB 路径）。
+ */
+export function attachObservability(
+  db: Database.Database,
+  service: string,
+  opts: {
+    /** 读取 settings 表单值；无 settings 表时返回 null。 */
+    readSetting: (key: string) => Promise<string | null>;
+    /** SQLite 主文件路径（用于统计 main/wal/shm 大小）。 */
+    dbPath: string;
+    /** 是否启用后台采样（默认 true；测试可关）。 */
+    enableSampling?: boolean;
+  },
+): Database.Database {
+  instrumentDb(db, service);
+
+  if (opts.enableSampling === false) return db;
+
+  const tick = async () => {
+    await refreshSlowQueryThreshold(opts.readSetting);
+    reportDbSize(service, opts.dbPath);
+    // 大表 COUNT 是同步的，用 setImmediate 让出事件循环，避免长时间阻塞。
+    setImmediate(() => {
+      try {
+        sampleTableRows(db, service);
+      } catch {
+        // 采样失败不影响业务。
+      }
+    });
+  };
+
+  void tick(); // 启动后先采样一轮
+  const timer = setInterval(() => void tick(), sampleIntervalMs());
+  timer.unref?.(); // 不阻止进程退出
+
+  return db;
+}

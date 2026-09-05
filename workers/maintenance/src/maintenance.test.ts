@@ -116,6 +116,13 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       cache_hit_bytes INTEGER NOT NULL DEFAULT 0, outcome TEXT, ip_hash TEXT, country TEXT,
       user_agent_class TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch())
     )`,
+    `CREATE TABLE IF NOT EXISTS download_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, site_id INTEGER NOT NULL REFERENCES sites(id),
+      asset_id INTEGER REFERENCES release_assets(id),
+      channel TEXT NOT NULL, code_id INTEGER, ticket_id INTEGER, cache_status TEXT,
+      bytes_sent INTEGER NOT NULL DEFAULT 0, country TEXT, referrer TEXT, ip_hash TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )`,
     `CREATE TABLE IF NOT EXISTS system_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL DEFAULT 'info',
       service TEXT NOT NULL, message TEXT NOT NULL, context TEXT,
@@ -317,7 +324,7 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 8);
+    assert.equal(report.results.length, 10);
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }

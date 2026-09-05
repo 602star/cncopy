@@ -28,6 +28,12 @@ export const SETTINGS_KEYS = {
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
   /** GitHub Release 自动同步间隔（小时）。 */
   SYNC_INTERVAL_HOURS: 'sync.interval_hours',
+  /** SQLite 慢查询阈值（毫秒），前端可调；默认 100。 */
+  SQLITE_SLOW_QUERY_MS: 'observability.sqlite_slow_query_ms',
+  /** 下载事件（download_events）留存天数；默认 90。 */
+  DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
+  /** 下载会话（download_sessions）留存天数；默认 90。 */
+  DOWNLOAD_SESSION_RETENTION_DAYS: 'observability.download_session_retention_days',
   /** 管理员登录账号（用户名），缺省 admin。 */
   USERNAME: 'auth.username',
   /** 管理员密码 bcrypt 哈希（空则回退 ADMIN_PASSWORD 环境变量）。 */
@@ -49,6 +55,9 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.ALERT_WEBHOOK_URL]: '',
   [SETTINGS_KEYS.AUDIT_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.SYNC_INTERVAL_HOURS]: '24',
+  [SETTINGS_KEYS.SQLITE_SLOW_QUERY_MS]: '100',
+  [SETTINGS_KEYS.DOWNLOAD_EVENT_RETENTION_DAYS]: '90',
+  [SETTINGS_KEYS.DOWNLOAD_SESSION_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.USERNAME]: 'admin',
   [SETTINGS_KEYS.PASSWORD_HASH]: '',
 };

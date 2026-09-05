@@ -137,6 +137,9 @@
 - Web:`GET /api/health`;Admin:`GET /api/health`;Gateway:`GET /healthz` `/readyz` `/metrics`。
 - readyz 已实现(M7):校验 cache root 可写 / cache.db(SQLite)可用 / 控制库可连 /
   必要配置齐全,任一失败返回 503 + 原因。
+- **指标端点(V3)**:web/admin 新增 `GET /api/metrics`(Prometheus 文本格式),暴露
+  HTTP 请求量/延迟、SQLite 慢查询、大表行数、缓存/队列水位。仅作内网监控,反向代理
+  **不对外暴露**该路径(与 §15 一致)。
 
 ## 14. nginx / CSP / CORS
 
@@ -158,6 +161,58 @@
   「设置 → 告警通知」配置的 Webhook 发送。支持钉钉 / 飞书 / 通用 Webhook,由
   `lib/notify.ts` 格式化;开关与 URL 存于 `settings` 表(`alert.enabled` /
   `alert.webhook_type` / `alert.webhook_url`)。
+
+### 15.1 web/admin 指标(新增)
+
+`web` / `admin` 各自暴露 `GET /api/metrics`(Prometheus 文本格式),由
+`packages/observability` 包统一实现,指标前缀 `cncopy_`。**仅内网可抓取**,反向代理
+(nginx)不得对外暴露该路径(鉴权策略为纯网络隔离,无 token)。
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `cncopy_http_requests_total` | counter | HTTP 请求量(service/method/route/status) |
+| `cncopy_http_request_duration_seconds` | histogram | 请求延迟 |
+| `cncopy_http_inflight_requests` | gauge | 当前并发请求 |
+| `cncopy_sqlite_queries_total` | counter | SQL 执行次数(service/op) |
+| `cncopy_sqlite_query_duration_seconds` | histogram | 单条 SQL 耗时 |
+| `cncopy_sqlite_slow_queries_total` | counter | 超过阈值的慢查询 |
+| `cncopy_sqlite_locked_total` | counter | 锁竞争错误(busy timeout 耗尽) |
+| `cncopy_sqlite_db_size_bytes` | gauge | DB 文件大小(main/wal/shm) |
+| `cncopy_sqlite_table_rows` | gauge | 大表行数(后台采样) |
+| `cncopy_rate_limit_keys` | gauge | 进程内限流 store 键数 |
+| `cncopy_site_cache_entries` | gauge | 站点解析缓存条目 |
+| `cncopy_event_buffer_depth` | gauge | 事件缓冲待 flush 深度 |
+| `cncopy_sync_jobs` | gauge | 同步任务队列深度(按状态) |
+
+- 慢查询阈值默认 **100ms**,可在后台「设置 → 可观测性与数据留存」在线调整
+  (`observability.sqlite_slow_query_ms`),由采样循环热更新;`SQLITE_SLOW_QUERY_MS`
+  env 兜底。
+- 大表行数与 DB 文件大小为**后台采样**(默认 60s),不在 scrape 请求路径同步 COUNT,
+  避免拖慢抓取。
+
+### 15.2 SQLite 慢查询 / 锁竞争排查
+
+- **现象**:`cncopy_sqlite_slow_queries_total` 上升,或 `cncopy_sqlite_locked_total` 上升。
+- **原因**:better-sqlite3 单连接同步执行,慢查询会阻塞 Node 事件循环;锁竞争多为
+  web/admin 与 gateway 写连接、或 web 与 admin 多写者短暂争用。
+- **处理**:
+  1. 看结构化日志 `service=observability` 的 `slow_query` 事件(`duration_ms` / `sql` 脱敏),
+     定位慢 SQL 与 `op` 标签。
+  2. 检查是否缺索引(大表 COUNT 采样会暴露 `cncopy_sqlite_table_rows` 异常增长)。
+  3. 确认 `busy_timeout`(5000ms)两侧一致(见 §6.2),WAL 是否被长期持有
+     (`cncopy_sqlite_db_size_bytes{file="wal"}` 持续增大 → checkpoint 滞后)。
+  4. 清理下游:download_events / download_sessions 由维护任务按留存天数清理(见 §15.3)。
+- **告警**:`SQLiteSlowQueries` / `SQLiteWALGrowth` / `TableRowsHigh`。
+
+### 15.3 大表留存清理
+
+- 维护任务新增 `prune-download-events` / `prune-download-sessions`,按留存天数删除
+  `created_at` 超窗口的行。
+- 留存天数默认 **90 天**,后台「设置 → 可观测性与数据留存」在线调整
+  (`observability.download_event_retention_days` / `observability.download_session_retention_days`);
+  env `MAINTENANCE_EVENT_RETENTION_DAYS` / `MAINTENANCE_SESSION_RETENTION_DAYS` 兜底。
+- 大表 `download_events` 行数由 `cncopy_sqlite_table_rows` 观测,超过 100 万行触发
+  `TableRowsHigh` 告警。
 
 ## 16. 站点定义包导入失败
 
