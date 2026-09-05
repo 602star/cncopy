@@ -5,7 +5,7 @@ import { umamiConfigFor } from '@cncopy/site-config';
 import { buildSiteJsonLd, buildPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
 import { isPreviewRequest } from '@/lib/site-context';
 import { AdSlotKey } from '@cncopy/shared';
-import { themeToCssVars, themeDarkToCssVars, parseTheme } from '@cncopy/ui';
+import { themeToCssVars, themeDarkToCssVars, parseTheme, ToastContainer } from '@cncopy/ui';
 import AdSlot from './AdSlot';
 import BackToTop from './BackToTop';
 import { BrandLogo } from './BrandLogo';
@@ -71,6 +71,8 @@ export default async function SiteShell({
   return (
     <div className="flex min-h-screen flex-col">
       <style dangerouslySetInnerHTML={{ __html: themeStyle }} />
+      {/* 全局 Toast 容器（复制校验值/直链等操作反馈，此前仅调 showToast 未挂容器） */}
+      <ToastContainer />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

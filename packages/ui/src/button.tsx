@@ -7,6 +7,8 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
+  /** 优先接收焦点的标记（弹窗打开时自动聚焦，见 use-dialog）。 */
+  'data-autofocus'?: boolean;
   children: ReactNode;
 }
 
