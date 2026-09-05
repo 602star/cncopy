@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Tailwind v4 默认不扫描 node_modules;UI 包(@cncopy/ui)的类需显式引入。 */
+@source "../../../packages/ui/src";
+
 @theme {
   /* 默认主题色 (CSS 变量形式，运行时由 site.theme_json 覆盖)。
      期刊风:奶油纸底 + 墨色文字 + 钴蓝主色 + 信号橙强调。 */

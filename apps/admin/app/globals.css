@@ -1,6 +1,14 @@
 @import "tailwindcss";
 
 /*
+ * Tailwind v4 默认不扫描 node_modules(pnpm workspace 中 @cncopy/ui
+ * 对本应用是外部依赖)。UI 包组件里的工具类必须显式 @source 引入,
+ * 否则 Modal/Drawer 的任意值类(sm:max-w-[min(576px,92vw)] 等)不会
+ * 生成,导致弹窗失去宽度约束直接全屏。
+ */
+@source "../../../packages/ui/src";
+
+/*
  * 档案风设计系统(后台)。
  * 关键:将 Tailwind 默认冷灰 gray 色板整体映射到 stone 暖灰,
  * 使全站 text-gray-900 / border-gray-200 / bg-gray-50 等硬编码色自动变档案风,
