@@ -48,15 +48,11 @@ if [ ! -f data/cncopy.db ]; then
   info "  Database ready."
 fi
 
-# ---- 检查 Go 网关 ----
+# ---- 构建 Go 网关(每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
 GATEWAY_BUILT=false
 if command -v go >/dev/null 2>&1; then
-  if [ ! -f apps/download-gateway/bin/gateway ]; then
-    info "Building Go download gateway..."
-    (cd apps/download-gateway && mkdir -p bin && go build -o bin/gateway ./cmd/gateway) && GATEWAY_BUILT=true
-  else
-    GATEWAY_BUILT=true
-  fi
+  info "Building Go download gateway..."
+  (cd apps/download-gateway && mkdir -p bin && go build -o bin/gateway ./cmd/gateway) && GATEWAY_BUILT=true
 else
   warn "Go not found — download-gateway will not be available."
   warn "  Install Go 1.26.x from https://go.dev/dl/"

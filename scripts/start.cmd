@@ -60,26 +60,22 @@ if not exist data\cncopy.db (
     call pnpm --filter @cncopy/db seed
 )
 
-rem ---- check Go gateway ----
+rem ---- build Go gateway (每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
 set GATEWAY_OK=0
 where go >nul 2>nul
 if errorlevel 1 (
     echo  [WARN] Go not found - download-gateway will not be available.
 ) else (
-    if not exist apps\download-gateway\bin\gateway.exe (
-        echo  [BUILD] Building Go download gateway ...
-        cd apps\download-gateway
-        if not exist bin mkdir bin
-        go build -o bin\gateway.exe ./cmd/gateway
-        if errorlevel 1 (
-            echo  [WARN] Gateway build failed. Skipping.
-        ) else (
-            set GATEWAY_OK=1
-        )
-        cd /d "%~dp0.."
+    echo  [BUILD] Building Go download gateway ...
+    cd apps\download-gateway
+    if not exist bin mkdir bin
+    go build -o bin\gateway.exe ./cmd/gateway
+    if errorlevel 1 (
+        echo  [WARN] Gateway build failed. Skipping.
     ) else (
         set GATEWAY_OK=1
     )
+    cd /d "%~dp0.."
 )
 
 rem ---- open browser after ~8s delay ----

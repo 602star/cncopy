@@ -80,23 +80,23 @@ if (-not (Test-Path "data\cncopy.db")) {
     pnpm --filter @cncopy/db seed
 }
 
-# ---- Check Go gateway ----
+# ---- Build Go gateway (每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
 $GatewayBuilt = $false
 if (Get-Command go -ErrorAction SilentlyContinue) {
-    if (-not (Test-Path "apps\download-gateway\bin\gateway.exe")) {
-        Write-Host " [BUILD] Building Go download gateway..." -ForegroundColor Yellow
-        Push-Location "apps\download-gateway"
-        try {
-            New-Item -ItemType Directory -Force -Path bin | Out-Null
-            go build -o bin\gateway.exe ./cmd/gateway
+    Write-Host " [BUILD] Building Go download gateway..." -ForegroundColor Yellow
+    Push-Location "apps\download-gateway"
+    try {
+        New-Item -ItemType Directory -Force -Path bin | Out-Null
+        go build -o bin\gateway.exe ./cmd/gateway
+        if ($LASTEXITCODE -eq 0) {
             $GatewayBuilt = $true
-        } catch {
-            Write-Host " [WARN] Go gateway build failed: $_" -ForegroundColor Yellow
+        } else {
+            Write-Host " [WARN] Go gateway build failed (exit $LASTEXITCODE)." -ForegroundColor Yellow
         }
-        Pop-Location
-    } else {
-        $GatewayBuilt = $true
+    } catch {
+        Write-Host " [WARN] Go gateway build failed: $_" -ForegroundColor Yellow
     }
+    Pop-Location
 } else {
     Write-Host " [WARN] Go not found — download-gateway will not be available." -ForegroundColor Yellow
     Write-Host "        Install Go 1.26.x from https://go.dev/dl/" -ForegroundColor Yellow
