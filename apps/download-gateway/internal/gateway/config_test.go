@@ -52,6 +52,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.CPUThrottleRatio != 0.5 {
 		t.Errorf("CPUThrottleRatio = %f, want 0.5", cfg.CPUThrottleRatio)
 	}
+	if !cfg.NodeSelfReport {
+		t.Errorf("NodeSelfReport = false, want true (同机直写默认开启)")
+	}
 }
 
 func TestLoadConfigOverrides(t *testing.T) {

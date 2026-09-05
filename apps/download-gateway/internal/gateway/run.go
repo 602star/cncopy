@@ -126,6 +126,13 @@ func Run() {
 		go reporter.Run(mainCtx)
 	}
 
+	// 同机直写心跳/指标(默认开启;跨机部署通过 NODE_SELF_REPORT=false 关闭)。
+	// 复用 ticketDB 读写连接,使同机 gateway 稳定出现在 admin 节点列表。
+	if cfg.NodeSelfReport {
+		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.ticketDB, gw.metrics, cfg.CacheRoot)
+		go selfReporter.Run(mainCtx)
+	}
+
 	// 优雅退出:SIGINT / SIGTERM 触发 drain。
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)

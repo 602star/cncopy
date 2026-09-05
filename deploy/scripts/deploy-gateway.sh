@@ -132,6 +132,14 @@ GATEWAY_PORT=8080
 # GEOIP_CITY_DB=/opt/cncopy/data/GeoLite2-City.mmdb
 # 可选 GeoIP ASN 库(GeoLite2-ASN.mmdb;为空则禁用「运营商/ASN」统计)
 # GEOIP_ASN_DB=/opt/cncopy/data/GeoLite2-ASN.mmdb
+
+# 独立节点部署:关闭同机直写心跳/指标(跨机无法直写控制库),改用 METRICS_REPORT_URL 上报。
+# 若本 gateway 与 web/admin 同机共享控制库,保持 true 即可自动纳入节点列表。
+NODE_SELF_REPORT=false
+# 指标上报地址(独立节点通过 Router API 上报;同机直写时可为空)
+# METRICS_REPORT_URL=https://admin.example.cn/api/router/metrics
+# 本节点对外地址(供 Router 决策与节点列表展示)
+NODE_ENDPOINT=
 EOF
 
 # 安装脚本

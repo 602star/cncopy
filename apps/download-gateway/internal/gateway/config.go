@@ -11,31 +11,33 @@ import (
 
 // Config 汇总下载网关所需的全部配置(依据 V1_IMPLEMENTATION_PLAN.md §22 与 .env.example)。
 type Config struct {
-	Port                   int           // GATEWAY_PORT,默认 8080
-	MgmtPort               int           // GATEWAY_MGMT_PORT,管理端口,默认 0=禁用(单端口模式)
-	DatabaseURL            string        // GATEWAY_DATABASE_URL,必填(控制库,只读访问)
-	TicketSigningSecret    string        // TICKET_SIGNING_SECRET,必填(须与 web/admin 一致)
-	CacheRoot              string        // CACHE_ROOT,默认 /var/cache/release-gateway
-	CacheMetaDB            string        // CACHE_META_DB,默认 <CacheRoot>/cache.db
-	CachePolicyConfig      string        // CACHE_POLICY_CONFIG,可选(空=内置默认策略)
-	UploadRoot             string        // UPLOAD_ROOT,手动上传资产根目录,默认 ./data/uploads
-	TrustedGitHubHosts     []string      // TRUSTED_GITHUB_HOSTS,逗号分隔,有默认值
-	NodeID                 string        // NODE_ID,网关节点标识(用于指标上报),默认 gw-01
-	MetricsReportURL       string        // METRICS_REPORT_URL,Router API 地址(为空则不上报)
-	InternalToken          string        // INTERNAL_TOKEN,内部 API 鉴权密钥(为空则禁用内部 API)
-	MaxConcurrentDownloads int           // GATEWAY_MAX_CONCURRENT_DOWNLOADS,下载并发上限,默认 0=不限
-	CPUHighThreshold       int           // GATEWAY_CPU_HIGH_THRESHOLD,CPU 高水位(百分比),默认 80
-	CPULowThreshold        int           // GATEWAY_CPU_LOW_THRESHOLD,CPU 低水位(百分比),默认 60
-	CPUThrottleRatio       float64       // GATEWAY_CPU_THROTTLE_RATIO,CPU 超阈值时下载并发降至该比例,默认 0.5
-	EventQueueSize         int           // EVENT_QUEUE_SIZE,下载事件队列容量,默认 4096
-	EventBatchSize         int           // EVENT_BATCH_SIZE,每批落库事件数,默认 512
-	EventFlushInterval     time.Duration // EVENT_FLUSH_INTERVAL,事件 flush 间隔,默认 1s
-	HitFlushInterval       time.Duration // HIT_FLUSH_INTERVAL,命中统计 flush 间隔,默认 15s
-	HitMaxKeys             int           // HIT_MAX_KEYS,命中累加器键上限,默认 100000
-	GeoIPDB                string        // GEOIP_DB,GeoLite2-Country.mmdb 路径(可选,为空则禁用国家统计)
-	GeoIPCityDB            string        // GEOIP_CITY_DB,GeoLite2-City.mmdb 路径(可选,为空则禁用城市统计)
-	GeoIPASNDB             string        // GEOIP_ASN_DB,GeoLite2-ASN.mmdb 路径(可选,为空则禁用运营商统计)
-	AllowLocalDownloadHosts bool         // GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS,默认 false;为 true 时 loopback/私有 IP/localhost 跳过 Download Host 校验(仅本地开发)
+	Port                    int           // GATEWAY_PORT,默认 8080
+	MgmtPort                int           // GATEWAY_MGMT_PORT,管理端口,默认 0=禁用(单端口模式)
+	DatabaseURL             string        // GATEWAY_DATABASE_URL,必填(控制库,只读访问)
+	TicketSigningSecret     string        // TICKET_SIGNING_SECRET,必填(须与 web/admin 一致)
+	CacheRoot               string        // CACHE_ROOT,默认 /var/cache/release-gateway
+	CacheMetaDB             string        // CACHE_META_DB,默认 <CacheRoot>/cache.db
+	CachePolicyConfig       string        // CACHE_POLICY_CONFIG,可选(空=内置默认策略)
+	UploadRoot              string        // UPLOAD_ROOT,手动上传资产根目录,默认 ./data/uploads
+	TrustedGitHubHosts      []string      // TRUSTED_GITHUB_HOSTS,逗号分隔,有默认值
+	NodeID                  string        // NODE_ID,网关节点标识(用于指标上报),默认 gw-01
+	MetricsReportURL        string        // METRICS_REPORT_URL,Router API 地址(为空则不上报)
+	NodeSelfReport          bool          // NODE_SELF_REPORT,同机直写心跳/指标(默认 true;跨机部署需关闭)
+	NodeEndpoint            string        // NODE_ENDPOINT,本节点对外地址(同机直写时写入 gateway_nodes.endpoint)
+	InternalToken           string        // INTERNAL_TOKEN,内部 API 鉴权密钥(为空则禁用内部 API)
+	MaxConcurrentDownloads  int           // GATEWAY_MAX_CONCURRENT_DOWNLOADS,下载并发上限,默认 0=不限
+	CPUHighThreshold        int           // GATEWAY_CPU_HIGH_THRESHOLD,CPU 高水位(百分比),默认 80
+	CPULowThreshold         int           // GATEWAY_CPU_LOW_THRESHOLD,CPU 低水位(百分比),默认 60
+	CPUThrottleRatio        float64       // GATEWAY_CPU_THROTTLE_RATIO,CPU 超阈值时下载并发降至该比例,默认 0.5
+	EventQueueSize          int           // EVENT_QUEUE_SIZE,下载事件队列容量,默认 4096
+	EventBatchSize          int           // EVENT_BATCH_SIZE,每批落库事件数,默认 512
+	EventFlushInterval      time.Duration // EVENT_FLUSH_INTERVAL,事件 flush 间隔,默认 1s
+	HitFlushInterval        time.Duration // HIT_FLUSH_INTERVAL,命中统计 flush 间隔,默认 15s
+	HitMaxKeys              int           // HIT_MAX_KEYS,命中累加器键上限,默认 100000
+	GeoIPDB                 string        // GEOIP_DB,GeoLite2-Country.mmdb 路径(可选,为空则禁用国家统计)
+	GeoIPCityDB             string        // GEOIP_CITY_DB,GeoLite2-City.mmdb 路径(可选,为空则禁用城市统计)
+	GeoIPASNDB              string        // GEOIP_ASN_DB,GeoLite2-ASN.mmdb 路径(可选,为空则禁用运营商统计)
+	AllowLocalDownloadHosts bool          // GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS,默认 false;为 true 时 loopback/私有 IP/localhost 跳过 Download Host 校验(仅本地开发)
 }
 
 const (
@@ -44,6 +46,7 @@ const (
 	defaultUploadRoot             = "./data/uploads"
 	defaultTrustedHosts           = "github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com"
 	defaultNodeID                 = "gw-01"
+	defaultNodeSelfReport         = true
 	defaultCPUHighThreshold       = 80
 	defaultCPULowThreshold        = 60
 	defaultCPUThrottleRatio       = 0.5
@@ -133,6 +136,15 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 
 	// METRICS_REPORT_URL(可选,为空则不上报)
 	cfg.MetricsReportURL = strings.TrimSpace(getenv("METRICS_REPORT_URL"))
+
+	// NODE_SELF_REPORT(同机直写心跳/指标,默认 true)
+	cfg.NodeSelfReport = defaultNodeSelfReport
+	if s := strings.TrimSpace(getenv("NODE_SELF_REPORT")); s != "" {
+		cfg.NodeSelfReport = parseBoolEnv(s)
+	}
+
+	// NODE_ENDPOINT(同机直写时写入 gateway_nodes.endpoint;为空则用 "localhost")
+	cfg.NodeEndpoint = strings.TrimSpace(getenv("NODE_ENDPOINT"))
 
 	// INTERNAL_TOKEN(可选,为空则内部 API 不可用)
 	cfg.InternalToken = getenv("INTERNAL_TOKEN")
