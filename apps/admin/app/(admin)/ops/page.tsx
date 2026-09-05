@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { Button, Card, ConfirmDialog, Skeleton, showToast } from '@cncopy/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Card, ConfirmDialog, Modal, Skeleton, showToast } from '@cncopy/ui';
 import { PageHeader } from '../_components/PageHeader';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { apiGet, apiPost, messageForError } from '@/lib/api-client';
 
 interface Snapshot {
   name: string;
@@ -29,6 +29,10 @@ export default function OpsPage() {
   const [backingUp, setBackingUp] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<Snapshot | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function load() {
     setLoading(true);
@@ -41,6 +45,11 @@ export default function OpsPage() {
       setLoading(false);
     }
   }
+
+  // 首次进入页面即加载快照列表，避免需要手动刷新才显示。
+  useEffect(() => {
+    void load();
+  }, []);
 
   async function createBackup() {
     setBackingUp(true);
@@ -69,6 +78,62 @@ export default function OpsPage() {
     }
   }
 
+  /** 导出:下载快照文件到本地(浏览器另存为)。 */
+  async function downloadSnapshot(s: Snapshot) {
+    try {
+      const res = await fetch(`/api/backup/${encodeURIComponent(s.name)}`, { method: 'GET' });
+      if (res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
+      if (!res.ok) {
+        let msg = '导出失败';
+        try {
+          const b = (await res.json()) as { message?: string; error?: string };
+          msg = b.message ?? b.error ?? msg;
+        } catch {
+          // 忽略非 JSON 错误体。
+        }
+        showToast(msg, 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = s.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('快照已导出', 'success');
+    } catch (e) {
+      showToast(messageForError(e, '导出失败'), 'error');
+    }
+  }
+
+  /** 导入:上传 .db 文件落为一条新快照(不自动恢复,恢复仍需在列表中二次确认)。 */
+  async function confirmImport() {
+    if (!importFile) return;
+    setImporting(true);
+    try {
+      const form = new FormData();
+      form.append('file', importFile);
+      const snapshot = await apiPost<Snapshot>('/api/backup/import', undefined, {
+        method: 'POST',
+        body: form,
+      });
+      showToast(`快照已导入:${snapshot?.name ?? '完成'}`, 'success');
+      setImportOpen(false);
+      setImportFile(null);
+      void load();
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <div className="animate-fade-in">
       <PageHeader
@@ -83,7 +148,10 @@ export default function OpsPage() {
             <h2 className="text-sm font-semibold text-[var(--color-foreground)]">数据库快照</h2>
             <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">使用 SQLite 在线备份(WAL 一致快照)</p>
           </div>
-          <Button loading={backingUp} onClick={() => void createBackup()}>立即备份</Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setImportOpen(true)}>导入快照</Button>
+            <Button loading={backingUp} onClick={() => void createBackup()}>立即备份</Button>
+          </div>
         </div>
       </Card>
 
@@ -111,7 +179,10 @@ export default function OpsPage() {
                     <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{formatBytes(s.size)}</td>
                     <td className="py-2 pr-4 text-xs text-[var(--color-muted-foreground)]">{new Date(s.created_at).toLocaleString('zh-CN')}</td>
                     <td className="py-2">
-                      <Button size="sm" variant="outline" onClick={() => setRestoreTarget(s)}>恢复</Button>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" onClick={() => void downloadSnapshot(s)}>导出</Button>
+                        <Button size="sm" variant="secondary" onClick={() => setRestoreTarget(s)}>恢复</Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -130,6 +201,49 @@ export default function OpsPage() {
         onConfirm={() => void confirmRestore()}
         onCancel={() => setRestoreTarget(null)}
       />
+
+      <Modal
+        open={importOpen}
+        onClose={() => {
+          setImportOpen(false);
+          setImportFile(null);
+        }}
+        title="导入快照"
+        description="上传一个快照 .db 文件,校验通过后会作为新快照出现在列表中,不会自动恢复。"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">快照文件(.db)</label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".db,application/octet-stream"
+              onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+              className="block w-full text-xs text-[var(--color-muted-foreground)]"
+            />
+          </div>
+          {importFile && (
+            <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] p-3 text-sm">
+              <p className="font-medium text-[var(--color-foreground)]">{importFile.name}</p>
+              <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">大小:{formatBytes(importFile.size)}</p>
+            </div>
+          )}
+          <div className="flex justify-end gap-3">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setImportOpen(false);
+                setImportFile(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button disabled={!importFile} loading={importing} onClick={() => void confirmImport()}>
+              导入
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
