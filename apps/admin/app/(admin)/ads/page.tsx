@@ -477,7 +477,7 @@ export default function AdsPage() {
       )}
 
       {/* Campaign Form Modal */}
-      <Modal open={showCampaignForm} onClose={() => setShowCampaignForm(false)} title={editingCampaign ? `编辑活动 — ${editingCampaign.name}` : '新建广告活动'} footer={<><Button variant="ghost" onClick={() => setShowCampaignForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitCampaign()}>{editingCampaign ? '保存' : '创建'}</Button></>}>
+      <Modal open={showCampaignForm} onClose={() => setShowCampaignForm(false)} title={editingCampaign ? `编辑活动 — ${editingCampaign.name}` : '新建广告活动'} size="lg" footer={<><Button variant="ghost" onClick={() => setShowCampaignForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitCampaign()}>{editingCampaign ? '保存' : '创建'}</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="活动名称" value={campaignForm.name} error={campaignErrors.name} onChange={(e) => setCampaignForm({ ...campaignForm, name: e.target.value })} />
           <Input label="目标 URL" value={campaignForm.target_url} error={campaignErrors.target_url} onChange={(e) => setCampaignForm({ ...campaignForm, target_url: e.target.value })} placeholder="https://…" />
@@ -503,7 +503,7 @@ export default function AdsPage() {
       </Modal>
 
       {/* Placement Form Modal */}
-      <Modal open={showPlacementForm} onClose={() => setShowPlacementForm(false)} title={editingPlacement ? '编辑投放' : '新建广告位投放'} footer={<><Button variant="ghost" onClick={() => setShowPlacementForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitPlacement()}>{editingPlacement ? '保存' : '创建'}</Button></>}>
+      <Modal open={showPlacementForm} onClose={() => setShowPlacementForm(false)} title={editingPlacement ? '编辑投放' : '新建广告位投放'} size="lg" footer={<><Button variant="ghost" onClick={() => setShowPlacementForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitPlacement()}>{editingPlacement ? '保存' : '创建'}</Button></>}>
         <PlacementFormFields
           form={placementForm}
           setForm={setPlacementForm}
@@ -515,7 +515,7 @@ export default function AdsPage() {
       </Modal>
 
       {/* Slot Form Modal */}
-      <Modal open={showSlotForm} onClose={() => setShowSlotForm(false)} title={editingSlot ? `编辑广告位 — ${editingSlot.name}` : '编辑广告位'} footer={<><Button variant="ghost" onClick={() => setShowSlotForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitSlot()}>保存</Button></>}>
+      <Modal open={showSlotForm} onClose={() => setShowSlotForm(false)} title={editingSlot ? `编辑广告位 — ${editingSlot.name}` : '编辑广告位'} size="lg" footer={<><Button variant="ghost" onClick={() => setShowSlotForm(false)}>取消</Button><Button loading={busy} onClick={() => void submitSlot()}>保存</Button></>}>
         <SlotFormFields form={slotForm} setForm={setSlotForm} errors={slotErrors} />
       </Modal>
 

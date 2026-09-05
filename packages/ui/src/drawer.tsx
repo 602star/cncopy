@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useDialogLifecycle } from './use-dialog';
 
 type DrawerWidth = 'sm' | 'md' | 'lg' | 'xl';
@@ -20,11 +20,15 @@ interface DrawerProps {
   className?: string;
 }
 
+/**
+ * 抽屉宽度令牌(响应式):手机全宽,桌面固定档宽。
+ * sm 384 / md 448 / lg 512 / xl 640。
+ */
 const WIDTH_CLASS: Record<DrawerWidth, string> = {
-  sm: 'max-w-sm',
-  md: 'max-w-md',
-  lg: 'max-w-lg',
-  xl: 'max-w-xl',
+  sm: 'w-full sm:max-w-sm',
+  md: 'w-full sm:max-w-md',
+  lg: 'w-full sm:max-w-lg',
+  xl: 'w-full sm:max-w-xl',
 };
 
 /**
@@ -44,6 +48,7 @@ export function Drawer({
   className = '',
 }: DrawerProps) {
   const { mounted, visible, panelRef } = useDialogLifecycle(open, onClose);
+  const titleId = useRef(`drawer-title-${Math.random().toString(36).slice(2)}`).current;
   if (!mounted) return null;
 
   return (
@@ -58,24 +63,24 @@ export function Drawer({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`flex h-full w-full ${WIDTH_CLASS[width]} flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-card-background)] shadow-xl transition-transform duration-150 ease-out focus:outline-none ${
+        className={`flex h-full ${WIDTH_CLASS[width]} flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-card-background)] shadow-xl transition-transform duration-150 ease-out focus:outline-none sm:border-l ${
           visible ? 'translate-x-0' : 'translate-x-full'
         } ${className}`}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? 'drawer-title' : undefined}
+        aria-labelledby={title ? titleId : undefined}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--color-border)] px-6 py-4">
-            <div className="min-w-0">
-              {title && (
-                <h2 id="drawer-title" className="truncate text-lg font-semibold text-[var(--color-foreground)]">
-                  {title}
-                </h2>
-              )}
-              {description && (
-                <p className="mt-0.5 text-sm text-[var(--color-muted-foreground)]">{description}</p>
-              )}
-            </div>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--color-border)] px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            {title && (
+              <h2 id={titleId} className="truncate text-lg font-semibold text-[var(--color-foreground)]">
+                {title}
+              </h2>
+            )}
+            {description && (
+              <p className="mt-0.5 text-sm text-[var(--color-muted-foreground)]">{description}</p>
+            )}
+          </div>
             <button
               onClick={onClose}
               aria-label="关闭"
@@ -86,9 +91,9 @@ export function Drawer({
               </svg>
             </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
         {footer && (
-          <div className={`flex shrink-0 items-center gap-3 border-t border-[var(--color-border)] bg-[var(--color-background)] px-6 py-4 ${footerClassName}`}>
+          <div className={`flex shrink-0 items-center gap-3 border-t border-[var(--color-border)] bg-[var(--color-background)] px-5 py-4 sm:px-6 ${footerClassName}`}>
             {footer}
           </div>
         )}

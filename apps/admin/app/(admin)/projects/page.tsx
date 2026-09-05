@@ -225,7 +225,7 @@ export default function ProjectsPage() {
         }
       />
 
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="新建项目" footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={saving} onClick={createProject}>创建</Button></>}>
+      <Modal open={showForm} onClose={() => setShowForm(false)} title="新建项目" size="lg" footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={saving} onClick={createProject}>创建</Button></>}>
         <form onSubmit={createProject} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="项目 Key" value={form.key} error={errors.key} onChange={(e) => setForm({ ...form, key: e.target.value })} required placeholder="my-project" />
@@ -237,7 +237,7 @@ export default function ProjectsPage() {
       </Modal>
 
       {/* 编辑弹窗 */}
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑项目 — ${editing?.name ?? ''}`} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={() => void saveEdit()}>保存</Button></>}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑项目 — ${editing?.name ?? ''}`} size="lg" footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={() => void saveEdit()}>保存</Button></>}>
         {editForm && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="项目 Key" value={editForm.key} error={editErrors.key} onChange={(e) => setEditForm({ ...editForm, key: e.target.value })} />

@@ -221,7 +221,7 @@ export default function PanPage() {
 
       <Tabs items={tabs} activeKey={tab} onChange={(k) => setTab(k as TabKey)} className="mb-4" />
 
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑分发 #${editing?.id ?? ''}`} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={saveEdit}>保存</Button></>}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑分发 #${editing?.id ?? ''}`} size="lg" footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={saveEdit}>保存</Button></>}>
         {editing && (<div className="grid gap-3 sm:grid-cols-2"><Input label="网盘分享链接" value={editing.url} onChange={(e) => setEditing({ ...editing, url: e.target.value })} placeholder="https://pan.quark.cn/s/..." /><Input label="提取码" value={editing.access_code} onChange={(e) => setEditing({ ...editing, access_code: e.target.value })} placeholder="abc123" /><div><label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">网盘类型</label><select value={editing.provider} onChange={(e) => setEditing({ ...editing, provider: e.target.value })} className="w-full rounded border border-[var(--color-border)] px-3 py-2 text-sm">{providerOptions()}</select></div></div>)}
       </Modal>
 

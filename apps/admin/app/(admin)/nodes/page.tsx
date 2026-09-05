@@ -230,7 +230,7 @@ export default function NodesPage() {
       )}
 
       {/* 表单弹窗 */}
-      <Modal open={showForm} onClose={() => setShowForm(false)} title={editing ? `编辑节点 — ${editing.name}` : '添加节点'} footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={busy} onClick={() => void submit()}>{editing ? '保存' : '添加'}</Button></>}>
+      <Modal open={showForm} onClose={() => setShowForm(false)} title={editing ? `编辑节点 — ${editing.name}` : '添加节点'} size="lg" footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={busy} onClick={() => void submit()}>{editing ? '保存' : '添加'}</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="节点 ID" value={form.node_id} error={errors.node_id} onChange={(e) => setForm({ ...form, node_id: e.target.value })} placeholder="node-sh-01" disabled={!!editing} />
           <Input label="名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="上海节点" />
