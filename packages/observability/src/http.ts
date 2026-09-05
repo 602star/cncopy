@@ -38,6 +38,22 @@ const inflight = registerOrReuse<Gauge>(
     }),
 );
 
+const searchDuration = registerOrReuse<Histogram>(
+  'cncopy_search_duration_seconds',
+  () =>
+    new Histogram({
+      name: 'cncopy_search_duration_seconds',
+      help: 'Search request duration in seconds, split by FTS5 vs LIKE fallback path.',
+      labelNames: ['service', 'path'] as const,
+      buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+    }),
+);
+
+/** 观测一次搜索请求延迟，按检索路径分桶（FTS5 / LIKE 回退）。 */
+export function observeSearchDuration(service: string, path: 'fts' | 'like', durationMs: number): void {
+  searchDuration.observe({ service, path }, durationMs / 1000);
+}
+
 /** 路由标签：把动态路径段归一化，避免标签基数爆炸（/api/releases/123 → /api/releases/:id）。 */
 export function normalizeRoute(path: string): string {
   const clean = path.split('?')[0] ?? path;

@@ -93,6 +93,22 @@ export function setSyncJobs(service: string, status: string, n: number): void {
   syncJobsGauge.set({ service, status }, n);
 }
 
+/** 限流拒绝 counter（按用途：redeem/…）。 */
+const rateLimitedTotal = registerOrReuse<Counter>(
+  'cncopy_rate_limited_total',
+  () =>
+    new Counter({
+      name: 'cncopy_rate_limited_total',
+      help: 'Requests rejected by in-memory rate limiting.',
+      labelNames: ['service', 'purpose'] as const,
+    }),
+);
+
+/** 记录一次限流拒绝（滥用/攻击信号）。 */
+export function recordRateLimited(service: string, purpose: string): void {
+  rateLimitedTotal.inc({ service, purpose });
+}
+
 /** 记录一次事件 flush 尝试的结果（成功 / 失败）。 */
 export function recordEventFlush(service: string, outcome: 'success' | 'failed'): void {
   eventFlushTotal.inc({ service, outcome });

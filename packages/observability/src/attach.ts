@@ -11,6 +11,7 @@ import { instrumentDb, reportDbSize } from './sqlite';
 import { sampleTableRows } from './tables';
 import { refreshSlowQueryThreshold } from './threshold';
 import { enableDefaultMetrics } from './process';
+import { setAppInfo } from './appinfo';
 
 /** 后台采样间隔（毫秒）。默认 60s，可 env 覆盖。 */
 const SAMPLE_INTERVAL_MS_DEFAULT = 60_000;
@@ -47,6 +48,8 @@ export function attachObservability(
 
   // 进程级默认指标（CPU/内存/事件循环/GC/句柄）——只在首次装配时启用，幂等。
   enableDefaultMetrics();
+  // 应用版本信息（version/commit 从 env 注入）。
+  setAppInfo(service);
 
   if (opts.enableSampling === false) return db;
 

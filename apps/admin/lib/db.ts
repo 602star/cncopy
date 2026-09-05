@@ -1,5 +1,5 @@
-import { createPool, resolveDbFile, createDb, settings, eq } from '@cncopy/db';
-import { attachObservability } from '@cncopy/observability';
+import { createPool, resolveDbFile, createDb, settings, eq, syncJobs } from '@cncopy/db';
+import { attachObservability, setSyncJobs } from '@cncopy/observability';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -28,6 +28,22 @@ export function getPool(): Pool {
     g.__cncopyAdminPool = attachObservability(pool, 'admin', {
       readSetting,
       dbPath: resolveDbFile(),
+      // 同步任务队列深度（按 status），供可观测性页面/Prometheus 观测积压。
+      onSample: async () => {
+        try {
+          const db = createDb(pool);
+          const rows = await db
+            .select({ status: syncJobs.status })
+            .from(syncJobs);
+          const counts: Record<string, number> = {};
+          for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
+          for (const [status, n] of Object.entries(counts)) {
+            setSyncJobs('admin', status, n);
+          }
+        } catch {
+          // best-effort：sync_jobs 表不存在或查询失败不影响观测循环。
+        }
+      },
     });
   }
   return g.__cncopyAdminPool;

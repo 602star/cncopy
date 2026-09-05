@@ -4,6 +4,10 @@ import Database from 'better-sqlite3';
 import { instrumentDb, rawPrepare } from './sqlite';
 import { sampleTableRows } from './tables';
 import { observabilitySnapshot } from './snapshot';
+import { recordRateLimited, setSyncJobs } from './gauges';
+import { setAppInfo } from './appinfo';
+import { observeSearchDuration } from './http';
+import { getRegistry } from './registry';
 
 test('锁竞争指标带 op 标签，不产生空 op 脏数据', async () => {
   const db = instrumentDb(new Database(':memory:'), 'locktest');
@@ -47,4 +51,20 @@ test('rawPrepare 返回原始 prepare，可正常查询', () => {
   const row = raw('SELECT COUNT(*) AS c FROM t').get() as { c: number };
   assert.equal(row.c, 0);
   db.close();
+});
+
+test('新增指标：限流拒绝 / app info / 搜索分桶均可注册并设值', async () => {
+  recordRateLimited('web', 'redeem');
+  recordRateLimited('web', 'redeem');
+  setSyncJobs('admin', 'pending', 3);
+  setAppInfo('web', { version: '1.2.3', commit: 'abc123' });
+  observeSearchDuration('web', 'fts', 12.5);
+  observeSearchDuration('web', 'like', 80);
+
+  const text = await getRegistry().metrics();
+  assert.match(text, /cncopy_rate_limited_total\{service="web",purpose="redeem"\} 2/);
+  assert.match(text, /cncopy_sync_jobs\{service="admin",status="pending"\} 3/);
+  assert.match(text, /cncopy_app_info\{service="web",version="1\.2\.3",commit="abc123"\} 1/);
+  assert.match(text, /cncopy_search_duration_seconds_count\{service="web",path="fts"\} 1/);
+  assert.match(text, /cncopy_search_duration_seconds_count\{service="web",path="like"\} 1/);
 });
