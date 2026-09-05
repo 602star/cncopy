@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Card, Badge, Button, Select, showToast, ToastContainer } from '@cncopy/ui';
+import { Card, Badge, Button, Pagination, Select, Table, showToast } from '@cncopy/ui';
 import { apiGet, apiPatch, apiPost } from '@/lib/api-client';
+import { PageHeader } from '../../_components/PageHeader';
 
 interface CodeItem {
   id: number;
@@ -39,8 +40,11 @@ export default function RedeemBatchDetail() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
+
+  const PAGE_SIZE = 20;
 
   useEffect(() => {
     let active = true;
@@ -85,7 +89,7 @@ export default function RedeemBatchDetail() {
 
   function toggleSelectPage() {
     setSelected((prev) => {
-      const pageIds = filteredCodes.map((c) => c.id);
+      const pageIds = pagedCodes.map((c) => c.id);
       const allSelected = pageIds.length > 0 && pageIds.every((id) => prev.has(id));
       const next = new Set(prev);
       for (const id of pageIds) {
@@ -125,6 +129,11 @@ export default function RedeemBatchDetail() {
     return list;
   })();
 
+  // 分页:避免大批次(最多 5000 码)一次性全量渲染。
+  const totalPages = Math.max(1, Math.ceil(filteredCodes.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedCodes = filteredCodes.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   const scopeStats = (() => {
     const map = new Map<string, { label: string; count: number; used: number }>();
     for (const c of codes) {
@@ -146,65 +155,58 @@ export default function RedeemBatchDetail() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => router.push('/redeem')}
-              className="bg-gray-100 text-xs text-gray-600 hover:bg-gray-200"
-            >
-              ← 返回
-            </Button>
-            <h1 className="text-2xl font-bold text-gray-900">
-              {batch?.name ?? '批次详情'}
-            </h1>
-          </div>
-          <p className="mt-1 text-sm text-gray-500">
-            批次 #{batchId} · 兑换码 scope 详情
-          </p>
-        </div>
-        <Button variant="secondary" onClick={exportCsv}>导出 CSV</Button>
-      </div>
+      <PageHeader
+        title={batch?.name ?? '批次详情'}
+        description={`批次 #${batchId} · 兑换码 scope 详情`}
+        back={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => router.push('/redeem')}
+          >
+            ← 返回
+          </Button>
+        }
+        actions={<Button variant="secondary" onClick={exportCsv}>导出 CSV</Button>}
+      />
 
       {loading ? (
-        <Card>
-          <p className="py-8 text-center text-gray-500">加载中…</p>
-        </Card>
+        <Card><Table columns={[]} data={[]} loading /></Card>
       ) : !batch ? (
         <Card>
-          <p className="py-8 text-center text-gray-500">批次不存在</p>
+          <p className="py-8 text-center text-[var(--color-muted-foreground)]">批次不存在</p>
         </Card>
       ) : (
         <>
           {/* 批次概览 */}
           <div className="mb-6 grid gap-4 sm:grid-cols-5">
             <Card>
-              <p className="text-sm text-gray-500">码总数</p>
-              <p className="mt-1 text-2xl font-bold text-gray-900">
+              <p className="text-sm text-[var(--color-muted-foreground)]">码总数</p>
+              <p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">
                 {batch.quantity}
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-gray-500">已使用</p>
-              <p className="mt-1 text-2xl font-bold text-blue-600">
+              <p className="text-sm text-[var(--color-muted-foreground)]">已使用</p>
+              <p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">
                 {totalUsed}
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-gray-500">可用总量</p>
-              <p className="mt-1 text-2xl font-bold text-gray-900">
+              <p className="text-sm text-[var(--color-muted-foreground)]">可用总量</p>
+              <p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">
                 {totalMax || '∞'}
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-gray-500">活跃码</p>
-              <p className="mt-1 text-2xl font-bold text-green-600">
+              <p className="text-sm text-[var(--color-muted-foreground)]">活跃码</p>
+              <p className="mt-1 text-2xl font-bold text-[var(--color-success)]">
                 {activeCount}
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-gray-500">已耗尽</p>
-              <p className="mt-1 text-2xl font-bold text-orange-600">
+              <p className="text-sm text-[var(--color-muted-foreground)]">已耗尽</p>
+              <p className="mt-1 text-2xl font-bold text-[var(--color-warning)]">
                 {exhaustedCount}
               </p>
             </Card>
@@ -213,22 +215,22 @@ export default function RedeemBatchDetail() {
           {/* Scope 分布 */}
           {scopeStats.length > 0 && (
             <Card className="mb-6">
-              <h3 className="mb-3 text-sm font-semibold text-gray-700">
+              <h3 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">
                 Scope 分布
               </h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {scopeStats.map(([name, stat]) => (
                   <div
                     key={name}
-                    className="flex items-center justify-between rounded border border-gray-200 px-3 py-2"
+                    className="flex items-center justify-between rounded border border-[var(--color-border)] px-3 py-2"
                   >
                     <div>
                       <Badge variant="info">{stat.label}</Badge>
-                      <span className="ml-2 text-sm font-medium text-gray-700">
+                      <span className="ml-2 text-sm font-medium text-[var(--color-muted-foreground)]">
                         {name}
                       </span>
                     </div>
-                    <span className="text-sm text-gray-500">
+                    <span className="text-sm text-[var(--color-muted-foreground)]">
                       {stat.count} 码 · 已用 {stat.used}
                     </span>
                   </div>
@@ -240,18 +242,18 @@ export default function RedeemBatchDetail() {
           {/* 码列表 */}
           <Card>
             <div className="mb-3 flex flex-wrap items-center gap-3">
-              <h3 className="text-sm font-semibold text-gray-700">
+              <h3 className="text-sm font-semibold text-[var(--color-muted-foreground)]">
                 兑换码列表 ({filteredCodes.length}/{codes.length})
               </h3>
               <input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => { setQuery(e.target.value); setPage(1); }}
                 placeholder="搜索前缀"
-                className="w-48 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-48 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
               />
               <Select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
                 options={[
                   { value: 'all', label: '全部状态' },
                   { value: 'active', label: '活跃' },
@@ -261,7 +263,7 @@ export default function RedeemBatchDetail() {
               />
               {selected.size > 0 && (
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-blue-700">已选 {selected.size}</span>
+                  <span className="text-xs font-medium text-[var(--color-primary)]">已选 {selected.size}</span>
                   <Button size="sm" variant="secondary" onClick={() => void bulkSetEnabled(true)} loading={bulkLoading}>批量启用</Button>
                   <Button size="sm" variant="danger" onClick={() => void bulkSetEnabled(false)} loading={bulkLoading}>批量禁用</Button>
                   <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>清除</Button>
@@ -269,47 +271,47 @@ export default function RedeemBatchDetail() {
               )}
             </div>
             {filteredCodes.length === 0 ? (
-              <p className="py-4 text-center text-sm text-gray-500">
+              <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">
                 无匹配的兑换码
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-gray-200 text-left">
-                      <th className="pb-2 pr-3 font-medium text-gray-500">
+                    <tr className="border-b border-[var(--color-border)] text-left">
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         <input
                           type="checkbox"
-                          checked={filteredCodes.length > 0 && filteredCodes.every((c) => selected.has(c.id))}
+                          checked={pagedCodes.length > 0 && pagedCodes.every((c) => selected.has(c.id))}
                           onChange={toggleSelectPage}
                           aria-label="全选本页"
                         />
                       </th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">#</th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">#</th>
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         前缀
                       </th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         使用
                       </th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         Scope 类型
                       </th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         Scope 目标
                       </th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         有效期
                       </th>
-                      <th className="pb-2 pr-3 font-medium text-gray-500">状态</th>
-                      <th className="pb-2 font-medium text-gray-500">操作</th>
+                      <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">状态</th>
+                      <th className="pb-2 font-medium text-[var(--color-muted-foreground)]">操作</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredCodes.map((c) => (
+                    {pagedCodes.map((c) => (
                       <tr
                         key={c.id}
-                        className="border-b border-gray-100 last:border-0"
+                        className="border-b border-[var(--color-border)] last:border-0"
                       >
                         <td className="py-2 pr-3">
                           <input
@@ -319,13 +321,13 @@ export default function RedeemBatchDetail() {
                             aria-label={`选择兑换码 ${c.id}`}
                           />
                         </td>
-                        <td className="py-2 pr-3 text-gray-500">{c.id}</td>
+                        <td className="py-2 pr-3 text-[var(--color-muted-foreground)]">{c.id}</td>
                         <td className="py-2 pr-3">
-                          <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">
+                          <code className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">
                             {c.code_prefix}
                           </code>
                         </td>
-                        <td className="py-2 pr-3 text-gray-700">
+                        <td className="py-2 pr-3 text-[var(--color-muted-foreground)]">
                           {c.used_count}
                           {c.max_uses ? `/${c.max_uses}` : ''}
                         </td>
@@ -334,14 +336,14 @@ export default function RedeemBatchDetail() {
                         </td>
                         <td className="py-2 pr-3">
                           {c.scope_name ? (
-                            <span className="font-mono text-xs text-gray-700">
+                            <span className="font-mono text-xs text-[var(--color-muted-foreground)]">
                               {c.scope_name}
                             </span>
                           ) : (
-                            <span className="text-gray-400">不限</span>
+                            <span className="text-[var(--color-muted-foreground)]">不限</span>
                           )}
                         </td>
-                        <td className="py-2 pr-3 text-xs text-gray-500">
+                        <td className="py-2 pr-3 text-xs text-[var(--color-muted-foreground)]">
                           {c.valid_from
                             ? new Date(c.valid_from).toLocaleDateString(
                                 'zh-CN',
@@ -388,10 +390,14 @@ export default function RedeemBatchDetail() {
                 </table>
               </div>
             )}
+            {filteredCodes.length > PAGE_SIZE && (
+              <div className="mt-4">
+                <Pagination current={safePage} total={filteredCodes.length} pageSize={PAGE_SIZE} onChange={setPage} />
+              </div>
+            )}
           </Card>
         </>
       )}
-      <ToastContainer />
     </div>
   );
 }

@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Card, Button, Input, Select, Table, Pagination, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
+import { SearchInput } from '../_components/SearchInput';
+import { PageHeader } from '../_components/PageHeader';
 import { validateFields, req, int, positive, type FieldErrors, type Validator } from '@/lib/form-validation';
 import { AlertIcon, CopyIcon, DownloadIcon } from '../_components/icons';
 
@@ -261,25 +263,18 @@ export default function RedeemPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">兑换码管理</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            管理兑换码批次 — 点击批次名称查看 scope 详情
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <input
-            value={table.query}
-            onChange={(e) => table.setQuery(e.target.value)}
-            placeholder="搜索批次名称 / 渠道"
-            className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-          <Button onClick={() => setShowForm((v) => !v)}>
-            {showForm ? '取消' : '新建批次'}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="兑换码管理"
+        description="管理兑换码批次 — 点击批次名称查看 scope 详情"
+        actions={
+          <>
+            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索批次名称 / 渠道" />
+            <Button onClick={() => setShowForm((v) => !v)}>
+              {showForm ? '取消' : '新建批次'}
+            </Button>
+          </>
+        }
+      />
 
       {/* 生成结果:明文码只显示这一次 */}
       {generated && (
@@ -433,9 +428,9 @@ export default function RedeemPage() {
 
       <Card>
         {loading ? (
-          <p className="py-8 text-center text-gray-500">加载中…</p>
+          <Table columns={batchColumns(router)} data={[]} loading />
         ) : batches.length === 0 ? (
-          <p className="py-8 text-center text-gray-500">暂无兑换码批次</p>
+          <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无兑换码批次</p>
         ) : (
           <>
             <Table
@@ -456,7 +451,7 @@ export default function RedeemPage() {
 
 function batchColumns(router: ReturnType<typeof useRouter>): Column<RedeemBatch>[] {
   return [
-    { key: 'id', header: 'ID', sortable: true, render: (b) => <span className="text-gray-500">#{b.id}</span> },
+    { key: 'id', header: 'ID', sortable: true, render: (b) => <span className="text-[var(--color-muted-foreground)]">#{b.id}</span> },
     {
       key: 'name',
       header: '批次名称',
@@ -465,7 +460,7 @@ function batchColumns(router: ReturnType<typeof useRouter>): Column<RedeemBatch>
         <button
           type="button"
           onClick={() => router.push(`/redeem/${b.id}`)}
-          className="font-medium text-blue-600 hover:underline"
+          className="font-medium text-[var(--color-primary)] hover:underline"
         >
           {b.name}
         </button>
@@ -476,19 +471,19 @@ function batchColumns(router: ReturnType<typeof useRouter>): Column<RedeemBatch>
       header: '已用 / 总量',
       sortable: true,
       render: (b) => (
-        <span className="font-data text-xs text-gray-700">
+        <span className="font-data text-xs text-[var(--color-muted-foreground)]">
           {b.used_count}
-          <span className="text-gray-400">/{b.quantity}</span>
+          <span className="text-[var(--color-muted-foreground)]">/{b.quantity}</span>
         </span>
       ),
     },
-    { key: 'sales_channel', header: '销售渠道', render: (b) => <span className="text-gray-500">{b.sales_channel ?? '—'}</span> },
+    { key: 'sales_channel', header: '销售渠道', render: (b) => <span className="text-[var(--color-muted-foreground)]">{b.sales_channel ?? '—'}</span> },
     {
       key: 'created_at',
       header: '创建时间',
       sortable: true,
       render: (b) => (
-        <span className="text-xs text-gray-500">
+        <span className="text-xs text-[var(--color-muted-foreground)]">
           {b.created_at ? new Date(b.created_at).toLocaleString('zh-CN') : '—'}
         </span>
       ),

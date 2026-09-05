@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Card, ConfirmDialog, showToast } from '@cncopy/ui';
+import { Button, Card, ConfirmDialog, Skeleton, showToast } from '@cncopy/ui';
+import { PageHeader } from '../_components/PageHeader';
 import { apiGet, apiPost } from '@/lib/api-client';
 
 interface Snapshot {
@@ -70,47 +71,45 @@ export default function OpsPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">运维</h1>
-          <p className="mt-1 text-sm text-gray-500">数据库在线备份与恢复</p>
-        </div>
-        <Button onClick={() => void load()}>刷新</Button>
-      </div>
+      <PageHeader
+        title="运维"
+        description="数据库在线备份与恢复"
+        actions={<Button onClick={() => void load()}>刷新</Button>}
+      />
 
       <Card className="mb-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-gray-900">数据库快照</h2>
-            <p className="mt-1 text-xs text-gray-500">使用 SQLite 在线备份(WAL 一致快照)</p>
+            <h2 className="text-sm font-semibold text-[var(--color-foreground)]">数据库快照</h2>
+            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">使用 SQLite 在线备份(WAL 一致快照)</p>
           </div>
           <Button loading={backingUp} onClick={() => void createBackup()}>立即备份</Button>
         </div>
       </Card>
 
       <Card>
-        <h2 className="mb-3 text-sm font-semibold text-gray-700">快照列表 ({snapshots.length})</h2>
+        <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">快照列表 ({snapshots.length})</h2>
         {loading ? (
-          <p className="py-8 text-center text-gray-500">加载中…</p>
+          <div className="space-y-2 py-8" aria-busy="true">{Array.from({ length: 4 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
         ) : snapshots.length === 0 ? (
-          <p className="py-8 text-center text-gray-500">暂无快照，点击「立即备份」生成第一个快照</p>
+          <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无快照，点击「立即备份」生成第一个快照</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-gray-200">
+              <thead className="border-b border-[var(--color-border)]">
                 <tr>
-                  <th className="pb-2 pr-4 font-medium text-gray-500">文件名</th>
-                  <th className="pb-2 pr-4 font-medium text-gray-500">大小</th>
-                  <th className="pb-2 pr-4 font-medium text-gray-500">创建时间</th>
-                  <th className="pb-2 font-medium text-gray-500">操作</th>
+                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">文件名</th>
+                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">大小</th>
+                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">创建时间</th>
+                  <th className="pb-2 font-medium text-[var(--color-muted-foreground)]">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {snapshots.map((s) => (
-                  <tr key={s.name} className="border-b border-gray-100 last:border-0">
-                    <td className="py-2 pr-4 font-mono text-xs text-gray-800">{s.name}</td>
-                    <td className="py-2 pr-4 text-gray-600">{formatBytes(s.size)}</td>
-                    <td className="py-2 pr-4 text-xs text-gray-500">{new Date(s.created_at).toLocaleString('zh-CN')}</td>
+                  <tr key={s.name} className="border-b border-[var(--color-border)] last:border-0">
+                    <td className="py-2 pr-4 font-mono text-xs text-[var(--color-foreground)]">{s.name}</td>
+                    <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{formatBytes(s.size)}</td>
+                    <td className="py-2 pr-4 text-xs text-[var(--color-muted-foreground)]">{new Date(s.created_at).toLocaleString('zh-CN')}</td>
                     <td className="py-2">
                       <Button size="sm" variant="outline" onClick={() => setRestoreTarget(s)}>恢复</Button>
                     </td>

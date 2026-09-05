@@ -51,7 +51,7 @@ export function ThemeEditorModal({
           {/* 左侧:颜色编辑 */}
           <div>
             <div className="mb-4">
-              <p className="mb-2 text-xs font-medium text-gray-500">预设方案</p>
+              <p className="mb-2 text-xs font-medium text-[var(--color-muted-foreground)]">预设方案</p>
               <div className="flex flex-wrap gap-2">
                 {PRESET_THEMES.map((p) => (
                   <button
@@ -59,8 +59,8 @@ export function ThemeEditorModal({
                     onClick={() => onChange({ ...editor, theme: { ...p.colors } })}
                     className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${
                       editor.theme.primary === p.colors.primary
-                        ? 'border-blue-500 ring-1 ring-blue-500'
-                        : 'border-gray-200 hover:bg-gray-50'
+                        ? 'border-[var(--color-primary)] ring-1 ring-[var(--color-primary)]'
+                        : 'border-[var(--color-border)] hover:bg-[var(--color-background)]'
                     }`}
                   >
                     <span className="inline-block h-3.5 w-3.5 rounded-full" style={{ backgroundColor: p.colors.primary }} />
@@ -73,7 +73,7 @@ export function ThemeEditorModal({
             <div className="grid grid-cols-2 gap-3">
               {COLOR_FIELDS.slice(0, showMore ? COLOR_FIELDS.length : 4).map(({ key, label }) => (
                 <div key={key}>
-                  <label className="mb-1 block text-xs font-medium text-gray-500">{label}</label>
+                  <label className="mb-1 block text-xs font-medium text-[var(--color-muted-foreground)]">{label}</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -81,7 +81,7 @@ export function ThemeEditorModal({
                       onChange={(e) =>
                         onChange({ ...editor, theme: { ...editor.theme, [key]: e.target.value } })
                       }
-                      className="h-8 w-10 cursor-pointer rounded border border-gray-200 p-0"
+                      className="h-8 w-10 cursor-pointer rounded border border-[var(--color-border)] p-0"
                     />
                     <input
                       type="text"
@@ -89,7 +89,7 @@ export function ThemeEditorModal({
                       onChange={(e) =>
                         onChange({ ...editor, theme: { ...editor.theme, [key]: e.target.value } })
                       }
-                      className="flex-1 rounded border border-gray-200 px-2 py-1 text-xs font-mono text-gray-700"
+                      className="flex-1 rounded border border-[var(--color-border)] px-2 py-1 text-xs font-mono text-[var(--color-muted-foreground)]"
                     />
                   </div>
                 </div>
@@ -98,7 +98,7 @@ export function ThemeEditorModal({
             <button
               type="button"
               onClick={() => setShowMore((v) => !v)}
-              className="mt-3 text-xs text-blue-600 hover:underline"
+              className="mt-3 text-xs text-[var(--color-primary)] hover:underline"
             >
               {showMore ? '收起高级颜色' : '展开更多颜色'}
             </button>

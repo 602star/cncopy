@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, Input, Select, showToast, ToastContainer } from '@cncopy/ui';
+import { Badge, Button, Card, Input, Select, Skeleton, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
+import { PageHeader } from '../_components/PageHeader';
 
 // 设置键（与 packages/db/src/settings.ts 的 SETTINGS_KEYS 对齐；客户端不引入 native 依赖，故此处用字符串常量）。
 const K = {
@@ -166,12 +167,18 @@ export default function SettingsPage() {
   }
 
   if (loading) {
-    return <p className="text-sm text-[var(--color-muted-foreground)]">加载中…</p>;
+    return (
+      <div className="space-y-4" aria-busy="true">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} variant="rect" height="8rem" />
+        ))}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <ToastContainer />
+      <PageHeader title="系统设置" description="登录安全 / 告警 / 备份 / 同步与会话管理" />
 
       {/* 修改密码 */}
       <Card>

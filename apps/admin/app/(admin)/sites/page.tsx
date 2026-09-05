@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPatch, apiPost, useApi, messageForError } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
+import { SearchInput } from '../_components/SearchInput';
+import { PageHeader } from '../_components/PageHeader';
 import { validateFields, req, type FieldErrors } from '@/lib/form-validation';
 import { DEFAULT_THEME, type SiteTheme } from '@cncopy/ui/theme';
 import { GlobeIcon } from '../_components/icons';
@@ -273,10 +275,10 @@ export default function SitesPage() {
         />
       ),
     },
-    { key: 'id', header: 'ID', sortable: true, render: (s) => <span className="text-gray-500">#{s.id}</span> },
-    { key: 'domain', header: '域名', sortable: true, render: (s) => <span className="font-medium text-gray-900">{s.domain}</span> },
-    { key: 'name_zh', header: '中文名', sortable: true, render: (s) => <span className="text-gray-700">{s.name_zh ?? '-'}</span> },
-    { key: 'theme', header: '主题色', render: (s) => { const t = s.theme_json ?? DEFAULT_THEME; return <div className="flex items-center gap-1.5"><span className="inline-block h-4 w-4 rounded-full border border-gray-300" style={{ backgroundColor: t.primary }} /><span className="text-xs text-gray-500">{t.primary}</span></div>; } },
+    { key: 'id', header: 'ID', sortable: true, render: (s) => <span className="text-[var(--color-muted-foreground)]">#{s.id}</span> },
+    { key: 'domain', header: '域名', sortable: true, render: (s) => <span className="font-medium text-[var(--color-foreground)]">{s.domain}</span> },
+    { key: 'name_zh', header: '中文名', sortable: true, render: (s) => <span className="text-[var(--color-muted-foreground)]">{s.name_zh ?? '-'}</span> },
+    { key: 'theme', header: '主题色', render: (s) => { const t = s.theme_json ?? DEFAULT_THEME; return <div className="flex items-center gap-1.5"><span className="inline-block h-4 w-4 rounded-full border border-[var(--color-border)]" style={{ backgroundColor: t.primary }} /><span className="text-xs text-[var(--color-muted-foreground)]">{t.primary}</span></div>; } },
     { key: 'status', header: '状态', sortable: true, render: (s) => <Badge variant={s.status === 'ACTIVE' ? 'success' : s.status === 'DRAFT' ? 'warning' : 'danger'}>{s.status}</Badge> },
     {
       key: 'actions',
@@ -298,27 +300,27 @@ export default function SitesPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">站点管理</h1>
-          <p className="mt-1 text-sm text-gray-500">管理项目下的站点与域名</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <input value={table.query} onChange={(e) => table.setQuery(e.target.value)} placeholder="搜索域名 / 中文名 / Slug" className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
-          <Button variant="secondary" onClick={() => setShowImport(true)}>导入站点</Button>
-          <Button onClick={() => setShowWizard(true)}>新建站点</Button>
-        </div>
-      </div>
+      <PageHeader
+        title="站点管理"
+        description="管理项目下的站点与域名"
+        actions={
+          <>
+            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索域名 / 中文名 / Slug" />
+            <Button variant="secondary" onClick={() => setShowImport(true)}>导入站点</Button>
+            <Button onClick={() => setShowWizard(true)}>新建站点</Button>
+          </>
+        }
+      />
 
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <Table columns={columns} data={[]} loading />
       ) : sites.length === 0 ? (
         <EmptyState icon={<GlobeIcon className="h-5 w-5" />} title="暂无站点" description="创建第一个站点开始使用" />
       ) : (
         <>
           {selected.size > 0 && (
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
-              <span className="text-sm font-medium text-blue-700">已选 {selected.size} 个站点</span>
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-[var(--color-info-soft)] bg-[var(--color-info-soft)] px-3 py-2">
+              <span className="text-sm font-medium text-[var(--color-primary)]">已选 {selected.size} 个站点</span>
               <Button size="sm" variant="secondary" onClick={toggleSelectPage}>
                 {table.rows.length > 0 && table.rows.every((s) => selected.has(s.id)) ? '取消全选本页' : '全选本页'}
               </Button>

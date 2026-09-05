@@ -18,6 +18,8 @@ import { apiGet, apiPost, apiPatch, useApi } from '@/lib/api-client';
 import { PackageIcon } from '../_components/icons';
 import { useDataTable } from '@/lib/use-data-table';
 import { validateFields, req, pattern, type FieldErrors } from '@/lib/form-validation';
+import { PageHeader } from '../_components/PageHeader';
+import { SearchInput } from '../_components/SearchInput';
 
 interface Project {
   id: number;
@@ -60,13 +62,13 @@ function toDateInput(iso: string | null): string {
 }
 
 function expiryBadge(iso: string | null) {
-  if (!iso) return <span className="text-xs text-gray-400">—</span>;
+  if (!iso) return <span className="text-xs text-[var(--color-muted-foreground)]">—</span>;
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return <span className="text-xs text-gray-400">—</span>;
+  if (Number.isNaN(d.getTime())) return <span className="text-xs text-[var(--color-muted-foreground)]">—</span>;
   const days = Math.ceil((d.getTime() - Date.now()) / 86_400_000);
   if (days < 0) return <Badge variant="danger">已过期</Badge>;
   if (days <= 30) return <Badge variant="warning">{days} 天后到期</Badge>;
-  return <span className="text-xs text-gray-600">{d.toISOString().slice(0, 10)}</span>;
+  return <span className="text-xs text-[var(--color-muted-foreground)]">{d.toISOString().slice(0, 10)}</span>;
 }
 
 export default function ProjectsPage() {
@@ -189,11 +191,11 @@ export default function ProjectsPage() {
   }
 
   const columns: Column<Project>[] = [
-    { key: 'id', header: 'ID', sortable: true, render: (p) => <span className="text-gray-500">#{p.id}</span> },
-    { key: 'name', header: '名称', sortable: true, render: (p) => <span className="font-medium text-gray-900">{p.name}</span> },
-    { key: 'key', header: 'Key', sortable: true, render: (p) => <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">{p.key}</code> },
-    { key: 'github', header: 'GitHub', render: (p) => <span className="text-gray-500">{p.github_owner ?? '—'}/{p.github_repo ?? '—'}</span> },
-    { key: 'visibility', header: '可见性', render: (p) => <span className="text-gray-600">{VISIBILITY_LABEL[p.github_visibility] ?? p.github_visibility}</span> },
+    { key: 'id', header: 'ID', sortable: true, render: (p) => <span className="text-[var(--color-muted-foreground)]">#{p.id}</span> },
+    { key: 'name', header: '名称', sortable: true, render: (p) => <span className="font-medium text-[var(--color-foreground)]">{p.name}</span> },
+    { key: 'key', header: 'Key', sortable: true, render: (p) => <code className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{p.key}</code> },
+    { key: 'github', header: 'GitHub', render: (p) => <span className="text-[var(--color-muted-foreground)]">{p.github_owner ?? '—'}/{p.github_repo ?? '—'}</span> },
+    { key: 'visibility', header: '可见性', render: (p) => <span className="text-[var(--color-muted-foreground)]">{VISIBILITY_LABEL[p.github_visibility] ?? p.github_visibility}</span> },
     { key: 'expiry', header: '授权到期', render: (p) => expiryBadge(p.authorization_expires_at) },
     { key: 'status', header: '状态', sortable: true, render: (p) => <Badge variant={p.status === 'ACTIVE' ? 'success' : 'warning'}>{p.status === 'ACTIVE' ? '正常' : p.status}</Badge> },
     {
@@ -212,18 +214,16 @@ export default function ProjectsPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div><h1 className="text-2xl font-bold text-gray-900">项目管理</h1><p className="mt-1 text-sm text-gray-500">管理平台上的所有项目</p></div>
-        <div className="flex items-center gap-2">
-          <input
-            value={table.query}
-            onChange={(e) => table.setQuery(e.target.value)}
-            placeholder="搜索名称 / Key / GitHub"
-            className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-          <Button onClick={() => setShowForm(true)}>新建项目</Button>
-        </div>
-      </div>
+      <PageHeader
+        title="项目管理"
+        description="管理平台上的所有项目"
+        actions={
+          <>
+            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索名称 / Key / GitHub" />
+            <Button onClick={() => setShowForm(true)}>新建项目</Button>
+          </>
+        }
+      />
 
       <Modal open={showForm} onClose={() => setShowForm(false)} title="新建项目" footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={saving} onClick={createProject}>创建</Button></>}>
         <form onSubmit={createProject} className="space-y-4">
@@ -264,7 +264,7 @@ export default function ProjectsPage() {
         onCancel={() => setDisableTarget(null)}
       />
 
-      {loading ? <p className="py-8 text-center text-gray-500">加载中…</p> :
+      {loading ? <Table columns={columns} data={[]} loading /> :
         projects.length === 0 ? <EmptyState icon={<PackageIcon className="h-5 w-5" />} title="暂无项目" description="创建第一个项目开始使用" /> :
         <>
           <Table columns={columns} data={table.rows} rowKey={(p) => String(p.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />

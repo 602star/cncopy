@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Card,
+  Skeleton,
   Table,
   Modal,
   Select,
@@ -16,6 +17,8 @@ import {
 } from '@cncopy/ui';
 import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
+import { PageHeader } from '../_components/PageHeader';
+import { SearchInput } from '../_components/SearchInput';
 
 interface ReleaseRow {
   id: number;
@@ -245,13 +248,13 @@ export default function ReleasesPage() {
   }
 
   const columns: Column<ReleaseRow>[] = [
-    { key: 'tag', header: '版本', sortable: true, render: (r) => <code className="text-xs text-gray-700">{r.tag}</code> },
-    { key: 'name', header: '名称', render: (r) => <span className="font-medium text-gray-900">{r.name ?? '—'}</span> },
-    { key: 'project_name', header: '项目', sortable: true, render: (r) => <span className="text-gray-600">{r.project_name}</span> },
+    { key: 'tag', header: '版本', sortable: true, render: (r) => <code className="text-xs text-[var(--color-muted-foreground)]">{r.tag}</code> },
+    { key: 'name', header: '名称', render: (r) => <span className="font-medium text-[var(--color-foreground)]">{r.name ?? '—'}</span> },
+    { key: 'project_name', header: '项目', sortable: true, render: (r) => <span className="text-[var(--color-muted-foreground)]">{r.project_name}</span> },
     { key: 'source', header: '来源', render: (r) => <Badge variant={sourceVariant(r.source)}>{SOURCE_LABEL[r.source] ?? r.source}</Badge> },
-    { key: 'published_at', header: '发布时间', sortable: true, render: (r) => <span className="text-xs text-gray-500">{r.published_at ? new Date(r.published_at).toLocaleDateString('zh-CN') : '—'}</span> },
+    { key: 'published_at', header: '发布时间', sortable: true, render: (r) => <span className="text-xs text-[var(--color-muted-foreground)]">{r.published_at ? new Date(r.published_at).toLocaleDateString('zh-CN') : '—'}</span> },
     { key: 'status', header: '状态', sortable: true, render: (r) => <Badge variant={statusVariant(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</Badge> },
-    { key: 'asset_count', header: '资产数', render: (r) => <span className="text-gray-700">{r.asset_count}</span> },
+    { key: 'asset_count', header: '资产数', render: (r) => <span className="text-[var(--color-muted-foreground)]">{r.asset_count}</span> },
     {
       key: 'actions',
       header: '操作',
@@ -272,13 +275,11 @@ export default function ReleasesPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">发布管理</h1>
-          <p className="mt-1 text-sm text-gray-500">查看与管理各项目的 Release 与资产（支持 GitHub 同步与手动上传）</p>
-        </div>
-        <Button onClick={() => setCreateOpen(true)}>新建版本</Button>
-      </div>
+      <PageHeader
+        title="发布管理"
+        description="查看与管理各项目的 Release 与资产（支持 GitHub 同步与手动上传）"
+        actions={<Button onClick={() => setCreateOpen(true)}>新建版本</Button>}
+      />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Select
@@ -297,18 +298,13 @@ export default function ReleasesPage() {
             { value: 'REMOVED', label: '已移除' },
           ]}
         />
-        <input
-          value={table.query}
-          onChange={(e) => table.setQuery(e.target.value)}
-          placeholder="搜索版本 / 名称 / 项目"
-          className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        />
+        <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索版本 / 名称 / 项目" />
       </div>
 
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <Table columns={columns} data={[]} loading />
       ) : releases.length === 0 ? (
-        <Card><p className="py-8 text-center text-gray-500">暂无 Release</p></Card>
+        <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无 Release</p></Card>
       ) : (
         <>
           <Table columns={columns} data={table.rows} rowKey={(r) => String(r.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
@@ -345,16 +341,16 @@ export default function ReleasesPage() {
             placeholder="发布名称"
           />
           <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-medium text-gray-700">更新说明（可选）</label>
+            <label className="text-sm font-medium text-[var(--color-muted-foreground)]">更新说明（可选）</label>
             <textarea
               value={createForm.body}
               onChange={(e) => setCreateForm((f) => ({ ...f, body: e.target.value }))}
               rows={3}
               placeholder="本次版本说明"
-              className="rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="rounded-md border border-[var(--color-border)] px-3 py-2 text-sm focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700">
+          <label className="flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
             <input
               type="checkbox"
               checked={createForm.prerelease}
@@ -368,13 +364,13 @@ export default function ReleasesPage() {
       {/* 详情弹窗 */}
       <Modal open={!!detail || detailLoading} onClose={() => setDetail(null)} title={`Release 详情 — ${detail?.release.tag ?? ''}`} size="xl">
         {detailLoading ? (
-          <p className="py-8 text-center text-gray-500">加载中…</p>
+          <div className="space-y-2 py-4" aria-busy="true">{Array.from({ length: 5 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
         ) : detail ? (
           <div>
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <p className="font-medium text-gray-900">{detail.release.name ?? detail.release.tag}</p>
-                <p className="mt-1 text-xs text-gray-500">
+                <p className="font-medium text-[var(--color-foreground)]">{detail.release.name ?? detail.release.tag}</p>
+                <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
                   状态: {STATUS_LABEL[detail.release.status] ?? detail.release.status} · 来源:{' '}
                   <Badge variant={sourceVariant(detail.release.source)}>{SOURCE_LABEL[detail.release.source] ?? detail.release.source}</Badge>
                 </p>
@@ -390,30 +386,30 @@ export default function ReleasesPage() {
             </div>
             <div className="max-h-96 overflow-y-auto">
               {detail.assets.length === 0 ? (
-                <p className="py-4 text-center text-sm text-gray-500">无资产</p>
+                <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">无资产</p>
               ) : (
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-gray-200">
+                  <thead className="border-b border-[var(--color-border)]">
                     <tr>
-                      <th className="pb-2 pr-4 font-medium text-gray-500">文件</th>
-                      <th className="pb-2 pr-4 font-medium text-gray-500">大小</th>
-                      <th className="pb-2 pr-4 font-medium text-gray-500">类型</th>
-                      <th className="pb-2 font-medium text-gray-500">操作</th>
+                      <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">文件</th>
+                      <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">大小</th>
+                      <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">类型</th>
+                      <th className="pb-2 font-medium text-[var(--color-muted-foreground)]">操作</th>
                     </tr>
                   </thead>
                   <tbody>
                     {detail.assets.map((a) => (
-                      <tr key={a.id} className="border-b border-gray-100 last:border-0">
-                        <td className="py-2 pr-4"><span className="font-mono text-xs text-gray-800">{a.name}</span></td>
-                        <td className="py-2 pr-4 text-gray-600">{formatBytes(a.size)}</td>
-                        <td className="py-2 pr-4 text-gray-500">{a.content_type ?? '—'}</td>
+                      <tr key={a.id} className="border-b border-[var(--color-border)] last:border-0">
+                        <td className="py-2 pr-4"><span className="font-mono text-xs text-[var(--color-foreground)]">{a.name}</span></td>
+                        <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{formatBytes(a.size)}</td>
+                        <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{a.content_type ?? '—'}</td>
                         <td className="py-2">
                           {a.github_asset_id === null ? (
                             <Button size="sm" variant="outline" onClick={() => setDeleteAssetTarget({ releaseId: detail.release.id, assetId: a.id, name: a.name })}>
                               删除
                             </Button>
                           ) : (
-                            <span className="text-xs text-gray-400">—</span>
+                            <span className="text-xs text-[var(--color-muted-foreground)]">—</span>
                           )}
                         </td>
                       </tr>

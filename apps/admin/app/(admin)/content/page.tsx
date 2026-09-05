@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Card, Button, Input, Tabs, Select, showToast, ToastContainer } from '@cncopy/ui';
+import { Card, Button, Input, Skeleton, Tabs, Select, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
+import { PageHeader } from '../_components/PageHeader';
 
 interface Site {
   id: number; domain: string; slug: string | null; name_zh: string | null; status: string;
@@ -212,12 +213,11 @@ export default function ContentPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">内容编辑</h1>
-          <p className="mt-1 text-sm text-gray-500">在线编辑站点中文内容 (Hero / 特性 / 下载 / 安装 / FAQ)</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+      <PageHeader
+        title="内容编辑"
+        description="在线编辑站点中文内容 (Hero / 特性 / 下载 / 安装 / FAQ)"
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
           {selectedSiteId && (
             <Button variant="ghost" loading={previewing} onClick={() => void openPreview()}>
               预览 ↗
@@ -228,16 +228,17 @@ export default function ContentPage() {
             onChange={(e) => setSelectedSiteId(Number(e.target.value))}
             options={sites.map((s) => ({ value: String(s.id), label: `${s.domain} (${s.name_zh ?? s.slug ?? s.id})` }))}
           />
-          <Button onClick={saveContent} loading={saving} disabled={!content}>
-            {saved ? '已保存 ✓' : '保存内容'}
-          </Button>
-        </div>
-      </div>
+            <Button onClick={saveContent} loading={saving} disabled={!content}>
+              {saved ? '已保存 ✓' : '保存内容'}
+            </Button>
+          </div>
+        }
+      />
 
       {selectedSiteId && sites.length > 1 && (
         <Card className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-gray-500">从其他站点复制内容:</span>
+            <span className="text-sm text-[var(--color-muted-foreground)]">从其他站点复制内容:</span>
             <Select
               value={String(cloneSourceId ?? '')}
               onChange={(e) => setCloneSourceId(e.target.value ? Number(e.target.value) : null)}
@@ -257,17 +258,17 @@ export default function ContentPage() {
             >
               载入并替换
             </Button>
-            <span className="text-xs text-gray-400">载入后仍需点击「保存内容」才会生效</span>
+            <span className="text-xs text-[var(--color-muted-foreground)]">载入后仍需点击「保存内容」才会生效</span>
           </div>
         </Card>
       )}
 
       {!selectedSiteId ? (
-        <Card><p className="py-8 text-center text-gray-500">请选择一个站点</p></Card>
+        <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">请选择一个站点</p></Card>
       ) : loading ? (
-        <Card><p className="py-8 text-center text-gray-500">加载中…</p></Card>
+        <Card><div className="space-y-3" aria-busy="true">{Array.from({ length: 6 }).map((_, i) => (<Skeleton key={i} variant="rect" height="3rem" />))}</div></Card>
       ) : !content ? (
-        <Card><p className="py-8 text-center text-gray-500">加载失败</p></Card>
+        <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">加载失败</p></Card>
       ) : (
         <>
           <Tabs items={TABS} activeKey={tab} onChange={(k) => setTab(k as EditorTab)} className="mb-4" />
@@ -275,7 +276,7 @@ export default function ContentPage() {
           {/* Hero 编辑 */}
           {tab === 'hero' && (
             <Card>
-              <h3 className="mb-4 text-base font-semibold text-gray-900">Hero 区域</h3>
+              <h3 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">Hero 区域</h3>
               <div className="space-y-4">
                 <Input label="Hero 标题" value={content.home.heroTitle} onChange={(e) => updateHome('heroTitle', e.target.value)} />
                 <Input label="Hero 副标题" value={content.home.heroSubtitle} onChange={(e) => updateHome('heroSubtitle', e.target.value)} />
@@ -288,15 +289,15 @@ export default function ContentPage() {
           {tab === 'features' && (
             <Card>
               <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-base font-semibold text-gray-900">特性卡片</h3>
+                <h3 className="text-base font-semibold text-[var(--color-foreground)]">特性卡片</h3>
                 <Button size="sm" variant="secondary" onClick={addFeature}>+ 添加</Button>
               </div>
               {content.home.features.length === 0 ? (
-                <p className="py-4 text-center text-sm text-gray-500">暂无特性，点击"添加"创建</p>
+                <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">暂无特性，点击"添加"创建</p>
               ) : (
                 <div className="space-y-3">
                   {content.home.features.map((f, i) => (
-                    <div key={i} className="flex gap-3 rounded-lg border border-gray-200 p-3">
+                    <div key={i} className="flex gap-3 rounded-lg border border-[var(--color-border)] p-3">
                       <div className="flex-1 space-y-2">
                         <Input value={f.title} onChange={(e) => updateFeature(i, 'title', e.target.value)} placeholder="标题" />
                         <Input value={f.body} onChange={(e) => updateFeature(i, 'body', e.target.value)} placeholder="描述" />
@@ -306,7 +307,7 @@ export default function ContentPage() {
                           options={ICON_OPTIONS}
                         />
                       </div>
-                      <button onClick={() => removeFeature(i)} className="self-start rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">✕</button>
+                      <button onClick={() => removeFeature(i)} className="self-start rounded p-1 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]">✕</button>
                     </div>
                   ))}
                 </div>
@@ -317,19 +318,19 @@ export default function ContentPage() {
           {/* Download 编辑 */}
           {tab === 'download' && (
             <Card>
-              <h3 className="mb-4 text-base font-semibold text-gray-900">下载页</h3>
+              <h3 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">下载页</h3>
               <div className="space-y-4">
                 <Input label="介绍文字" value={content.download.intro} onChange={(e) => updateDownload('intro', e.target.value)} />
                 <Input label="兑换码购买链接 (可选)" value={content.download.purchaseUrl} onChange={(e) => updateDownload('purchaseUrl', e.target.value)} placeholder="https://…（无兑换码时引导用户去购买）" />
                 <div>
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="text-sm font-medium text-gray-700">注意事项</p>
+                    <p className="text-sm font-medium text-[var(--color-muted-foreground)]">注意事项</p>
                     <Button size="sm" variant="secondary" onClick={addNote}>+ 添加</Button>
                   </div>
                   {content.download.notes.map((n, i) => (
                     <div key={i} className="mb-2 flex gap-2">
                       <Input value={n} onChange={(e) => updateNote(i, e.target.value)} placeholder="注意事项" />
-                      <button onClick={() => removeNote(i)} className="self-center rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">✕</button>
+                      <button onClick={() => removeNote(i)} className="self-center rounded p-1 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]">✕</button>
                     </div>
                   ))}
                 </div>
@@ -340,22 +341,22 @@ export default function ContentPage() {
           {/* Install 编辑 */}
           {tab === 'install' && (
             <Card>
-              <h3 className="mb-4 text-base font-semibold text-gray-900">安装页</h3>
+              <h3 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">安装页</h3>
               <div className="space-y-4">
                 <Input label="介绍文字" value={content.install.intro} onChange={(e) => updateInstall('intro', e.target.value)} />
                 <div>
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="text-sm font-medium text-gray-700">安装步骤</p>
+                    <p className="text-sm font-medium text-[var(--color-muted-foreground)]">安装步骤</p>
                     <Button size="sm" variant="secondary" onClick={addStep}>+ 添加</Button>
                   </div>
                   {content.install.steps.map((s, i) => (
-                    <div key={i} className="mb-3 flex gap-3 rounded-lg border border-gray-200 p-3">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-bold text-gray-500">{i + 1}</span>
+                    <div key={i} className="mb-3 flex gap-3 rounded-lg border border-[var(--color-border)] p-3">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-background)] text-xs font-bold text-[var(--color-muted-foreground)]">{i + 1}</span>
                       <div className="flex-1 space-y-2">
                         <Input value={s.title} onChange={(e) => updateStep(i, 'title', e.target.value)} placeholder="步骤标题" />
                         <Input value={s.body} onChange={(e) => updateStep(i, 'body', e.target.value)} placeholder="步骤说明" />
                       </div>
-                      <button onClick={() => removeStep(i)} className="self-start rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">✕</button>
+                      <button onClick={() => removeStep(i)} className="self-start rounded p-1 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]">✕</button>
                     </div>
                   ))}
                 </div>
@@ -367,15 +368,15 @@ export default function ContentPage() {
           {tab === 'faq' && (
             <Card>
               <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-base font-semibold text-gray-900">常见问题</h3>
+                <h3 className="text-base font-semibold text-[var(--color-foreground)]">常见问题</h3>
                 <Button size="sm" variant="secondary" onClick={addFaq}>+ 添加</Button>
               </div>
               {content.faq.length === 0 ? (
-                <p className="py-4 text-center text-sm text-gray-500">暂无 FAQ，点击"添加"创建</p>
+                <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">暂无 FAQ，点击"添加"创建</p>
               ) : (
                 <div className="space-y-3">
                   {content.faq.map((f, i) => (
-                    <div key={i} className="flex gap-3 rounded-lg border border-gray-200 p-3">
+                    <div key={i} className="flex gap-3 rounded-lg border border-[var(--color-border)] p-3">
                       <div className="flex-1 space-y-2">
                         <Input value={f.q} onChange={(e) => updateFaq(i, 'q', e.target.value)} placeholder="问题" />
                         <textarea
@@ -383,10 +384,10 @@ export default function ContentPage() {
                           onChange={(e) => updateFaq(i, 'a', e.target.value)}
                           placeholder="答案"
                           rows={3}
-                          className="w-full rounded-md border border-[var(--color-border)] bg-white px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                         />
                       </div>
-                      <button onClick={() => removeFaq(i)} className="self-start rounded p-1 text-red-400 hover:bg-red-50 hover:text-red-600">✕</button>
+                      <button onClick={() => removeFaq(i)} className="self-start rounded p-1 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]">✕</button>
                     </div>
                   ))}
                 </div>
@@ -397,18 +398,18 @@ export default function ContentPage() {
           {/* About 编辑 */}
           {tab === 'about' && (
             <Card>
-              <h3 className="mb-4 text-base font-semibold text-gray-900">关于本站</h3>
+              <h3 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">关于本站</h3>
               <div className="space-y-4">
                 <Input label="标题" value={content.about.title} onChange={(e) => updateAbout('title', e.target.value)} />
                 <Input label="简介" value={content.about.intro} onChange={(e) => updateAbout('intro', e.target.value)} />
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-600">正文</label>
+                  <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">正文</label>
                   <textarea
                     value={content.about.body}
                     onChange={(e) => updateAbout('body', e.target.value)}
                     rows={8}
                     placeholder="关于本站的详细介绍，空行分段"
-                    className="w-full rounded-md border border-[var(--color-border)] bg-white px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                   />
                 </div>
               </div>
@@ -418,18 +419,18 @@ export default function ContentPage() {
           {/* Privacy 编辑 */}
           {tab === 'privacy' && (
             <Card>
-              <h3 className="mb-4 text-base font-semibold text-gray-900">隐私政策</h3>
+              <h3 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">隐私政策</h3>
               <div className="space-y-4">
                 <Input label="标题" value={content.privacy.title} onChange={(e) => updatePrivacy('title', e.target.value)} />
                 <Input label="简介" value={content.privacy.intro} onChange={(e) => updatePrivacy('intro', e.target.value)} />
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-600">正文</label>
+                  <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">正文</label>
                   <textarea
                     value={content.privacy.body}
                     onChange={(e) => updatePrivacy('body', e.target.value)}
                     rows={8}
                     placeholder="隐私政策正文，空行分段"
-                    className="w-full rounded-md border border-[var(--color-border)] bg-white px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                   />
                 </div>
               </div>
@@ -439,19 +440,19 @@ export default function ContentPage() {
           {/* Contact 编辑 */}
           {tab === 'contact' && (
             <Card>
-              <h3 className="mb-4 text-base font-semibold text-gray-900">联系我们</h3>
+              <h3 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">联系我们</h3>
               <div className="space-y-4">
                 <Input label="标题" value={content.contact.title} onChange={(e) => updateContact('title', e.target.value)} />
                 <Input label="简介" value={content.contact.intro} onChange={(e) => updateContact('intro', e.target.value)} />
                 <Input label="联系邮箱" value={content.contact.email} onChange={(e) => updateContact('email', e.target.value)} placeholder="contact@example.com" />
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-600">备注</label>
+                  <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">备注</label>
                   <textarea
                     value={content.contact.note}
                     onChange={(e) => updateContact('note', e.target.value)}
                     rows={6}
                     placeholder="其他联系方式或说明"
-                    className="w-full rounded-md border border-[var(--color-border)] bg-white px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                   />
                 </div>
               </div>
@@ -459,7 +460,6 @@ export default function ContentPage() {
           )}
         </>
       )}
-      <ToastContainer />
     </div>
   );
 }

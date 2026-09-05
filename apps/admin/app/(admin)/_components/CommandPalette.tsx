@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { ALL_COMMANDS } from '../_nav';
+import { Kbd } from './Kbd';
 
 /**
  * ⌘K / Ctrl+K 命令面板：快速跳转到后台任意模块。
@@ -12,6 +13,7 @@ import { ALL_COMMANDS } from '../_nav';
  */
 export function CommandPalette() {
   const router = useRouter();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -55,15 +57,23 @@ export function CommandPalette() {
     el?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
 
-  function close() {
+  // 路由变化时关闭（从结果跳转后）。
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  const close = useCallback(() => {
     setOpen(false);
     setQuery('');
-  }
+  }, []);
 
-  function go(href: string) {
-    close();
-    router.push(href);
-  }
+  const go = useCallback(
+    (href: string) => {
+      close();
+      router.push(href);
+    },
+    [close, router],
+  );
 
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -93,8 +103,18 @@ export function CommandPalette() {
     >
       <div className="w-full max-w-lg overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-4">
-          <svg className="h-5 w-5 text-[var(--color-muted-foreground)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+          <svg
+            className="h-5 w-5 text-[var(--color-muted-foreground)]"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"
+            />
           </svg>
           <input
             ref={inputRef}
@@ -105,14 +125,16 @@ export function CommandPalette() {
             }}
             onKeyDown={onKeyDown}
             placeholder="搜索模块或命令…"
-            className="w-full bg-transparent py-4 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none"
+            className="w-full bg-transparent py-4 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
           />
-          <kbd className="shrink-0 rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-xs text-gray-400">Esc</kbd>
+          <Kbd>Esc</Kbd>
         </div>
 
-        <div ref={listRef} className="max-h-80 overflow-y-auto py-2">
+        <div ref={listRef} className="max-h-80 overflow-y-auto py-2" role="listbox">
           {results.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-gray-400">未找到匹配的模块</p>
+            <p className="px-4 py-8 text-center text-sm text-[var(--color-muted-foreground)]">
+              未找到匹配的模块
+            </p>
           ) : (
             results.map((c, i) => (
               <button
@@ -120,22 +142,34 @@ export function CommandPalette() {
                 data-index={i}
                 onClick={() => go(c.href)}
                 onMouseEnter={() => setActiveIndex(i)}
+                role="option"
+                aria-selected={i === activeIndex}
                 className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
-                  i === activeIndex ? 'bg-[var(--color-info-soft)] text-[var(--color-primary)]' : 'text-[var(--color-foreground)] hover:bg-[var(--color-border)]'
+                  i === activeIndex
+                    ? 'bg-[var(--color-info-soft)] text-[var(--color-primary)]'
+                    : 'text-[var(--color-foreground)] hover:bg-[var(--color-border)]'
                 }`}
               >
                 <c.icon className="h-4 w-4 shrink-0" />
                 <span className="flex-1 font-medium">{c.label}</span>
-                <span className="font-data text-xs text-[var(--color-muted-foreground)]">{c.group}</span>
+                <span className="font-data text-xs text-[var(--color-muted-foreground)]">
+                  {c.group}
+                </span>
               </button>
             ))
           )}
         </div>
 
-        <div className="flex items-center gap-3 border-t border-gray-100 px-4 py-2 text-xs text-gray-400">
-          <span><kbd className="rounded border border-gray-200 bg-gray-50 px-1 py-0.5">↑↓</kbd> 选择</span>
-          <span><kbd className="rounded border border-gray-200 bg-gray-50 px-1 py-0.5">Enter</kbd> 跳转</span>
-          <span className="ml-auto"><kbd className="rounded border border-gray-200 bg-gray-50 px-1 py-0.5">⌘K</kbd> 打开/关闭</span>
+        <div className="flex items-center gap-3 border-t border-[var(--color-border)] px-4 py-2 text-xs text-[var(--color-muted-foreground)]">
+          <span>
+            <Kbd>↑↓</Kbd> 选择
+          </span>
+          <span>
+            <Kbd>Enter</Kbd> 跳转
+          </span>
+          <span className="ml-auto">
+            <Kbd>⌘K</Kbd> 打开/关闭
+          </span>
         </div>
       </div>
     </div>

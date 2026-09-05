@@ -5,6 +5,8 @@ import { Badge, Button, Card, Table, ConfirmDialog, showToast, type Column } fro
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { pollJobUntilDone, pollJobsUntilDone } from '@/lib/sync-poll';
+import { PageHeader } from '../_components/PageHeader';
+import { SearchInput } from '../_components/SearchInput';
 
 interface Project {
   id: number;
@@ -26,7 +28,7 @@ function formatTime(ts: string | null): string {
 }
 
 function syncBadge(p: Project) {
-  if (!p.github_owner || !p.github_repo) return <span className="text-xs text-gray-400">未配置仓库</span>;
+  if (!p.github_owner || !p.github_repo) return <span className="text-xs text-[var(--color-muted-foreground)]">未配置仓库</span>;
   if (p.sync_status === 'error') return <Badge variant="danger">异常</Badge>;
   if (p.sync_status === 'ok') return <Badge variant="success">正常</Badge>;
   return <Badge variant="default">未同步</Badge>;
@@ -157,8 +159,8 @@ export default function SyncPage() {
       sortable: true,
       render: (p) => (
         <div>
-          <p className="font-medium text-gray-900">{p.name}</p>
-          <p className="text-xs text-gray-400">{p.key}</p>
+          <p className="font-medium text-[var(--color-foreground)]">{p.name}</p>
+          <p className="text-xs text-[var(--color-muted-foreground)]">{p.key}</p>
         </div>
       ),
     },
@@ -167,15 +169,15 @@ export default function SyncPage() {
       header: 'GitHub 仓库',
       render: (p) =>
         p.github_owner && p.github_repo ? (
-          <code className="text-xs text-gray-700">{p.github_owner}/{p.github_repo}</code>
+          <code className="text-xs text-[var(--color-muted-foreground)]">{p.github_owner}/{p.github_repo}</code>
         ) : (
-          <span className="text-xs text-gray-400">未配置</span>
+          <span className="text-xs text-[var(--color-muted-foreground)]">未配置</span>
         ),
     },
     { key: 'status', header: '同步状态', render: (p) => syncBadge(p) },
-    { key: 'last_sync_at', header: '上次同步', sortable: true, render: (p) => <span className="text-xs text-gray-500">{formatTime(p.last_sync_at)}</span> },
-    { key: 'failures', header: '连续失败', sortable: true, render: (p) => <span className={p.consecutive_failures > 0 ? 'text-red-600' : 'text-gray-600'}>{p.consecutive_failures}</span> },
-    { key: 'last_error', header: '最近错误', render: (p) => <span className="max-w-[240px] truncate text-xs text-gray-500" title={p.last_error ?? ''}>{p.last_error ?? '—'}</span> },
+    { key: 'last_sync_at', header: '上次同步', sortable: true, render: (p) => <span className="text-xs text-[var(--color-muted-foreground)]">{formatTime(p.last_sync_at)}</span> },
+    { key: 'failures', header: '连续失败', sortable: true, render: (p) => <span className={p.consecutive_failures > 0 ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}>{p.consecutive_failures}</span> },
+    { key: 'last_error', header: '最近错误', render: (p) => <span className="max-w-[240px] truncate text-xs text-[var(--color-muted-foreground)]" title={p.last_error ?? ''}>{p.last_error ?? '—'}</span> },
     {
       key: 'actions',
       header: '操作',
@@ -185,41 +187,34 @@ export default function SyncPage() {
             立即同步
           </Button>
         ) : (
-          <span className="text-xs text-gray-400">—</span>
+          <span className="text-xs text-[var(--color-muted-foreground)]">—</span>
         ),
     },
   ];
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">GitHub 同步</h1>
-          <p className="mt-1 text-sm text-gray-500">查看各项目的 GitHub Release 元数据同步状态，手动触发同步</p>
-        </div>
-        <input
-          value={table.query}
-          onChange={(e) => table.setQuery(e.target.value)}
-          placeholder="搜索项目 / 仓库"
-          className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        />
-      </div>
+      <PageHeader
+        title="GitHub 同步"
+        description="查看各项目的 GitHub Release 元数据同步状态，手动触发同步"
+        actions={<SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目 / 仓库" />}
+      />
 
       {syncResult && (
         <Card className="mb-4">
-          <p className="text-sm text-gray-700">{syncResult}</p>
+          <p className="text-sm text-[var(--color-foreground)]">{syncResult}</p>
         </Card>
       )}
 
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <Card><Table columns={columns} data={[]} loading /></Card>
       ) : projects.length === 0 ? (
-        <Card><p className="py-8 text-center text-gray-500">暂无项目</p></Card>
+        <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无项目</p></Card>
       ) : (
         <Card>
           {selected.size > 0 && (
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2">
-              <span className="text-sm font-medium text-blue-700">已选 {selected.size} 个项目</span>
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-[var(--color-info-soft)] bg-[var(--color-info-soft)] px-3 py-2">
+              <span className="text-sm font-medium text-[var(--color-info-soft-foreground)]">已选 {selected.size} 个项目</span>
               <Button size="sm" variant="secondary" onClick={toggleSelectPage}>全选本页</Button>
               <Button size="sm" onClick={() => void bulkSync()} loading={bulkSyncing}>批量同步</Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>清除</Button>

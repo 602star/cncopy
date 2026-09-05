@@ -23,7 +23,7 @@ export const GET = defineApi({
 
 /** POST — 撤销单个会话，或撤销除当前外的全部会话。 */
 export const POST = defineApi({
-  handler: async ({ request, ip }) => {
+  handler: async ({ request, ip: _ip }) => {
     const body = await request.json().catch(() => null);
     const parsed = actionSchema.safeParse(body);
     if (!parsed.success) {

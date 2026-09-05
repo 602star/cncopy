@@ -10,11 +10,13 @@ import {
   Table,
   Modal,
   ConfirmDialog,
+  Skeleton,
   showToast,
   type Column,
 } from '@cncopy/ui';
 import { apiGet, apiPost, apiPatch, apiDelete, useApi } from '@/lib/api-client';
 import { validateFields, req, int, positive, type FieldErrors } from '@/lib/form-validation';
+import { PageHeader } from '../_components/PageHeader';
 
 interface NodeMetric {
   bandwidth_usage: number | null;
@@ -185,12 +187,12 @@ export default function NodesPage() {
   }
 
   const columns: Column<Node>[] = [
-    { key: 'name', header: '节点', render: (n) => (<div><p className="font-medium text-gray-900">{n.name}</p><p className="text-xs text-gray-400">{n.endpoint}</p></div>) },
-    { key: 'region', header: '区域', render: (n) => <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">{n.region}</span> },
+    { key: 'name', header: '节点', render: (n) => (<div><p className="font-medium text-[var(--color-foreground)]">{n.name}</p><p className="text-xs text-[var(--color-muted-foreground)]">{n.endpoint}</p></div>) },
+    { key: 'region', header: '区域', render: (n) => <span className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{n.region}</span> },
     { key: 'health', header: '状态', render: (n) => <Badge dot variant={!n.enabled ? 'default' : isOnline(n) ? 'success' : 'danger'}>{!n.enabled ? '已禁用' : isOnline(n) ? '在线' : '离线'}</Badge> },
-    { key: 'bandwidth', header: '带宽', render: (n) => n.latest?.bandwidth_usage != null ? <span className="text-xs text-gray-700">{`${(n.latest.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-gray-400">—</span> },
-    { key: 'cache', header: '缓存命中', render: (n) => n.latest?.cache_hit_ratio != null ? <span className={`text-xs font-medium ${n.latest.cache_hit_ratio > 0.5 ? 'text-green-600' : 'text-amber-600'}`}>{`${(n.latest.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-gray-400">—</span> },
-    { key: 'weight', header: '权重', render: (n) => <span className="text-gray-700">{n.weight}</span> },
+    { key: 'bandwidth', header: '带宽', render: (n) => n.latest?.bandwidth_usage != null ? <span className="text-xs text-[var(--color-muted-foreground)]">{`${(n.latest.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'cache', header: '缓存命中', render: (n) => n.latest?.cache_hit_ratio != null ? <span className={`text-xs font-medium ${n.latest.cache_hit_ratio > 0.5 ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>{`${(n.latest.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'weight', header: '权重', render: (n) => <span className="text-[var(--color-muted-foreground)]">{n.weight}</span> },
     {
       key: 'actions',
       header: '操作',
@@ -207,24 +209,22 @@ export default function NodesPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">节点管理</h1>
-          <p className="mt-1 text-sm text-gray-500">Download Gateway 节点状态与带宽指标</p>
-        </div>
-        <Button onClick={openCreate}>添加节点</Button>
-      </div>
+      <PageHeader
+        title="节点管理"
+        description="Download Gateway 节点状态与带宽指标"
+        actions={<Button onClick={openCreate}>添加节点</Button>}
+      />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Card><p className="text-sm text-gray-500">节点总数</p><p className="mt-1 text-2xl font-bold text-gray-900">{nodes.length}</p></Card>
-        <Card><p className="text-sm text-gray-500">在线</p><p className="mt-1 text-2xl font-bold text-green-600">{onlineCount}</p></Card>
-        <Card><p className="text-sm text-gray-500">离线/异常</p><p className="mt-1 text-2xl font-bold text-red-600">{unhealthyCount}</p></Card>
+        <Card><p className="text-sm text-[var(--color-muted-foreground)]">节点总数</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{nodes.length}</p></Card>
+        <Card><p className="text-sm text-[var(--color-muted-foreground)]">在线</p><p className="mt-1 text-2xl font-bold text-[var(--color-success)]">{onlineCount}</p></Card>
+        <Card><p className="text-sm text-[var(--color-muted-foreground)]">离线/异常</p><p className="mt-1 text-2xl font-bold text-[var(--color-danger)]">{unhealthyCount}</p></Card>
       </div>
 
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <Table columns={columns} data={[]} loading skeletonRows={4} />
       ) : nodes.length === 0 ? (
-        <Card><p className="py-8 text-center text-gray-500">暂无节点，点击「添加节点」注册第一个下载节点</p></Card>
+        <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无节点，点击「添加节点」注册第一个下载节点</p></Card>
       ) : (
         <Table columns={columns} data={nodes} rowKey={(n) => String(n.id)} />
       )}
@@ -244,7 +244,7 @@ export default function NodesPage() {
       {/* 指标历史弹窗 */}
       <Modal open={!!historyTarget} onClose={() => setHistoryTarget(null)} title={`指标历史 — ${historyTarget?.name ?? ''}`} size="xl">
         {historyLoading ? (
-          <p className="py-8 text-center text-gray-500">加载中…</p>
+          <div className="space-y-4 py-4" aria-busy="true">{Array.from({ length: 3 }).map((_, i) => (<Skeleton key={i} variant="rect" height="5rem" />))}</div>
         ) : history && history.length > 0 ? (
           <div className="space-y-4">
             <Sparkline label="带宽使用率 (%)" data={history.map((m) => (m.bandwidth_usage ?? 0) * 100)} color="#2563eb" />
@@ -252,7 +252,7 @@ export default function NodesPage() {
             <Sparkline label="活跃连接数" data={history.map((m) => m.active_connections)} color="#ea580c" />
           </div>
         ) : (
-          <p className="py-8 text-center text-gray-500">暂无指标数据</p>
+          <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无指标数据</p>
         )}
       </Modal>
 
@@ -265,8 +265,8 @@ function Sparkline({ label, data, color }: { label: string; data: number[]; colo
   const chartData = data.map((value, i) => ({ i, value }));
   return (
     <div>
-      <p className="mb-1 text-xs font-medium text-gray-600">{label}</p>
-      <div className="h-20 w-full rounded border border-gray-100 bg-gray-50">
+      <p className="mb-1 text-xs font-medium text-[var(--color-muted-foreground)]">{label}</p>
+      <div className="h-20 w-full rounded border border-[var(--color-border)] bg-[var(--color-background)]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
             <YAxis hide domain={[0, 'auto']} />

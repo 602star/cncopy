@@ -5,6 +5,8 @@ import { Badge, Button, Input, Table, Modal, EmptyState, Select, Pagination, Con
 import { apiGet, apiPost, apiPatch, apiDelete, useApi } from '@/lib/api-client';
 import { LinkIcon } from '../_components/icons';
 import { useDataTable } from '@/lib/use-data-table';
+import { PageHeader } from '../_components/PageHeader';
+import { SearchInput } from '../_components/SearchInput';
 import { validateFields, req, type FieldErrors } from '@/lib/form-validation';
 
 interface Host { id: number; site_id: number; hostname: string; host_type: string; is_canonical: boolean; enabled: boolean; }
@@ -147,11 +149,11 @@ export default function HostsPage() {
   }
 
   const columns: Column<Host>[] = [
-    { key: 'id', header: 'ID', sortable: true, render: (h) => <span className="text-gray-500">#{h.id}</span> },
+    { key: 'id', header: 'ID', sortable: true, render: (h) => <span className="text-[var(--color-muted-foreground)]">#{h.id}</span> },
     { key: 'hostname', header: '域名', sortable: true, render: (h) => <code className="text-sm">{h.hostname}</code> },
     { key: 'site', header: '站点', render: (h) => { const s = sites.find((x) => x.id === h.site_id); return <span>{s ? `${s.name_zh ?? s.domain}` : `#${h.site_id}`}</span>; } },
     { key: 'type', header: '类型', sortable: true, render: (h) => <Badge variant={h.host_type === 'PRIMARY' ? 'info' : h.host_type === 'DOWNLOAD' ? 'success' : 'default'}>{typeLabel[h.host_type] ?? h.host_type}</Badge> },
-    { key: 'status', header: '状态', render: (h) => <><Badge variant={h.enabled ? 'success' : 'danger'}>{h.enabled ? '启用' : '禁用'}</Badge>{h.is_canonical && <span className="ml-1 text-xs text-blue-600">主</span>}</> },
+    { key: 'status', header: '状态', render: (h) => <><Badge variant={h.enabled ? 'success' : 'danger'}>{h.enabled ? '启用' : '禁用'}</Badge>{h.is_canonical && <span className="ml-1 text-xs text-[var(--color-primary)]">主</span>}</> },
     {
       key: 'actions',
       header: '操作',
@@ -166,12 +168,16 @@ export default function HostsPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between"><div><h1 className="text-2xl font-bold text-gray-900">域名管理</h1><p className="mt-1 text-sm text-gray-500">管理各站点的域名绑定与类型</p></div>
-        <div className="flex items-center gap-2">
-          <input value={table.query} onChange={(e) => table.setQuery(e.target.value)} placeholder="搜索域名 / 站点" className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
-          <Button onClick={() => setShowCreate(true)}>添加域名</Button>
-        </div>
-      </div>
+      <PageHeader
+        title="域名管理"
+        description="管理各站点的域名绑定与类型"
+        actions={
+          <>
+            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索域名 / 站点" />
+            <Button onClick={() => setShowCreate(true)}>添加域名</Button>
+          </>
+        }
+      />
 
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title="添加域名" footer={<><Button variant="ghost" onClick={() => setShowCreate(false)}>取消</Button><Button loading={saving} onClick={create}>创建</Button></>}>
         <form onSubmit={create} className="space-y-4">
@@ -179,11 +185,11 @@ export default function HostsPage() {
           <Input label="域名" value={form.hostname} error={errors.hostname} onChange={(e) => setForm({ ...form, hostname: e.target.value })} placeholder="dl.example.cn" required />
           <Select label="类型" value={form.host_type} onChange={(e) => setForm({ ...form, host_type: e.target.value })} options={[{ value: 'PRIMARY', label: 'PRIMARY - 主域名' }, { value: 'ALIAS', label: 'ALIAS - 别名' }, { value: 'DOWNLOAD', label: 'DOWNLOAD - 下载域名' }]} />
           <div className="flex gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_canonical} onChange={(e) => setForm({ ...form, is_canonical: e.target.checked })} />主域名</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />启用</label></div>
-          {error && <p className="text-sm text-red-500">{error}</p>}
+          {error && <p className="text-sm text-[var(--color-danger)]">{error}</p>}
         </form>
       </Modal>
 
-      {loading ? <p className="py-8 text-center text-gray-500">加载中…</p> : hosts.length === 0 ? <EmptyState icon={<LinkIcon className="h-5 w-5" />} title="暂无域名" description="添加域名绑定到站点" /> : <><Table columns={columns} data={table.rows} rowKey={(h) => String(h.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} /><Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" /></>}
+      {loading ? <Table columns={columns} data={[]} loading /> : hosts.length === 0 ? <EmptyState icon={<LinkIcon className="h-5 w-5" />} title="暂无域名" description="添加域名绑定到站点" /> : <><Table columns={columns} data={table.rows} rowKey={(h) => String(h.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} /><Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" /></>}
 
       {/* 编辑弹窗 */}
       <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑域名 — ${editing?.hostname ?? ''}`} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={() => void saveEdit()}>保存</Button></>}>

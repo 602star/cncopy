@@ -2,9 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { AdminSidebar } from './sidebar';
-import { CommandPalette } from './_components/CommandPalette';
-import { LogoutButton } from './logout-button';
+import { AdminShell } from './admin-shell';
 import { SESSION_COOKIE, verifySession } from '@/lib/auth';
 import { requireAdminHost } from '@/lib/admin-host';
 import '../globals.css';
@@ -27,23 +25,5 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     redirect('/login');
   }
 
-  return (
-    <>
-      <div className="flex min-h-screen">
-        <AdminSidebar />
-
-        {/* Main */}
-        <div className="flex flex-1 flex-col lg:pl-0">
-          <header className="flex h-14 items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-card-background)] px-4 lg:px-6">
-            <h1 className="font-data text-sm font-medium text-[var(--color-muted-foreground)] pl-8 lg:pl-0">
-              管理后台
-            </h1>
-            <LogoutButton />
-          </header>
-          <main className="flex-1 overflow-auto p-4 lg:p-6">{children}</main>
-        </div>
-      </div>
-      <CommandPalette />
-    </>
-  );
+  return <AdminShell>{children}</AdminShell>;
 }

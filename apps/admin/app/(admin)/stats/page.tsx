@@ -16,8 +16,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Badge, Button, Card, Select } from '@cncopy/ui';
+import { Badge, Button, Card, Select, Skeleton } from '@cncopy/ui';
 import { apiGet } from '@/lib/api-client';
+import { PageHeader } from '../_components/PageHeader';
+import { SegmentedControl } from '../_components/SegmentedControl';
 
 interface TrendRow { date: string; count: number; }
 interface ChannelRow { channel: string; count: number; }
@@ -320,41 +322,46 @@ export default function StatsPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">数据统计</h1>
-          <p className="mt-1 text-sm text-gray-500">下载 / 广告 / 渠道分布指标</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-lg bg-gray-100 p-1">
-            {RANGES.map((r) => (
-              <button key={r.value} onClick={() => setRange(r.value)} className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${range === r.value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>{r.label}</button>
-            ))}
-          </div>
-          <Select value={siteId} onChange={(e) => setSiteId(e.target.value)} options={[{ value: '', label: '全部站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain}` }))]} />
-          <Button variant="secondary" onClick={() => data && exportCsv(data, sites, siteId)}>导出 CSV</Button>
-        </div>
-      </div>
+      <PageHeader
+        title="数据统计"
+        description="下载 / 广告 / 渠道分布指标"
+        actions={
+          <>
+            <SegmentedControl
+              options={RANGES.map((r) => ({ value: r.value, label: r.label }))}
+              value={range}
+              onChange={setRange}
+            />
+            <Select value={siteId} onChange={(e) => setSiteId(e.target.value)} options={[{ value: '', label: '全部站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain}` }))]} />
+            <Button variant="secondary" onClick={() => data && exportCsv(data, sites, siteId)}>导出 CSV</Button>
+          </>
+        }
+      />
 
       {loading || !data ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <div className="space-y-4" aria-busy="true">
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {Array.from({ length: 6 }).map((_, i) => (<Card key={i}><Skeleton variant="text" width="4rem" /><Skeleton variant="title" width="3rem" height="1.75rem" /></Card>))}
+          </div>
+          <Card><Skeleton variant="rect" height="15rem" /></Card>
+        </div>
       ) : (
         <>
           {/* 下载总览 */}
           <div className="mb-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            <Card><p className="text-sm text-gray-500">下载会话</p><p className="mt-1 text-2xl font-bold text-gray-900">{data.downloads.total}</p></Card>
-            <Card><p className="text-sm text-gray-500">独立访客</p><p className="mt-1 text-2xl font-bold text-gray-900">{data.downloads.uniqueVisitors}</p></Card>
-            <Card><p className="text-sm text-gray-500">完成下载</p><p className="mt-1 text-2xl font-bold text-green-600">{data.downloads.completed}</p></Card>
-            <Card><p className="text-sm text-gray-500">发送字节</p><p className="mt-1 text-2xl font-bold text-gray-900">{formatBytes(data.downloads.bytesSent)}</p></Card>
-            <Card><p className="text-sm text-gray-500">缓存节省</p><p className="mt-1 text-2xl font-bold text-blue-600">{formatBytes(data.downloads.cacheHitBytes)}</p></Card>
-            <Card><p className="text-sm text-gray-500">回源字节</p><p className="mt-1 text-2xl font-bold text-gray-900">{formatBytes(data.downloads.originBytes)}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">下载会话</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{data.downloads.total}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">独立访客</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{data.downloads.uniqueVisitors}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">完成下载</p><p className="mt-1 text-2xl font-bold text-[var(--color-success)]">{data.downloads.completed}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">发送字节</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{formatBytes(data.downloads.bytesSent)}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">缓存节省</p><p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">{formatBytes(data.downloads.cacheHitBytes)}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">回源字节</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{formatBytes(data.downloads.originBytes)}</p></Card>
           </div>
 
           {/* 趋势图 */}
           <Card className="mb-6">
-            <h2 className="mb-3 text-sm font-semibold text-gray-700">每日下载趋势</h2>
+            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">每日下载趋势</h2>
             {data.trend.length === 0 ? (
-              <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+              <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
             ) : (
               <ResponsiveContainer width="100%" height={240}>
                 <AreaChart data={data.trend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -377,9 +384,9 @@ export default function StatsPage() {
           {/* 下载健康度:结果分布 + 关键指标 */}
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">下载结果分布</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">下载结果分布</h2>
               {outcomeData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={outcomeData} layout="vertical" margin={{ top: 4, right: 24, left: 24, bottom: 0 }}>
@@ -398,36 +405,36 @@ export default function StatsPage() {
             </Card>
 
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">下载健康指标</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">下载健康指标</h2>
               <div className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-500">完成率</span>
-                    <span className="font-semibold text-gray-900">{data.downloads.total ? ((data.downloads.completed / data.downloads.total) * 100).toFixed(1) : '0.0'}%</span>
+                    <span className="text-[var(--color-muted-foreground)]">完成率</span>
+                    <span className="font-semibold text-[var(--color-foreground)]">{data.downloads.total ? ((data.downloads.completed / data.downloads.total) * 100).toFixed(1) : '0.0'}%</span>
                   </div>
-                  <div className="mt-1 h-2 rounded-full bg-gray-100">
-                    <div className="h-2 rounded-full bg-green-500" style={{ width: `${data.downloads.total ? Math.min(100, (data.downloads.completed / data.downloads.total) * 100) : 0}%` }} />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-500">断点续传使用率</span>
-                    <span className="font-semibold text-gray-900">{data.resume.total ? ((data.resume.resumed / data.resume.total) * 100).toFixed(1) : '0.0'}%</span>
-                  </div>
-                  <div className="mt-1 h-2 rounded-full bg-gray-100">
-                    <div className="h-2 rounded-full bg-blue-500" style={{ width: `${data.resume.total ? Math.min(100, (data.resume.resumed / data.resume.total) * 100) : 0}%` }} />
+                  <div className="mt-1 h-2 rounded-full bg-[var(--color-background)]">
+                    <div className="h-2 rounded-full bg-[var(--color-success)]" style={{ width: `${data.downloads.total ? Math.min(100, (data.downloads.completed / data.downloads.total) * 100) : 0}%` }} />
                   </div>
                 </div>
                 <div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-500">兑换码下载转化</span>
-                    <span className="font-semibold text-gray-900">{data.redeem.total ? ((data.redeem.viaCode / data.redeem.total) * 100).toFixed(1) : '0.0'}%</span>
+                    <span className="text-[var(--color-muted-foreground)]">断点续传使用率</span>
+                    <span className="font-semibold text-[var(--color-foreground)]">{data.resume.total ? ((data.resume.resumed / data.resume.total) * 100).toFixed(1) : '0.0'}%</span>
                   </div>
-                  <div className="mt-1 h-2 rounded-full bg-gray-100">
-                    <div className="h-2 rounded-full bg-amber-500" style={{ width: `${data.redeem.total ? Math.min(100, (data.redeem.viaCode / data.redeem.total) * 100) : 0}%` }} />
+                  <div className="mt-1 h-2 rounded-full bg-[var(--color-background)]">
+                    <div className="h-2 rounded-full bg-[var(--color-primary)]" style={{ width: `${data.resume.total ? Math.min(100, (data.resume.resumed / data.resume.total) * 100) : 0}%` }} />
                   </div>
                 </div>
-                <p className="border-t border-gray-100 pt-2 text-xs text-gray-500">
+                <div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[var(--color-muted-foreground)]">兑换码下载转化</span>
+                    <span className="font-semibold text-[var(--color-foreground)]">{data.redeem.total ? ((data.redeem.viaCode / data.redeem.total) * 100).toFixed(1) : '0.0'}%</span>
+                  </div>
+                  <div className="mt-1 h-2 rounded-full bg-[var(--color-background)]">
+                    <div className="h-2 rounded-full bg-[var(--color-warning)]" style={{ width: `${data.redeem.total ? Math.min(100, (data.redeem.viaCode / data.redeem.total) * 100) : 0}%` }} />
+                  </div>
+                </div>
+                <p className="border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-muted-foreground)]">
                   完成 {data.downloads.completed}/{data.downloads.total} · 续传 {data.resume.resumed}/{data.resume.total} · 兑换下载 {data.redeem.viaCode}/{data.redeem.total}
                 </p>
               </div>
@@ -437,9 +444,9 @@ export default function StatsPage() {
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             {/* 渠道分布 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">渠道分布</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">渠道分布</h2>
               {channelData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <PieChart>
@@ -457,9 +464,9 @@ export default function StatsPage() {
 
             {/* 缓存模式 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">缓存模式</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">缓存模式</h2>
               {cacheData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <PieChart>
@@ -474,7 +481,7 @@ export default function StatsPage() {
                 </ResponsiveContainer>
               )}
               {data.hitRate.total > 0 && (
-                <p className="mt-3 border-t border-gray-100 pt-2 text-xs text-gray-500">
+                <p className="mt-3 border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-muted-foreground)]">
                   缓存命中率：{((data.hitRate.hits / data.hitRate.total) * 100).toFixed(1)}%
                 </p>
               )}
@@ -484,9 +491,9 @@ export default function StatsPage() {
           {/* 设备类型 + 国家/地区 */}
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">设备类型</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">设备类型</h2>
               {deviceData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <PieChart>
@@ -503,9 +510,9 @@ export default function StatsPage() {
             </Card>
 
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">国家/地区分布</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">国家/地区分布</h2>
               {countryData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">
                   {data.downloads.total === 0 ? '暂无下载数据' : '暂无国家数据(需配置 GEOIP_DB)'}
                 </p>
               ) : (
@@ -525,9 +532,9 @@ export default function StatsPage() {
           {/* 城市分布 + 运营商/ASN */}
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">城市分布</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">城市分布</h2>
               {cityData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">
                   {data.downloads.total === 0 ? '暂无下载数据' : '暂无城市数据(需配置 GEOIP_CITY_DB)'}
                 </p>
               ) : (
@@ -544,9 +551,9 @@ export default function StatsPage() {
             </Card>
 
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">运营商 / ASN</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">运营商 / ASN</h2>
               {asnOrgData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">
                   {data.downloads.total === 0 ? '暂无下载数据' : '暂无运营商数据(需配置 GEOIP_ASN_DB)'}
                 </p>
               ) : (
@@ -566,9 +573,9 @@ export default function StatsPage() {
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             {/* 网盘供应商细分 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">网盘供应商细分</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">网盘供应商细分</h2>
               {panData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无网盘跳转数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无网盘跳转数据</p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={panData} layout="vertical" margin={{ top: 4, right: 24, left: 24, bottom: 0 }}>
@@ -588,9 +595,9 @@ export default function StatsPage() {
 
             {/* 来源域名 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">来源域名</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">来源域名</h2>
               {referrerData.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={referrerData} layout="vertical" margin={{ top: 4, right: 24, left: 24, bottom: 0 }}>
@@ -610,15 +617,15 @@ export default function StatsPage() {
 
             {/* Top-N 资产 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">Top 下载资产</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">Top 下载资产</h2>
               {data.topAssets.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-400">暂无数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
                 <ul className="space-y-2">
                   {data.topAssets.map((a, i) => (
                     <li key={a.asset_id} className="flex items-center justify-between gap-3">
-                      <span className="flex min-w-0 items-center gap-2 text-sm text-gray-600">
-                        <span className="w-5 shrink-0 text-right text-xs text-gray-400">{i + 1}</span>
+                      <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+                        <span className="w-5 shrink-0 text-right text-xs text-[var(--color-muted-foreground)]">{i + 1}</span>
                         <span className="truncate" title={a.name}>{a.name}</span>
                       </span>
                       <Badge variant="info">{a.count}</Badge>
@@ -630,15 +637,15 @@ export default function StatsPage() {
 
             {/* 广告统计 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-gray-700">广告指标</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">广告指标</h2>
               <div className="grid grid-cols-2 gap-3">
-                <div><p className="text-xs text-gray-500">曝光</p><p className="text-xl font-bold text-gray-900">{data.ads.views}</p></div>
-                <div><p className="text-xs text-gray-500">点击</p><p className="text-xl font-bold text-gray-900">{data.ads.clicks}</p></div>
-                <div><p className="text-xs text-gray-500">可见</p><p className="text-xl font-bold text-gray-900">{data.ads.viewable}</p></div>
-                <div><p className="text-xs text-gray-500">渲染</p><p className="text-xl font-bold text-gray-900">{data.ads.rendered}</p></div>
+                <div><p className="text-xs text-[var(--color-muted-foreground)]">曝光</p><p className="text-xl font-bold text-[var(--color-foreground)]">{data.ads.views}</p></div>
+                <div><p className="text-xs text-[var(--color-muted-foreground)]">点击</p><p className="text-xl font-bold text-[var(--color-foreground)]">{data.ads.clicks}</p></div>
+                <div><p className="text-xs text-[var(--color-muted-foreground)]">可见</p><p className="text-xl font-bold text-[var(--color-foreground)]">{data.ads.viewable}</p></div>
+                <div><p className="text-xs text-[var(--color-muted-foreground)]">渲染</p><p className="text-xl font-bold text-[var(--color-foreground)]">{data.ads.rendered}</p></div>
               </div>
               {data.ads.views > 0 && (
-                <p className="mt-3 border-t border-gray-100 pt-2 text-xs text-gray-500">
+                <p className="mt-3 border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-muted-foreground)]">
                   CTR：{((data.ads.clicks / data.ads.views) * 100).toFixed(2)}%
                 </p>
               )}

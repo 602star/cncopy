@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { Skeleton } from './skeleton';
 
 export interface Column<T> {
   key: string;
@@ -26,6 +27,10 @@ interface TableProps<T> {
   onSort?: (key: string) => void;
   /** 可选：空状态 */
   emptyText?: string;
+  /** 可选：加载态（骨架行，优先于空状态渲染） */
+  loading?: boolean;
+  /** 可选：加载骨架行数，默认 6 */
+  skeletonRows?: number;
   /** 可选：行点击 */
   onRowClick?: (row: T, index: number) => void;
   className?: string;
@@ -39,9 +44,32 @@ export function Table<T>({
   sortDir,
   onSort,
   emptyText = '暂无数据',
+  loading = false,
+  skeletonRows = 6,
   onRowClick,
   className = '',
 }: TableProps<T>) {
+  if (loading) {
+    return (
+      <div
+        className={`overflow-hidden rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 ${className}`}
+        aria-busy="true"
+      >
+        {Array.from({ length: skeletonRows }).map((_, i) => (
+          <div
+            key={i}
+            className="flex items-center gap-6 border-b border-[var(--color-border)] py-4 last:border-b-0"
+          >
+            <Skeleton variant="text" width="28%" />
+            <Skeleton variant="text" width="18%" className="hidden sm:block" />
+            <Skeleton variant="text" width="14%" className="hidden md:block" />
+            <Skeleton variant="text" width="2.5rem" className="ml-auto" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   if (data.length === 0) {
     return (
       <div className="rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-8 text-center text-sm text-[var(--color-muted-foreground)]">

@@ -31,19 +31,19 @@ export function ThemePreview({ theme, brand }: { theme: SiteTheme; brand?: strin
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-medium text-gray-500">预览</span>
-        <div className="flex rounded-md border border-gray-200 p-0.5 text-xs">
+        <span className="text-xs font-medium text-[var(--color-muted-foreground)]">预览</span>
+        <div className="flex rounded-md border border-[var(--color-border)] p-0.5 text-xs">
           <button
             type="button"
             onClick={() => setMode('light')}
-            className={`rounded px-2 py-0.5 ${mode === 'light' ? 'bg-gray-900 text-white' : 'text-gray-500'}`}
+            className={`rounded px-2 py-0.5 ${mode === 'light' ? 'bg-[var(--color-foreground)] text-white' : 'text-[var(--color-muted-foreground)]'}`}
           >
             亮色
           </button>
           <button
             type="button"
             onClick={() => setMode('dark')}
-            className={`rounded px-2 py-0.5 ${mode === 'dark' ? 'bg-gray-900 text-white' : 'text-gray-500'}`}
+            className={`rounded px-2 py-0.5 ${mode === 'dark' ? 'bg-[var(--color-foreground)] text-white' : 'text-[var(--color-muted-foreground)]'}`}
           >
             暗色
           </button>

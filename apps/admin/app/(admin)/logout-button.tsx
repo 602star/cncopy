@@ -5,8 +5,6 @@ import { useState } from 'react';
 /**
  * 退出登录按钮（client 组件）。
  * 通过 POST /api/auth/logout 清除会话 cookie，随后整页跳转到 /login。
- * 之前的实现用 <Link href="/api/auth/logout">（GET），但该路由只接受 POST，
- * 会导致 405 且 cookie 不被清除。
  */
 export function LogoutButton() {
   const [busy, setBusy] = useState(false);
@@ -29,8 +27,22 @@ export function LogoutButton() {
       type="button"
       onClick={onLogout}
       disabled={busy}
-      className="text-sm text-gray-500 hover:text-gray-700 disabled:opacity-50"
+      className="inline-flex items-center gap-1.5 rounded-[var(--radius)] px-3 py-1.5 text-sm font-medium text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-border)] hover:text-[var(--color-foreground)] disabled:opacity-50"
     >
+      <svg
+        className="h-4 w-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        viewBox="0 0 24 24"
+        aria-hidden
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"
+        />
+      </svg>
       {busy ? '退出中…' : '退出登录'}
     </button>
   );

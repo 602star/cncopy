@@ -11,11 +11,15 @@ import {
   Modal,
   Pagination,
   ConfirmDialog,
+  Skeleton,
   showToast,
   type Column,
 } from '@cncopy/ui';
 import { apiGet, apiPost, apiPatch, apiDelete } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
+import { SegmentedControl } from '../_components/SegmentedControl';
+import { SearchInput } from '../_components/SearchInput';
+import { PageHeader } from '../_components/PageHeader';
 import { validateFields, req, int, type FieldErrors } from '@/lib/form-validation';
 import type { AdSlotFormat } from '@cncopy/shared';
 
@@ -420,24 +424,30 @@ export default function AdsPage() {
 
   return (
     <div className="animate-fade-in">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">广告管理</h1>
-          <p className="mt-1 text-sm text-gray-500">管理广告活动与广告位投放</p>
-        </div>
-        <Button onClick={() => {
-          setEditingCampaign(null);
-          setCampaignForm(EMPTY_CAMPAIGN);
-          setCampaignErrors({});
-          setShowCampaignForm(true);
-        }}>新建活动</Button>
-      </div>
+      <PageHeader
+        title="广告管理"
+        description="管理广告活动与广告位投放"
+        actions={
+          <Button onClick={() => {
+            setEditingCampaign(null);
+            setCampaignForm(EMPTY_CAMPAIGN);
+            setCampaignErrors({});
+            setShowCampaignForm(true);
+          }}>新建活动</Button>
+        }
+      />
 
       {/* Tabs */}
-      <div className="mb-4 flex gap-1 rounded-lg bg-gray-100 p-1">
-        <button onClick={() => setTab('campaigns')} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'campaigns' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>广告活动</button>
-        <button onClick={() => setTab('placements')} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'placements' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>广告位投放</button>
-        <button onClick={() => setTab('slots')} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'slots' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>广告位定义</button>
+      <div className="mb-4">
+        <SegmentedControl
+          options={[
+            { value: 'campaigns', label: '广告活动' },
+            { value: 'placements', label: '广告位投放' },
+            { value: 'slots', label: '广告位定义' },
+          ]}
+          value={tab}
+          onChange={(k) => setTab(k)}
+        />
       </div>
 
       {tab === 'campaigns' ? (
@@ -476,17 +486,17 @@ export default function AdsPage() {
           <Input label="优先级" value={campaignForm.priority} error={campaignErrors.priority} onChange={(e) => setCampaignForm({ ...campaignForm, priority: e.target.value })} />
           <Input label="权重" value={campaignForm.weight} error={campaignErrors.weight} onChange={(e) => setCampaignForm({ ...campaignForm, weight: e.target.value })} />
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-600">开始时间</label>
-            <input type="datetime-local" value={campaignForm.start_at} onChange={(e) => setCampaignForm({ ...campaignForm, start_at: e.target.value })} className="w-full rounded border border-gray-300 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">开始时间</label>
+            <input type="datetime-local" value={campaignForm.start_at} onChange={(e) => setCampaignForm({ ...campaignForm, start_at: e.target.value })} className="w-full rounded border border-[var(--color-border)] px-3 py-2 text-sm" />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-600">结束时间</label>
-            <input type="datetime-local" value={campaignForm.end_at} onChange={(e) => setCampaignForm({ ...campaignForm, end_at: e.target.value })} className="w-full rounded border border-gray-300 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">结束时间</label>
+            <input type="datetime-local" value={campaignForm.end_at} onChange={(e) => setCampaignForm({ ...campaignForm, end_at: e.target.value })} className="w-full rounded border border-[var(--color-border)] px-3 py-2 text-sm" />
           </div>
         </div>
         {campaignForm.image_url && (
-          <div className="mt-4 rounded-lg border border-gray-200 p-3">
-            <p className="mb-2 text-xs font-medium text-gray-500">创意预览</p>
+          <div className="mt-4 rounded-lg border border-[var(--color-border)] p-3">
+            <p className="mb-2 text-xs font-medium text-[var(--color-muted-foreground)]">创意预览</p>
             <img src={campaignForm.image_url} alt={campaignForm.alt || 'preview'} className="max-h-24 rounded object-contain" />
           </div>
         )}
@@ -538,10 +548,10 @@ function CampaignsView({ campaigns, loading, onEdit, onToggle, onDelete }: {
   });
 
   const columns: Column<AdCampaign>[] = [
-    { key: 'id', header: 'ID', sortable: true, render: (c) => <span className="text-gray-500">#{c.id}</span> },
-    { key: 'name', header: '名称', sortable: true, render: (c) => <span className="font-medium text-gray-900">{c.name}</span> },
-    { key: 'priority', header: '优先级', sortable: true, render: (c) => <span className="text-gray-600">{c.priority}</span> },
-    { key: 'schedule', header: '排期', render: (c) => <span className="text-xs text-gray-500">{c.start_at ? new Date(c.start_at).toLocaleDateString('zh-CN') : '—'} ~ {c.end_at ? new Date(c.end_at).toLocaleDateString('zh-CN') : '—'}</span> },
+    { key: 'id', header: 'ID', sortable: true, render: (c) => <span className="text-[var(--color-muted-foreground)]">#{c.id}</span> },
+    { key: 'name', header: '名称', sortable: true, render: (c) => <span className="font-medium text-[var(--color-foreground)]">{c.name}</span> },
+    { key: 'priority', header: '优先级', sortable: true, render: (c) => <span className="text-[var(--color-muted-foreground)]">{c.priority}</span> },
+    { key: 'schedule', header: '排期', render: (c) => <span className="text-xs text-[var(--color-muted-foreground)]">{c.start_at ? new Date(c.start_at).toLocaleDateString('zh-CN') : '—'} ~ {c.end_at ? new Date(c.end_at).toLocaleDateString('zh-CN') : '—'}</span> },
     { key: 'enabled', header: '状态', render: (c) => <Badge variant={c.enabled ? 'success' : 'default'}>{c.enabled ? '上线' : '下线'}</Badge> },
     {
       key: 'actions',
@@ -559,12 +569,12 @@ function CampaignsView({ campaigns, loading, onEdit, onToggle, onDelete }: {
   return (
     <Card>
       <div className="mb-3">
-        <input value={table.query} onChange={(e) => table.setQuery(e.target.value)} placeholder="搜索活动名称" className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+        <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索活动名称" />
       </div>
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <div className="space-y-2 py-8" aria-busy="true">{Array.from({ length: 5 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
       ) : campaigns.length === 0 ? (
-        <p className="py-8 text-center text-gray-500">暂无广告活动</p>
+        <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无广告活动</p>
       ) : (
         <>
           <Table columns={columns} data={table.rows} rowKey={(c) => String(c.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
@@ -597,11 +607,11 @@ function PlacementsView({ placements, slots, loading, onEdit, onDelete, onCreate
   });
 
   const columns: Column<AdPlacement>[] = [
-    { key: 'id', header: 'ID', sortable: true, render: (p) => <span className="text-gray-500">#{p.id}</span> },
-    { key: 'slot_key', header: '广告位', sortable: true, render: (p) => <span className="text-gray-700">{slotName(p.slot_key)}</span> },
-    { key: 'campaign_id', header: '活动', render: (p) => <span className="text-gray-600">#{p.campaign_id}</span> },
-    { key: 'site_id', header: '站点', render: (p) => <span className="text-gray-600">#{p.site_id}</span> },
-    { key: 'rules', header: '规则', render: (p) => <span className="text-xs text-gray-500">{[p.page_rule, p.device_rule].filter(Boolean).join(' · ') || '—'}</span> },
+    { key: 'id', header: 'ID', sortable: true, render: (p) => <span className="text-[var(--color-muted-foreground)]">#{p.id}</span> },
+    { key: 'slot_key', header: '广告位', sortable: true, render: (p) => <span className="text-[var(--color-muted-foreground)]">{slotName(p.slot_key)}</span> },
+    { key: 'campaign_id', header: '活动', render: (p) => <span className="text-[var(--color-muted-foreground)]">#{p.campaign_id}</span> },
+    { key: 'site_id', header: '站点', render: (p) => <span className="text-[var(--color-muted-foreground)]">#{p.site_id}</span> },
+    { key: 'rules', header: '规则', render: (p) => <span className="text-xs text-[var(--color-muted-foreground)]">{[p.page_rule, p.device_rule].filter(Boolean).join(' · ') || '—'}</span> },
     {
       key: 'actions',
       header: '操作',
@@ -617,13 +627,13 @@ function PlacementsView({ placements, slots, loading, onEdit, onDelete, onCreate
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">
-        <input value={table.query} onChange={(e) => table.setQuery(e.target.value)} placeholder="搜索广告位" className="w-56 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+        <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索广告位" />
         <Button size="sm" variant="secondary" onClick={onCreate}>新建投放</Button>
       </div>
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <div className="space-y-2 py-8" aria-busy="true">{Array.from({ length: 5 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
       ) : placements.length === 0 ? (
-        <p className="py-8 text-center text-gray-500">暂无广告位投放</p>
+        <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无广告位投放</p>
       ) : (
         <>
           <Table columns={columns} data={table.rows} rowKey={(p) => String(p.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
@@ -660,11 +670,11 @@ function SlotsView({ slots, loading, onEdit, onToggle }: {
   onToggle: (s: AdSlot) => void;
 }) {
   const columns: Column<AdSlot>[] = [
-    { key: 'slot_key', header: 'Slot Key', render: (s) => <code className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">{s.slot_key}</code> },
-    { key: 'name', header: '名称', render: (s) => <span className="font-medium text-gray-900">{s.name}</span> },
+    { key: 'slot_key', header: 'Slot Key', render: (s) => <code className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{s.slot_key}</code> },
+    { key: 'name', header: '名称', render: (s) => <span className="font-medium text-[var(--color-foreground)]">{s.name}</span> },
     { key: 'format', header: '形态', render: (s) => <Badge variant="default">{FORMAT_LABEL[s.format] ?? s.format}</Badge> },
-    { key: 'reserved_height', header: '预留高度', render: (s) => <span className="text-gray-600">{s.reserved_height != null ? `${s.reserved_height}px` : '—'}</span> },
-    { key: 'formats', header: '格式白名单', render: (s) => <span className="text-xs text-gray-500">{s.allowed_formats?.length ? s.allowed_formats.join(', ') : '不限'}</span> },
+    { key: 'reserved_height', header: '预留高度', render: (s) => <span className="text-[var(--color-muted-foreground)]">{s.reserved_height != null ? `${s.reserved_height}px` : '—'}</span> },
+    { key: 'formats', header: '格式白名单', render: (s) => <span className="text-xs text-[var(--color-muted-foreground)]">{s.allowed_formats?.length ? s.allowed_formats.join(', ') : '不限'}</span> },
     { key: 'enabled', header: '状态', render: (s) => <Badge variant={s.enabled ? 'success' : 'default'}>{s.enabled ? '启用' : '停用'}</Badge> },
     {
       key: 'actions',
@@ -681,12 +691,12 @@ function SlotsView({ slots, loading, onEdit, onToggle }: {
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm text-gray-500">广告位定义（形态/预留高度/格式白名单/开关），投放表单与前端展示均以这里为准。</p>
+        <p className="text-sm text-[var(--color-muted-foreground)]">广告位定义（形态/预留高度/格式白名单/开关），投放表单与前端展示均以这里为准。</p>
       </div>
       {loading ? (
-        <p className="py-8 text-center text-gray-500">加载中…</p>
+        <div className="space-y-2 py-8" aria-busy="true">{Array.from({ length: 5 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
       ) : slots.length === 0 ? (
-        <p className="py-8 text-center text-gray-500">暂无广告位定义，请先运行 seed</p>
+        <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无广告位定义，请先运行 seed</p>
       ) : (
         <Table columns={columns} data={slots} rowKey={(s) => String(s.id)} />
       )}

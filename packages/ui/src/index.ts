@@ -6,6 +6,8 @@ export { Button } from './button';
 export { Card } from './card';
 export { Badge } from './badge';
 export { Input } from './input';
+export { Textarea } from './textarea';
+export { Checkbox } from './checkbox';
 export { Skeleton } from './skeleton';
 export { Table } from './table';
 export type { Column } from './table';

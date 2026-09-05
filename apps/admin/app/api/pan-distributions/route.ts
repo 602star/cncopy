@@ -7,7 +7,7 @@ import {
   PanProvider,
 } from '@cncopy/shared';
 import { writeAudit } from '@/lib/audit';
-import { created, defineApi, err, notFound, ok } from '@/lib/api';
+import { created, defineApi, err, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
 

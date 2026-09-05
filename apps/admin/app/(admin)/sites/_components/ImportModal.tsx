@@ -111,9 +111,9 @@ export function ImportModal({
     <Modal open={open} onClose={close} title="导入站点定义包" size="lg">
       {result ? (
         <div className="space-y-4">
-          <div className="rounded-lg border border-green-200 bg-green-50 p-4">
-            <p className="font-medium text-green-800">站点「{result.domain}」导入成功</p>
-            <p className="mt-1 text-sm text-green-700">站点 ID：#{result.site_id}。新站点为 DRAFT 状态，请在列表中找到它运行「健康检查」后发布。</p>
+          <div className="rounded-lg border border-[var(--color-success-soft)] bg-[var(--color-success-soft)] p-4">
+            <p className="font-medium text-[var(--color-success-soft-foreground)]">站点「{result.domain}」导入成功</p>
+            <p className="mt-1 text-sm text-[var(--color-success-soft-foreground)]/80">站点 ID：#{result.site_id}。新站点为 DRAFT 状态，请在列表中找到它运行「健康检查」后发布。</p>
           </div>
           <div className="flex justify-end gap-3">
             <Button onClick={close}>完成</Button>
@@ -121,15 +121,15 @@ export function ImportModal({
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">粘贴或上传一个站点定义包 JSON（可用外部 AI 按模板生成），导入后即可建立中文站。</p>
+          <p className="text-sm text-[var(--color-muted-foreground)]">粘贴或上传一个站点定义包 JSON（可用外部 AI 按模板生成），导入后即可建立中文站。</p>
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-600">站点定义包 JSON</label>
+            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">站点定义包 JSON</label>
             <textarea
               value={text}
               onChange={(e) => handleTextChange(e.target.value)}
               rows={10}
               placeholder='{ "schema_version": 1, "kind": "cncopy.site-bundle", … }'
-              className="w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full rounded-md border border-[var(--color-border)] px-3 py-2 font-mono text-xs focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
             <input
               type="file"
@@ -139,23 +139,23 @@ export function ImportModal({
                 if (!file) return;
                 void file.text().then((t) => handleTextChange(t));
               }}
-              className="mt-2 block text-xs text-gray-500"
+              className="mt-2 block text-xs text-[var(--color-muted-foreground)]"
             />
           </div>
-          {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          {error && <p className="rounded-md border border-[var(--color-danger-soft)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]">{error}</p>}
           {preview && !error && (
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
-              <p className="font-medium text-gray-900">预览</p>
+            <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-3 text-sm">
+              <p className="font-medium text-[var(--color-foreground)]">预览</p>
               <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
-                <dt className="text-gray-500">项目</dt><dd className="text-gray-900">{preview.project}</dd>
-                <dt className="text-gray-500">主域名</dt><dd className="text-gray-900">{preview.site}</dd>
-                <dt className="text-gray-500">Hosts</dt><dd className="text-gray-900">{preview.hosts}</dd>
-                <dt className="text-gray-500">FAQ</dt><dd className="text-gray-900">{preview.faq}</dd>
+                <dt className="text-[var(--color-muted-foreground)]">项目</dt><dd className="text-[var(--color-foreground)]">{preview.project}</dd>
+                <dt className="text-[var(--color-muted-foreground)]">主域名</dt><dd className="text-[var(--color-foreground)]">{preview.site}</dd>
+                <dt className="text-[var(--color-muted-foreground)]">Hosts</dt><dd className="text-[var(--color-foreground)]">{preview.hosts}</dd>
+                <dt className="text-[var(--color-muted-foreground)]">FAQ</dt><dd className="text-[var(--color-foreground)]">{preview.faq}</dd>
               </dl>
             </div>
           )}
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-600">冲突处理</label>
+            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">冲突处理</label>
             <Select
               value={onConflict}
               onChange={(e) => setOnConflict(e.target.value === 'update' ? 'update' : 'error')}
