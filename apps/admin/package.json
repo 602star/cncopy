@@ -8,7 +8,8 @@
     "start": "next start -p 3001",
     "lint": "eslint app",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test lib/form-validation.test.ts lib/auth.test.ts lib/login-throttle.test.ts lib/settings.test.ts lib/blob-store.test.ts lib/release-upload.test.ts"
+    "test": "node --import tsx --test lib/form-validation.test.ts lib/auth.test.ts lib/login-throttle.test.ts lib/settings.test.ts lib/blob-store.test.ts lib/release-upload.test.ts lib/sync-runner.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage lib/form-validation.test.ts lib/auth.test.ts lib/login-throttle.test.ts lib/settings.test.ts lib/blob-store.test.ts lib/release-upload.test.ts lib/sync-runner.test.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
