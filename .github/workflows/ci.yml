@@ -48,6 +48,10 @@ jobs:
       - run: go test -race ./...
       - run: go vet ./...
       - run: go build ./...
+      - name: Coverage (Go)
+        run: go test -coverprofile=coverage.out ./...
+      - name: Report Go coverage summary
+        run: go tool cover -func=coverage.out | tail -n 1
 
   migration-smoke:
     name: Migration smoke test
@@ -91,6 +95,29 @@ jobs:
           TICKET_SIGNING_SECRET: smoke-secret
           ADMIN_PASSWORD: smoke-pass
           SESSION_SECRET: smoke-secret
+
+  coverage-js:
+    name: JS coverage baseline (Node 24 native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 覆盖率基线（不设门槛）：用 Node 24 原生 --experimental-test-coverage。
+      # 各包 test:coverage 已内置该 flag（本地 Node 20 不支持，仅 CI 采集）。
+      - name: Coverage (packages / admin / workers)
+        run: |
+          for pkg in @cncopy/shared @cncopy/db @cncopy/services @cncopy/seo @cncopy/observability @cncopy/site-bundle @cncopy/admin @cncopy/github-sync @cncopy/maintenance @cncopy/seo-submit; do
+            echo "== $pkg =="
+            pnpm --filter "$pkg" test:coverage || true
+          done
+      # 注：apps/web 用 vitest，覆盖需额外 @vitest/coverage-v8 依赖，暂不纳入基线。
 
   e2e:
     name: E2E (Playwright)

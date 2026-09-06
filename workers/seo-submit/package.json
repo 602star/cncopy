@@ -12,7 +12,8 @@
     "submit": "tsx src/cli.ts",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/submit.test.ts"
+    "test": "node --import tsx --test src/submit.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage src/submit.test.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
