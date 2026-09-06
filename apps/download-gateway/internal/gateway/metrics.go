@@ -9,25 +9,27 @@ import (
 
 // metrics 网关业务指标(§22.12 / §15.2)。全部用原子计数,可并发读写。
 type metrics struct {
-	activeDownloads        atomic.Int64
-	activeOriginFetches    atomic.Int64
-	cacheHitTotal          atomic.Int64
-	cacheMissTotal         atomic.Int64
-	cacheHitBytes          atomic.Int64
-	originBytes            atomic.Int64
-	clientBytes            atomic.Int64
-	upstreamErrors         atomic.Int64
-	digestErrors           atomic.Int64
-	partialCount           atomic.Int64
-	singleflightWaiters    atomic.Int64
-	downloadThrottledTotal atomic.Int64
-	localHitsTotal         atomic.Int64
-	localBytes             atomic.Int64
-	eventQueueDepth        atomic.Int64
-	eventDroppedTotal      atomic.Int64
-	eventFlushErrorsTotal  atomic.Int64
-	hitFlushErrorsTotal    atomic.Int64
-	hitDroppedTotal        atomic.Int64
+	activeDownloads         atomic.Int64
+	activeOriginFetches     atomic.Int64
+	cacheHitTotal           atomic.Int64
+	cacheMissTotal          atomic.Int64
+	cacheHitBytes           atomic.Int64
+	originBytes             atomic.Int64
+	clientBytes             atomic.Int64
+	upstreamErrors          atomic.Int64
+	digestErrors            atomic.Int64
+	partialCount            atomic.Int64
+	singleflightWaiters     atomic.Int64
+	downloadThrottledTotal  atomic.Int64
+	localHitsTotal          atomic.Int64
+	localBytes              atomic.Int64
+	eventQueueDepth         atomic.Int64
+	eventDroppedTotal       atomic.Int64
+	eventFlushErrorsTotal   atomic.Int64
+	hitFlushErrorsTotal     atomic.Int64
+	hitDroppedTotal         atomic.Int64
+	selfReportUpsertErrors  atomic.Int64
+	selfReportMetricsErrors atomic.Int64
 }
 
 // countingWriter 统计写入字节数的 ResponseWriter 包装。
@@ -68,4 +70,6 @@ func (m *metrics) writePrometheus(w io.Writer, cacheDiskRatio float64) {
 	writeMetric("event_writer_flush_errors_total", "counter", "Total event batch flush failures.", m.eventFlushErrorsTotal.Load())
 	writeMetric("hit_flush_errors_total", "counter", "Total hit stat flush failures.", m.hitFlushErrorsTotal.Load())
 	writeMetric("hit_tracker_dropped_total", "counter", "Total hit stats dropped due to accumulator key cap.", m.hitDroppedTotal.Load())
+	writeMetric("self_report_upsert_errors_total", "counter", "Total same-host self-report node heartbeat upsert failures.", m.selfReportUpsertErrors.Load())
+	writeMetric("self_report_metrics_errors_total", "counter", "Total same-host self-report metric insert failures.", m.selfReportMetricsErrors.Load())
 }

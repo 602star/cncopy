@@ -73,6 +73,7 @@ ON CONFLICT(node_id) DO UPDATE SET
   endpoint = excluded.endpoint`,
 		r.nodeID, r.nodeID, r.endpoint, now, now, now,
 	); err != nil {
+		r.metrics.selfReportUpsertErrors.Add(1)
 		slog.Warn("self_report_upsert_error", "error", err.Error())
 		return
 	}
@@ -89,6 +90,7 @@ VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?)`,
 		diskRatio,
 		now,
 	); err != nil {
+		r.metrics.selfReportMetricsErrors.Add(1)
 		slog.Warn("self_report_metrics_error", "error", err.Error())
 	}
 }

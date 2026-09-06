@@ -45,6 +45,24 @@ groups:
           summary: "出现上游回源错误"
           description: "近 5 分钟 upstream_errors 增加 {{ $value }},回源失败。"
 
+      - alert: SelfReportFailing
+        expr: increase(self_report_upsert_errors_total[10m]) >= 3
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "同机节点直写心跳失败"
+          description: "gateway 同机直写 gateway_nodes 心跳近 10 分钟失败 {{ $value }} 次,节点将无法出现在 admin 列表/被判定失联。"
+
+      - alert: SelfReportMetricsFailing
+        expr: increase(self_report_metrics_errors_total[10m]) >= 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "同机节点直写指标失败"
+          description: "gateway 同机直写 gateway_metrics 近 10 分钟失败 {{ $value }} 次。"
+
   - name: web-admin
     rules:
       - alert: WebAdminDown
