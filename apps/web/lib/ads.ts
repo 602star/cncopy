@@ -1,12 +1,10 @@
 import { createDb } from '@cncopy/db';
-import { findAdClickTarget, recordAdEvent, resolveAdForSlot, resolveAdForViewable, resolveSlot, type ResolvedAd, type ResolvedSlot } from '@cncopy/services';
-import { createLogger } from '@cncopy/shared';
+import { findAdClickTarget, resolveAdForSlot, resolveAdForViewable, resolveSlot, type ResolvedAd, type ResolvedSlot } from '@cncopy/services';
 import { getPool } from './db';
-
-const logger = createLogger('web');
+import { recordAdEventBuffered } from './ad-events';
 
 /**
- * Web 广告薄封装:注入连接池,广告事件 best-effort(失败不影响渲染/跳转)。
+ * Web 广告薄封装:注入连接池;广告事件 best-effort 缓冲写(失败不影响渲染/跳转)。
  */
 
 export function getAdForSlot(
@@ -33,24 +31,14 @@ export function getAdClickTarget(
   return findAdClickTarget(createDb(getPool()), siteId, placementId);
 }
 
-export async function recordAdRendered(siteId: number, ad: ResolvedAd): Promise<void> {
-  try {
-    await recordAdEvent(createDb(getPool()), {
-      siteId,
-      campaignId: ad.campaignId,
-      placementId: ad.placementId,
-      slotKey: ad.slotKey,
-      eventType: 'rendered',
-    });
-  } catch (err) {
-    logger.warn('ad_event_failed', {
-      site_id: siteId,
-      campaign_id: ad.campaignId,
-      slot_key: ad.slotKey,
-      event_type: 'rendered',
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+export function recordAdRendered(siteId: number, ad: ResolvedAd): void {
+  recordAdEventBuffered({
+    siteId,
+    campaignId: ad.campaignId,
+    placementId: ad.placementId,
+    slotKey: ad.slotKey,
+    eventType: 'rendered',
+  });
 }
 
 export function getAdViewableTarget(
@@ -60,25 +48,28 @@ export function getAdViewableTarget(
   return resolveAdForViewable(createDb(getPool()), siteId, placementId);
 }
 
-export async function recordAdViewable(
+export function recordAdViewable(
   siteId: number,
   input: { campaignId: number; placementId: number; slotKey: string },
-): Promise<void> {
-  try {
-    await recordAdEvent(createDb(getPool()), {
-      siteId,
-      campaignId: input.campaignId,
-      placementId: input.placementId,
-      slotKey: input.slotKey,
-      eventType: 'viewable',
-    });
-  } catch (err) {
-    logger.warn('ad_event_failed', {
-      site_id: siteId,
-      campaign_id: input.campaignId,
-      slot_key: input.slotKey,
-      event_type: 'viewable',
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
+): void {
+  recordAdEventBuffered({
+    siteId,
+    campaignId: input.campaignId,
+    placementId: input.placementId,
+    slotKey: input.slotKey,
+    eventType: 'viewable',
+  });
+}
+
+export function recordAdClick(
+  siteId: number,
+  input: { campaignId: number; placementId: number; slotKey: string },
+): void {
+  recordAdEventBuffered({
+    siteId,
+    campaignId: input.campaignId,
+    placementId: input.placementId,
+    slotKey: input.slotKey,
+    eventType: 'click',
+  });
 }

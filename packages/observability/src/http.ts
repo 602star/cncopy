@@ -54,6 +54,21 @@ export function observeSearchDuration(service: string, path: 'fts' | 'like', dur
   searchDuration.observe({ service, path }, durationMs / 1000);
 }
 
+const searchCacheTotal = registerOrReuse<Counter>(
+  'cncopy_search_cache_total',
+  () =>
+    new Counter({
+      name: 'cncopy_search_cache_total',
+      help: 'Search result cache lookups by outcome (hit / miss).',
+      labelNames: ['service', 'outcome'] as const,
+    }),
+);
+
+/** 记录一次站内搜索缓存命中/未命中，用于量化缓存收益。 */
+export function observeSearchCache(service: string, outcome: 'hit' | 'miss'): void {
+  searchCacheTotal.inc({ service, outcome });
+}
+
 /** 路由标签：把动态路径段归一化，避免标签基数爆炸（/api/releases/123 → /api/releases/:id）。 */
 export function normalizeRoute(path: string): string {
   const clean = path.split('?')[0] ?? path;

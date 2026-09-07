@@ -4,18 +4,32 @@ import { ReleaseStatus } from '@cncopy/shared';
 import { getPool } from '@/lib/db';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { loadSiteContent } from '@/lib/site-content';
+import { clientIp } from '@/lib/client-ip';
+import { checkRateLimit } from '@/lib/rate-limit';
+import { getSearchCache, setSearchCache } from '@/lib/search-cache';
 import { withHttpObserve } from '@/lib/observe';
-import { observeSearchDuration } from '@cncopy/observability';
+import { observeSearchDuration, observeSearchCache, recordRateLimited } from '@cncopy/observability';
 
 export const runtime = 'nodejs';
 
+const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+
 const MAX_RESULTS = 20;
+
+// 搜索是公开读接口，阈值比 redeem 宽松（60 次/分钟/IP/站点），既拦高频滥用又不误伤正常连续搜索。
+const SEARCH_LIMIT_PER_IP = 60;
+const SEARCH_WINDOW_MS = 60_000;
 
 interface SearchHit {
   type: 'release' | 'asset' | 'faq';
   title: string;
   snippet: string;
   href: string;
+}
+
+interface SearchResponse {
+  query: string;
+  results: SearchHit[];
 }
 
 /**
@@ -39,6 +53,26 @@ export async function GET(request: Request): Promise<NextResponse> {
     if (!q) {
       return NextResponse.json({ query: '', results: [] });
     }
+
+    // 公开未鉴权 + 每请求查库（FTS5/LIKE），按 IP+站点限流，阻止高频滥用放大 DB 压力。
+    const ip = clientIp(request);
+    const rl = checkRateLimit(`search:${site.id}:${ip}`, SEARCH_LIMIT_PER_IP, SEARCH_WINDOW_MS);
+    if (!rl.allowed) {
+      recordRateLimited('web', 'search');
+      return NextResponse.json(
+        { error: 'rate_limited', query: q, results: [] },
+        { status: 429, headers: { ...NOINDEX, 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) } },
+      );
+    }
+
+    // 结果缓存（60s TTL）：连续/热门查询直接命中，跳过 FTS/LIKE/内容文件读取。
+    const cacheKey = `${site.id}:${q.toLowerCase()}`;
+    const cached = getSearchCache<SearchResponse>(cacheKey);
+    if (cached) {
+      observeSearchCache('web', 'hit');
+      return NextResponse.json(cached);
+    }
+    observeSearchCache('web', 'miss');
 
     const db = createDb(getPool());
     const rawPool = getPool();
@@ -161,6 +195,8 @@ export async function GET(request: Request): Promise<NextResponse> {
       }
     }
 
-    return NextResponse.json({ query: q, results: hits.slice(0, MAX_RESULTS * 3) });
+    const response: SearchResponse = { query: q, results: hits.slice(0, MAX_RESULTS * 3) };
+    setSearchCache(cacheKey, response);
+    return NextResponse.json(response);
   });
 }

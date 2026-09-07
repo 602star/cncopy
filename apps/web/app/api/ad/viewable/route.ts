@@ -34,7 +34,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return new NextResponse('not found', { status: 404, headers: NOINDEX });
     }
 
-    await recordAdViewable(site.id, {
+    recordAdViewable(site.id, {
       campaignId: target.campaignId,
       placementId: id,
       slotKey: target.slotKey,

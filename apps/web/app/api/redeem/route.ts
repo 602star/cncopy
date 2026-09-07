@@ -4,6 +4,7 @@ import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { redeemForSite } from '@/lib/redeem';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordRedeemEvent } from '@/lib/events';
+import { clientIp } from '@/lib/client-ip';
 import { withHttpObserve } from '@/lib/observe';
 import { recordRateLimited } from '@cncopy/observability';
 
@@ -13,12 +14,6 @@ const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
 
 const REDEEM_LIMIT_PER_IP = 30;
 const REDEEM_WINDOW_MS = 60_000;
-
-function clientIp(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0]?.trim() ?? 'unknown';
-  return request.headers.get('x-real-ip') ?? 'unknown';
-}
 
 function statusFor(code: string): number {
   switch (code) {
