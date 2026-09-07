@@ -59,25 +59,45 @@ export default function SearchClient() {
   const [results, setResults] = useState<SearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(initialQuery.length > 0);
+  const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
 
   async function doSearch(q: string) {
     if (!q.trim()) {
       setResults([]);
       setSearched(false);
+      setError(null);
       return;
     }
+    // 取消上一个未完成的请求，避免旧结果覆盖新结果（竞态）。
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const seq = ++seqRef.current;
     setLoading(true);
     setSearched(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`, {
+        signal: ctrl.signal,
+      });
       if (!res.ok) throw new Error('search_failed');
       const data = (await res.json()) as { results: SearchHit[] };
-      setResults(data.results ?? []);
-    } catch {
-      setResults([]);
+      // 仅当仍是最新一次请求时才写入结果，防止过期响应覆盖。
+      if (seq === seqRef.current) {
+        setResults(data.results ?? []);
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError' && seq === seqRef.current) {
+        setError('搜索失败，请稍后重试');
+        setResults(null);
+      }
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -138,7 +158,20 @@ export default function SearchClient() {
 
       {loading && <p className="text-sm text-[var(--color-muted-foreground)]">搜索中…</p>}
 
-      {!loading && searched && results && (
+      {!loading && error && (
+        <div className="border border-[var(--color-danger)] bg-[var(--color-danger-soft)] px-5 py-6 text-center">
+          <p className="text-sm text-[var(--color-danger-foreground)]">{error}</p>
+          <button
+            type="button"
+            onClick={() => void doSearch(query)}
+            className="mt-4 border border-[var(--color-danger)] px-4 py-1.5 text-sm font-medium text-[var(--color-danger)] transition-colors hover:bg-[var(--color-danger)]/10"
+          >
+            重试
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && searched && results && (
         <>
           <p className="font-data mb-5 text-xs text-[var(--color-muted-foreground)]">
             找到 {results.length} 条结果

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Badge } from '@cncopy/ui';
+import { Badge, Button, EmptyState, Pagination } from '@cncopy/ui';
 
 export interface ReleaseListItem {
   id: number;
@@ -58,63 +58,59 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
         <span className="font-data text-xs text-[var(--color-muted-foreground)]">{filtered.length} 个版本</span>
       </div>
 
-      <div className="space-y-3">
-        {visible.map((r) => (
-          <Link
-            key={r.id}
-            href={`/releases/${encodeURIComponent(r.tag)}`}
-            className="group block border border-[var(--color-border)] bg-[var(--color-card-background)] p-5 no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="font-display text-lg font-semibold text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
-                  {r.name ?? r.tag}
-                </span>
-                {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
-              </div>
-              {r.publishedAt && (
-                <span className="font-data text-xs text-[var(--color-muted-foreground)]">
-                  {formatDate(r.publishedAt)}
-                </span>
-              )}
-            </div>
-            <div className="mt-2 flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
-              <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-1.5 py-0.5 text-xs">{r.tag}</code>
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      {mounted && totalPages > 1 && (
-        <div className="mt-8 flex items-center justify-center gap-1">
-          <button
-            onClick={() => setPage(Math.max(1, safePage - 1))}
-            disabled={safePage <= 1}
-            className="border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            ‹
-          </button>
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-            <button
-              key={p}
-              onClick={() => setPage(p)}
-              className={`font-data border px-3 py-1.5 text-sm font-medium transition-all ${
-                p === safePage
-                  ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] text-[var(--color-background)]'
-                  : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
-              }`}
+      {mounted && filtered.length === 0 ? (
+        <EmptyState
+          title={releases.length === 0 ? '暂无版本记录' : '未找到匹配的版本'}
+          description={
+            query.trim()
+              ? `没有与「${query.trim()}」匹配的版本。`
+              : '该软件暂无更新日志。'
+          }
+          action={
+            query.trim() ? (
+              <Button variant="secondary" size="sm" onClick={() => onQueryChange('')}>
+                清空搜索
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="space-y-3">
+          {visible.map((r) => (
+            <Link
+              key={r.id}
+              href={`/releases/${encodeURIComponent(r.tag)}`}
+              className="group block border border-[var(--color-border)] bg-[var(--color-card-background)] p-5 no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
             >
-              {p}
-            </button>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-display text-lg font-semibold text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
+                    {r.name ?? r.tag}
+                  </span>
+                  {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
+                </div>
+                {r.publishedAt && (
+                  <span className="font-data text-xs text-[var(--color-muted-foreground)]">
+                    {formatDate(r.publishedAt)}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+                <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-1.5 py-0.5 text-xs">{r.tag}</code>
+              </div>
+            </Link>
           ))}
-          <button
-            onClick={() => setPage(Math.min(totalPages, safePage + 1))}
-            disabled={safePage >= totalPages}
-            className="border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            ›
-          </button>
         </div>
+      )}
+
+      {mounted && (
+        <Pagination
+          current={safePage}
+          total={filtered.length}
+          pageSize={PAGE_SIZE}
+          onChange={setPage}
+          className="mt-8"
+        />
       )}
     </div>
   );

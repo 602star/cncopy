@@ -111,6 +111,16 @@ export default function RedeemDownload({
     }
   }
 
+  // 直链过期后允许重新输入兑换码，回到表单态（无需刷新整页）。
+  function resetRedeem() {
+    setTicket(null);
+    setExpiresAt(null);
+    setMaxRequests(null);
+    setCode('');
+    setError(null);
+    // open 已为 true，自然回到表单分支。
+  }
+
   if (ticket && directUrl) {
     const expired = remainingMs !== null && remainingMs <= 0;
     return (
@@ -141,6 +151,15 @@ export default function RedeemDownload({
           >
             复制链接
           </button>
+          {expired && (
+            <button
+              type="button"
+              onClick={resetRedeem}
+              className="inline-flex items-center border border-[var(--color-primary)] px-3 py-2 text-xs font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
+            >
+              重新兑换
+            </button>
+          )}
           {remainingMs !== null && (
             <span className={`font-data text-xs ${expired ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}`}>
               {expired ? '直链已过期' : `剩余 ${formatRemaining(remainingMs)}`}

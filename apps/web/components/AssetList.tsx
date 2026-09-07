@@ -3,7 +3,7 @@
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import { DistributionType, ProjectVisibility } from '@cncopy/shared/enums';
 import type { DistributionSummary } from '@cncopy/services';
-import { showToast } from '@cncopy/ui';
+import { EmptyState, showToast } from '@cncopy/ui';
 import RedeemDownload from './RedeemDownload';
 
 export type AssetRow = {
@@ -66,7 +66,12 @@ export default function AssetList({
   purchaseUrl?: string;
 }) {
   if (assets.length === 0) {
-    return <p className="text-[var(--color-muted-foreground)]">暂无下载文件。</p>;
+    return (
+      <EmptyState
+        title="暂无下载文件"
+        description="该版本暂无可下载的二进制文件，可切换其他版本或平台筛选，或前往 GitHub 官方查看发布。"
+      />
+    );
   }
 
   const showOfficial = githubVisibility !== ProjectVisibility.DISABLED;

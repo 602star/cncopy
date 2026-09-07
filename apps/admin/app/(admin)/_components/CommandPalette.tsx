@@ -79,10 +79,10 @@ export function CommandPalette() {
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
-    } else if (e.key === 'ArrowDown') {
+    } else if (e.key === 'ArrowDown' && results.length > 0) {
       e.preventDefault();
       setActiveIndex((i) => (i + 1) % results.length);
-    } else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp' && results.length > 0) {
       e.preventDefault();
       setActiveIndex((i) => (i - 1 + results.length) % results.length);
     } else if (e.key === 'Enter') {
@@ -125,12 +125,22 @@ export function CommandPalette() {
             }}
             onKeyDown={onKeyDown}
             placeholder="搜索模块或命令…"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls="command-palette-listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={results.length > 0 ? `command-option-${activeIndex}` : undefined}
             className="w-full bg-transparent py-4 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
           />
           <Kbd>Esc</Kbd>
         </div>
 
-        <div ref={listRef} className="max-h-80 overflow-y-auto py-2" role="listbox">
+        <div
+          ref={listRef}
+          id="command-palette-listbox"
+          className="max-h-80 overflow-y-auto py-2"
+          role="listbox"
+        >
           {results.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-[var(--color-muted-foreground)]">
               未找到匹配的模块
@@ -139,6 +149,7 @@ export function CommandPalette() {
             results.map((c, i) => (
               <button
                 key={c.href}
+                id={`command-option-${i}`}
                 data-index={i}
                 onClick={() => go(c.href)}
                 onMouseEnter={() => setActiveIndex(i)}

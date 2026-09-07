@@ -145,8 +145,14 @@ export default function DownloadClient({
     <div>
       {/* 版本选择 */}
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <label className="font-data text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">版本</label>
+        <label
+          htmlFor="release-select"
+          className="font-data text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]"
+        >
+          版本
+        </label>
         <select
+          id="release-select"
           value={tag}
           onChange={(e) => setTag(e.target.value)}
           className="border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] focus:outline-none"
@@ -162,11 +168,13 @@ export default function DownloadClient({
       </div>
 
       {/* 平台 + 架构筛选 + 系统检测 */}
-      <div className="mb-5 flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="平台筛选" className="mb-5 flex flex-wrap items-center gap-2">
         <span className="font-data mr-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">平台</span>
         {PLATFORM_TABS.map((t) => (
           <button
             key={t.key}
+            type="button"
+            aria-pressed={platform === t.key}
             onClick={() => { setAutoApplied(false); setPlatform(t.key); }}
             className={`border px-3 py-1.5 text-sm transition-all ${
               platform === t.key
@@ -179,11 +187,13 @@ export default function DownloadClient({
         ))}
       </div>
 
-      <div className="mb-6 flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="架构筛选" className="mb-6 flex flex-wrap items-center gap-2">
         <span className="font-data mr-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">架构</span>
         {ARCH_TABS.map((t) => (
           <button
             key={t.key}
+            type="button"
+            aria-pressed={arch === t.key}
             onClick={() => { setAutoApplied(false); setArch(t.key); }}
             className={`border px-3 py-1.5 text-sm transition-all ${
               arch === t.key
@@ -195,6 +205,7 @@ export default function DownloadClient({
           </button>
         ))}
         <button
+          type="button"
           onClick={autoDetect}
           className="ml-auto border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
         >
