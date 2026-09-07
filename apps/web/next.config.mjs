@@ -6,8 +6,9 @@ const nextConfig = {
   transpilePackages: ['@cncopy/shared', '@cncopy/db', '@cncopy/ui'],
 };
 
-// Sentry 为可选接入：未配置 SENTRY_DSN 时完全跳过，不影响常规构建。
-const sentryEnabled = Boolean(process.env.SENTRY_DSN);
+// Sentry 为可选接入：未配置 DSN 时完全跳过，不影响常规构建。
+// 服务端看 SENTRY_DSN，浏览器端看 NEXT_PUBLIC_SENTRY_DSN（二者任一存在即启用）。
+const sentryEnabled = Boolean(process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN);
 
 export default sentryEnabled
   ? withSentryConfig(nextConfig, {

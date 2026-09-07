@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportClientError } from '@/lib/report-error';
 
 /**
  * 页面级错误边界（客户端）。
  * 复用 not-found.tsx 的期刊式视觉与 btn-hard 按钮，运行时异常不再落到默认英文错误页。
+ * 异常同时上报到 Sentry（未配置 DSN 时静默跳过）。
  */
 export default function Error({
   error,
@@ -15,6 +17,7 @@ export default function Error({
 }) {
   useEffect(() => {
     console.error(error);
+    reportClientError(error);
   }, [error]);
 
   return (

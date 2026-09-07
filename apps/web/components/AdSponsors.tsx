@@ -40,6 +40,7 @@ function SponsorLogo({ ad }: { ad: ResolvedAd }) {
       src={ad.imageUrl}
       alt={ad.alt}
       loading="lazy"
+      decoding="async"
       onError={() => setBroken(true)}
       className="max-h-10 max-w-full object-contain"
     />

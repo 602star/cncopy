@@ -12,11 +12,14 @@ export function BrandLogo({
   alt,
   fallback,
   className = '',
+  priority = false,
 }: {
   src: string | null | undefined;
   alt: string;
   fallback: ReactNode;
   className?: string;
+  /** 首屏（报头）logo 传 true：提升 LCP 加载优先级。 */
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -28,6 +31,8 @@ export function BrandLogo({
       alt={alt}
       className={className}
       referrerPolicy="no-referrer"
+      fetchPriority={priority ? 'high' : undefined}
+      decoding={priority ? 'sync' : 'async'}
       onError={() => setFailed(true)}
     />
   );

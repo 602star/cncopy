@@ -75,6 +75,7 @@ export default function AdUnit({ ad }: { ad: ResolvedAd }) {
       src={ad.imageUrl}
       alt={ad.alt}
       loading="lazy"
+      decoding="async"
       onError={() => setBroken(true)}
       className="h-full w-full object-contain p-1"
     />

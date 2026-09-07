@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportClientError } from '@/lib/report-error';
 
 /**
  * 根布局级错误边界（客户端）。
  * 根布局出错时连 CSS 变量注入都可能失效，故使用内联样式兜底，视觉仍对齐期刊风。
+ * 异常同时上报到 Sentry（未配置 DSN 时静默跳过）。
  */
 export default function GlobalError({
   error,
@@ -15,6 +17,7 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error(error);
+    reportClientError(error);
   }, [error]);
 
   return (

@@ -135,6 +135,7 @@ export default async function SiteShell({
               src={site.logoUrl}
               alt={brand}
               className="h-9 w-9 shrink-0 object-contain"
+              priority
               fallback={
                 <span className="flex h-9 w-9 items-center justify-center border border-[var(--color-foreground)] bg-[var(--color-foreground)] text-[var(--color-background)]">
                   <span className="font-display text-sm font-bold">{brandInitial}</span>
