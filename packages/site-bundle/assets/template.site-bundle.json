@@ -64,6 +64,16 @@
     ],
     "about": { "title": "关于本站", "intro": "请填写项目介绍。", "body": "" },
     "privacy": { "title": "隐私政策", "intro": "请填写隐私说明。", "body": "" },
-    "contact": { "title": "联系我们", "intro": "请填写联系方式说明。", "email": "", "note": "" }
+    "contact": { "title": "联系我们", "intro": "请填写联系方式说明。", "email": "", "note": "" },
+    "articles": [
+      {
+        "slug": "getting-started",
+        "title": "请替换为教程标题",
+        "description": "请替换为教程摘要。",
+        "body": "请替换为 Markdown 正文。",
+        "keywords": ["关键词一", "关键词二"],
+        "publishedAt": "2025-01-01"
+      }
+    ]
   }
 }

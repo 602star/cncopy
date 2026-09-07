@@ -76,6 +76,7 @@ function makeBundle(): SiteBundle {
       about: { title: '关于本站', intro: '', body: '介绍' },
       privacy: { title: '隐私政策', intro: '', body: '隐私' },
       contact: { title: '联系我们', intro: '', email: 'a@b.cn', note: '' },
+      articles: [],
     },
   };
 }

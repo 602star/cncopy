@@ -10,6 +10,7 @@ import { getPool } from './db';
  */
 
 export type {
+  Article,
   ContactContent,
   DownloadContent,
   FaqItem,

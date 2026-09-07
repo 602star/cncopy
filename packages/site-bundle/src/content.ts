@@ -63,6 +63,21 @@ export interface ContactContent {
   note: string;
 }
 
+/** 长尾文章（教程/对比/排障），用于覆盖搜索意图长尾词。 */
+export interface Article {
+  /** URL 安全 slug，如 'backup-guide'。 */
+  slug: string;
+  title: string;
+  /** 列表页与 meta description 用的摘要。 */
+  description: string;
+  /** Markdown 正文。 */
+  body: string;
+  /** 长尾关键词。 */
+  keywords: string[];
+  /** 发布日期（YYYY-MM-DD），空字符串表示无日期。 */
+  publishedAt: string;
+}
+
 export interface SiteContent {
   home: HomeContent;
   download: DownloadContent;
@@ -71,6 +86,7 @@ export interface SiteContent {
   about: StandardPageContent;
   privacy: StandardPageContent;
   contact: ContactContent;
+  articles: Article[];
 }
 
 // --- 严格 zod schema(供 bundle 校验;拒绝未知字段,保证确定性) ---
@@ -110,6 +126,17 @@ const contactContentSchema = z
   .object({ title: z.string(), intro: z.string(), email: z.string(), note: z.string() })
   .strict();
 
+const articleSchema = z
+  .object({
+    slug: z.string().min(1).max(100).regex(/^[a-z0-9-]+$/, 'article.slug 只能包含小写字母、数字、连字符'),
+    title: z.string().min(1),
+    description: z.string(),
+    body: z.string(),
+    keywords: z.array(z.string()),
+    publishedAt: z.string(),
+  })
+  .strict();
+
 export const siteContentSchema = z
   .object({
     home: homeContentSchema,
@@ -119,6 +146,7 @@ export const siteContentSchema = z
     about: standardPageContentSchema,
     privacy: standardPageContentSchema,
     contact: contactContentSchema,
+    articles: z.array(articleSchema),
   })
   .strict();
 
@@ -132,6 +160,7 @@ export const emptyContent: SiteContent = {
   about: { title: '关于本站', intro: '', body: '' },
   privacy: { title: '隐私政策', intro: '', body: '' },
   contact: { title: '联系我们', intro: '', email: '', note: '' },
+  articles: [],
 };
 
 function asString(value: unknown): string {
@@ -212,6 +241,18 @@ export function parseSiteContent(input: unknown): SiteContent {
       email: asString(contact.email),
       note: asString(contact.note),
     },
+    articles: Array.isArray(raw.articles)
+      ? (raw.articles as Array<Record<string, unknown>>)
+          .map((a) => ({
+            slug: asString(a?.slug),
+            title: asString(a?.title),
+            description: asString(a?.description),
+            body: asString(a?.body),
+            keywords: asStringArray(a?.keywords),
+            publishedAt: asString(a?.publishedAt),
+          }))
+          .filter((a) => a.slug && a.title)
+      : [],
   };
 }
 

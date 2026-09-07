@@ -55,7 +55,7 @@
   "faq": [
     {
       "q": "Immich 是免费的吗？",
-      "a": "是的。Immich 采用 AGPL-3.0 开源协议，可免费自托管使用。"
+      "a": "是的。Immich 采用 AGPL-3.0 开源协议，可免费自托管使用，无隐藏收费。"
     },
     {
       "q": "我的照片存在哪里？",
@@ -68,6 +68,50 @@
     {
       "q": "需要什么配置的服务器？",
       "a": "个人使用一台普通 VPS 或 NAS 即可，支持 GPU 加速 AI 任务（可选）。"
+    },
+    {
+      "q": "Immich 和 Google Photos 有什么区别？",
+      "a": "Google Photos 是云端托管，按容量收费且照片不在本地；Immich 完全自托管，数据存在自己的服务器上，功能与界面更接近 Google Photos 的体验。"
+    },
+    {
+      "q": "Immich 和 PhotoPrism 哪个好？",
+      "a": "两者都是自托管照片方案：Immich 更接近 Google Photos 的移动端备份体验，PhotoPrism 更偏 Web 端管理与 AI 整理。追求手机自动备份选 Immich 更合适。"
+    },
+    {
+      "q": "如何从 Google Photos 迁移到 Immich？",
+      "a": "使用 Google Takeout 导出照片，再通过 Immich 的导入工具或 immich-go 命令行批量上传，保留时间与元数据。"
+    },
+    {
+      "q": "Immich 的 Docker 怎么部署？",
+      "a": "下载官方 docker-compose.yml，填写数据目录与域名后执行 docker compose up -d 即可，详细步骤见本站使用教程。"
+    },
+    {
+      "q": "Immich 支持 RAW 格式吗？",
+      "a": "支持。Immich 可上传并管理 RAW 文件，配合硬件转码与缩略图生成预览。"
+    },
+    {
+      "q": "Immich 的人脸识别可以关闭吗？",
+      "a": "可以。人脸识别与物体检测等 AI 任务均为可选，可在后台设置中关闭或调整机器学习模型。"
+    },
+    {
+      "q": "怎么把照片备份到 NAS？",
+      "a": "将 Immich 服务器部署在 NAS 的 Docker 环境中，数据目录指向 NAS 存储卷，手机客户端连同一局域网即可自动备份。"
+    },
+    {
+      "q": "Immich 数据怎么迁移到新服务器？",
+      "a": "备份数据库与上传目录，在新服务器恢复后修改 .env 中的数据库连接与数据路径即可，官方提供备份恢复脚本。"
+    },
+    {
+      "q": "Immich 支持多用户吗？",
+      "a": "支持。可创建多个用户与共享相册，适合家庭或小团队共同使用。"
+    },
+    {
+      "q": "Immich 的硬件转码需要 GPU 吗？",
+      "a": "非必需。CPU 也能转码，仅处理速度较慢；接入 Intel QSV 或 NVIDIA GPU 可显著加速视频转码。"
+    },
+    {
+      "q": "Immich 有会员或收费版吗？",
+      "a": "没有。Immich 是开源项目，全部功能免费，自行承担服务器成本即可。"
     }
   ],
   "about": {
@@ -85,5 +129,31 @@
     "intro": "如有问题，请优先查阅 Immich 官方文档与社区。",
     "email": "",
     "note": "官方网站：https://immich.app"
-  }
+  },
+  "articles": [
+    {
+      "slug": "docker-install",
+      "title": "Immich Docker 部署完整教程",
+      "description": "手把手教你用 Docker Compose 部署 Immich 自托管照片服务，含环境准备、配置、启动与常见问题排查。",
+      "keywords": ["immich docker 部署", "immich 安装教程", "immich docker-compose", "自托管照片备份"],
+      "publishedAt": "2026-09-01",
+      "body": "## 前置准备\n\n一台可访问的 Linux 服务器（VPS 或 NAS），建议至少 2 核 CPU、4GB 内存，并已安装 Docker 与 Docker Compose。\n\n## 第一步：获取配置文件\n\n从 Immich 官方仓库下载 docker-compose.yml 与 .env 示例文件，将 .env 中的数据目录、数据库密码与域名替换为你自己的值。\n\n## 第二步：启动服务\n\n在配置文件所在目录执行：\n\n```bash\ndocker compose up -d\n```\n\n等待镜像拉取完成，服务会自动启动。\n\n## 第三步：访问并初始化\n\n浏览器打开服务器地址，创建管理员账号后即可开始使用。手机端下载官方 App 并填写服务器地址即可自动备份。\n\n## 常见问题\n\n- 端口冲突：修改 .env 中的映射端口即可。\n- 上传失败：检查磁盘空间与数据目录权限。"
+    },
+    {
+      "slug": "migrate-from-google-photos",
+      "title": "从 Google Photos 迁移到 Immich 完整指南",
+      "description": "如何把 Google Photos 的照片批量导出并导入到 Immich，保留时间与元数据，避免重复上传。",
+      "keywords": ["google photos 迁移 immich", "immich 导入照片", "google takeout immich"],
+      "publishedAt": "2026-09-03",
+      "body": "## 第一步：使用 Google Takeout 导出\n\n在 Google Takeout 中选择 Google Photos，导出为多个 zip 压缩包。注意勾选「保留原始画质」以获得原图。\n\n## 第二步：解压并整理\n\n将所有 zip 解压到同一目录，删除多余的 json 元数据文件，只保留图片与视频。\n\n## 第三步：批量导入 Immich\n\n使用 immich-go 命令行工具批量上传，它会读取 EXIF 时间并自动去重：\n\n```bash\nimmich-go upload ./photos\n```\n\n也可以在 Immich 管理后台直接拖拽上传文件夹。\n\n## 第四步：校验\n\n上传完成后，在 Immich 中按时间线浏览确认照片顺序与数量无误。"
+    },
+    {
+      "slug": "immich-vs-photoprism",
+      "title": "Immich 与 PhotoPrism 对比：自托管照片方案怎么选",
+      "description": "从备份体验、AI 能力、移动端、部署难度等维度对比 Immich 与 PhotoPrism，帮你选对自托管照片方案。",
+      "keywords": ["immich vs photoprism", "immich 对比 photoprism", "自托管照片方案推荐"],
+      "publishedAt": "2026-09-05",
+      "body": "## 定位差异\n\n- Immich：更接近 Google Photos 的体验，主打手机端自动备份与多端同步。\n- PhotoPrism：更偏 Web 端照片管理与 AI 自动整理，移动端能力相对弱。\n\n## 功能对比\n\n| 维度 | Immich | PhotoPrism |\n| --- | --- | --- |\n| 手机自动备份 | 强 | 弱 |\n| AI 人脸/物体识别 | 支持 | 支持 |\n| 多用户与共享 | 支持 | 部分支持 |\n| 部署复杂度 | 中等 | 中等 |\n\n## 怎么选\n\n如果你主要需求是「手机照片自动备份 + 家庭共享」，选 Immich；如果你以「Web 端整理 + AI 检索」为主，可考虑 PhotoPrism。两者都可自托管，数据完全由你掌控。"
+    }
+  ]
 }

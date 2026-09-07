@@ -49,6 +49,7 @@ function validBundle(): SiteBundle {
       about: { title: '关于本站', intro: '', body: '' },
       privacy: { title: '隐私政策', intro: '', body: '' },
       contact: { title: '联系我们', intro: '', email: '', note: '' },
+      articles: [],
     },
   };
 }

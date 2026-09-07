@@ -4,7 +4,7 @@ import PageHeader from '@/components/PageHeader';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
-import { type BreadcrumbItem } from '@/lib/structured-data';
+import { buildFaqPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,12 @@ export default async function FaqPage() {
   ];
 
   return (
-    <SiteShell site={site} breadcrumb={breadcrumb} path="/faq">
+    <SiteShell
+      site={site}
+      breadcrumb={breadcrumb}
+      path="/faq"
+      extraJsonLd={content.faq.length > 0 ? [buildFaqPageJsonLd(content.faq)] : undefined}
+    >
       <PageHeader title="常见问题" />
       {content.faq.length === 0 ? (
         <p className="text-[var(--color-muted-foreground)]">暂无常见问题。</p>

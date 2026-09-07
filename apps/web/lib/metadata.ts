@@ -21,33 +21,46 @@ export function siteCanonicalUrl(site: ResolvedSite, path = '/'): string {
 
 export function buildSiteMetadata(
   site: ResolvedSite,
-  opts: { title?: string; description?: string; path?: string } = {},
+  opts: { title?: string; description?: string; path?: string; keywords?: string[] } = {},
 ): Metadata {
   const brand = brandOf(site);
   const seoTitle = typeof site.seo.title === 'string' ? site.seo.title : undefined;
   const seoDescription =
     typeof site.seo.description === 'string' ? site.seo.description : undefined;
 
-  const title = opts.title ?? seoTitle ?? `${brand} - 官方中文站`;
+  // 默认标题带功能词（“下载/安装教程/更新日志”），提高搜索意图命中。
+  const title = opts.title ?? seoTitle ?? `${brand}下载安装教程 - 官方中文站`;
   const description =
     opts.description ??
     seoDescription ??
     `${brand} 官方中文站:软件下载、更新日志、安装教程与常见问题。`;
 
+  // keywords：opts 优先，回退 seo_json.keywords（数组）。
+  const seoKeywords = Array.isArray(site.seo.keywords)
+    ? site.seo.keywords.filter((k): k is string => typeof k === 'string')
+    : [];
+  const keywords = opts.keywords && opts.keywords.length > 0 ? opts.keywords : seoKeywords;
+
   // 站点级 noindex 开关与 robots.txt 的 AI 爬虫策略对齐:noindex 时整站禁收录。
   const seoCfg = seoConfigFor(site);
 
   const canonical = siteCanonicalUrl(site, opts.path);
+  // og:image 回退链：seo_json.og_image → seo_json.logo → site.logoUrl。
   const ogImage =
     typeof site.seo.og_image === 'string' && site.seo.og_image.length > 0
       ? site.seo.og_image
-      : null;
+      : typeof site.seo.logo === 'string' && site.seo.logo.length > 0
+        ? site.seo.logo
+        : site.logoUrl
+          ? site.logoUrl
+          : null;
 
   const openGraphImages = ogImage ? [{ url: ogImage, alt: brand }] : undefined;
 
   return {
     title,
     description,
+    keywords: keywords.length > 0 ? keywords : undefined,
     alternates: {
       canonical,
       types: { 'application/rss+xml': `${siteCanonicalUrl(site)}feed.xml` },

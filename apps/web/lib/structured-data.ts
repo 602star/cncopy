@@ -73,14 +73,56 @@ export function buildPageBreadcrumbList(
 }
 
 /**
- * 合并站点级 JSON-LD 和页面级 BreadcrumbList 到单个 @graph。
+ * 合并站点级 JSON-LD、页面级 BreadcrumbList 与可选附加节点（FAQPage/Article 等）到单个 @graph。
  */
 export function buildPageJsonLd(
   site: ResolvedSite,
   breadcrumb: BreadcrumbItem[],
+  extra: Record<string, unknown>[] = [],
 ): Record<string, unknown> {
   const siteLd = buildSiteJsonLd(site);
   const crumb = buildPageBreadcrumbList(breadcrumb);
-  const graph = [...(siteLd['@graph'] as Array<Record<string, unknown>>), crumb];
+  const graph = [...(siteLd['@graph'] as Array<Record<string, unknown>>), crumb, ...extra];
   return { '@context': 'https://schema.org', '@graph': graph };
+}
+
+/**
+ * 长尾文章 Article JSON-LD（谷歌富摘要支持）。
+ * 只输出与可见页面一致的客观信息，不编造 author / rating。
+ */
+export function buildArticleJsonLd(
+  site: ResolvedSite,
+  article: { title: string; description: string; publishedAt?: string },
+  url: string,
+): Record<string, unknown> {
+  const node: Record<string, unknown> = {
+    '@type': 'Article',
+    headline: article.title,
+    description: article.description,
+    url,
+    inLanguage: 'zh-CN',
+    publisher: {
+      '@type': 'Organization',
+      name: brandOf(site),
+      url: `https://${site.domain}/`,
+    },
+  };
+  if (article.publishedAt) node.datePublished = article.publishedAt;
+  return node;
+}
+
+/**
+ * FAQPage JSON-LD（谷歌富摘要，直接带来搜索结果富片段）。
+ */
+export function buildFaqPageJsonLd(
+  faq: Array<{ q: string; a: string }>,
+): Record<string, unknown> {
+  return {
+    '@type': 'FAQPage',
+    mainEntity: faq.map((item) => ({
+      '@type': 'Question',
+      name: item.q,
+      acceptedAnswer: { '@type': 'Answer', text: item.a },
+    })),
+  };
 }

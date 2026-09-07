@@ -7,6 +7,7 @@ import { ReleaseBody } from '@/components/ReleaseBody';
 import { formatDate } from '@/lib/format';
 import { attachDistributions } from '@/lib/distributions';
 import { buildSiteMetadata } from '@/lib/metadata';
+import { brandOf } from '@/lib/seo-config';
 import { getPublicReleaseByTag } from '@/lib/releases';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
@@ -26,7 +27,14 @@ export async function generateMetadata({
   const site = await resolvePrimaryForMetadata();
   if (!site) return {};
   const { tag } = await params;
-  return buildSiteMetadata(site, { title: tag, path: `/releases/${encodeURIComponent(tag)}` });
+  const detail = await getPublicReleaseByTag(site.projectId, tag);
+  const brand = brandOf(site);
+  const name = detail?.release.name ?? tag;
+  return buildSiteMetadata(site, {
+    title: `${name} 更新日志 - ${brand}官方下载`,
+    description: `${brand} ${tag} 版本更新说明、新功能与下载地址。`,
+    path: `/releases/${encodeURIComponent(tag)}`,
+  });
 }
 
 export default async function ReleaseDetailPage({

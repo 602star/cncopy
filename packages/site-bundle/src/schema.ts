@@ -121,6 +121,7 @@ export function contentIsEmpty(content: SiteContent): boolean {
     content.download.notes.length === 0 &&
     content.install.intro === '' &&
     content.install.steps.length === 0 &&
-    content.faq.length === 0
+    content.faq.length === 0 &&
+    content.articles.length === 0
   );
 }

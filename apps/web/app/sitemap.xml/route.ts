@@ -1,5 +1,6 @@
 import { buildSitemapXml, type SitemapEntry } from '@cncopy/seo';
 import { listPublicReleases } from '@/lib/releases';
+import { loadSiteContent } from '@/lib/site-content';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { siteCanonicalUrl } from '@/lib/metadata';
 
@@ -10,6 +11,7 @@ const STATIC_PATHS = [
   '/download',
   '/releases',
   '/install',
+  '/guides',
   '/faq',
   '/about',
   '/privacy',
@@ -27,9 +29,19 @@ export async function GET(_request: Request): Promise<Response> {
   const releases = await listPublicReleases(site.projectId);
   const latestLastmod = releases.find((r) => r.publishedAt)?.publishedAt?.toISOString().slice(0, 10);
 
+  const content = await loadSiteContent({ id: site.id, slug: site.slug });
+
   const staticEntries: SitemapEntry[] = STATIC_PATHS.map((p) => {
     const entry: SitemapEntry = { loc: siteCanonicalUrl(site, p) };
     if (p === '/releases' && latestLastmod) entry.lastmod = latestLastmod;
+    return entry;
+  });
+
+  const articleEntries: SitemapEntry[] = content.articles.map((a) => {
+    const entry: SitemapEntry = {
+      loc: siteCanonicalUrl(site, `/guides/${encodeURIComponent(a.slug)}`),
+    };
+    if (a.publishedAt) entry.lastmod = a.publishedAt;
     return entry;
   });
 
@@ -41,7 +53,7 @@ export async function GET(_request: Request): Promise<Response> {
     return entry;
   });
 
-  const body = buildSitemapXml([...staticEntries, ...releaseEntries]);
+  const body = buildSitemapXml([...staticEntries, ...articleEntries, ...releaseEntries]);
   return new Response(body, {
     headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' },
   });

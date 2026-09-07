@@ -17,9 +17,10 @@ interface Content {
   about: { title: string; intro: string; body: string };
   privacy: { title: string; intro: string; body: string };
   contact: { title: string; intro: string; email: string; note: string };
+  articles: { slug: string; title: string; description: string; body: string; keywords: string[]; publishedAt: string }[];
 }
 
-type EditorTab = 'hero' | 'features' | 'download' | 'install' | 'faq' | 'about' | 'privacy' | 'contact';
+type EditorTab = 'hero' | 'features' | 'download' | 'install' | 'faq' | 'articles' | 'about' | 'privacy' | 'contact';
 
 const TABS: { key: EditorTab; label: string }[] = [
   { key: 'hero', label: 'Hero 区域' },
@@ -27,6 +28,7 @@ const TABS: { key: EditorTab; label: string }[] = [
   { key: 'download', label: '下载页' },
   { key: 'install', label: '安装页' },
   { key: 'faq', label: 'FAQ' },
+  { key: 'articles', label: '教程' },
   { key: 'about', label: '关于' },
   { key: 'privacy', label: '隐私政策' },
   { key: 'contact', label: '联系我们' },
@@ -211,11 +213,35 @@ export default function ContentPage() {
     setContent({ ...content, contact: { ...content.contact, [field]: value } });
   }
 
+  function updateArticle(
+    idx: number,
+    field: 'slug' | 'title' | 'description' | 'body' | 'keywords' | 'publishedAt',
+    value: string | string[],
+  ) {
+    if (!content) return;
+    const articles = [...content.articles];
+    const a = articles[idx];
+    if (!a) return;
+    articles[idx] = { ...a, [field]: value };
+    setContent({ ...content, articles });
+  }
+  function addArticle() {
+    if (!content) return;
+    setContent({
+      ...content,
+      articles: [...content.articles, { slug: '', title: '', description: '', body: '', keywords: [], publishedAt: '' }],
+    });
+  }
+  function removeArticle(idx: number) {
+    if (!content) return;
+    setContent({ ...content, articles: content.articles.filter((_, i) => i !== idx) });
+  }
+
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="内容编辑"
-        description="在线编辑站点中文内容 (Hero / 特性 / 下载 / 安装 / FAQ)"
+        description="在线编辑站点中文内容 (Hero / 特性 / 下载 / 安装 / FAQ / 教程)"
         actions={
           <div className="flex flex-wrap items-center gap-3">
           {selectedSiteId && (
@@ -456,6 +482,53 @@ export default function ContentPage() {
                   />
                 </div>
               </div>
+            </Card>
+          )}
+
+          {/* Articles 编辑 */}
+          {tab === 'articles' && (
+            <Card>
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-semibold text-[var(--color-foreground)]">教程文章</h3>
+                <Button size="sm" variant="secondary" onClick={addArticle}>+ 添加</Button>
+              </div>
+              <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">
+                教程用于覆盖长尾搜索词（如「XX 怎么装」「XX 对比 YY」），自动进 sitemap 与结构化数据。slug 只能用小写字母、数字、连字符。
+              </p>
+              {content.articles.length === 0 ? (
+                <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">暂无教程，点击“添加”创建</p>
+              ) : (
+                <div className="space-y-4">
+                  {content.articles.map((a, i) => (
+                    <div key={i} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-[var(--color-muted-foreground)]">#{i + 1}</span>
+                        <div className="flex-1" />
+                        <button onClick={() => removeArticle(i)} className="rounded p-1 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]">✕</button>
+                      </div>
+                      <Input value={a.slug} onChange={(e) => updateArticle(i, 'slug', e.target.value)} placeholder="slug（如 docker-install）" />
+                      <Input value={a.title} onChange={(e) => updateArticle(i, 'title', e.target.value)} placeholder="标题" />
+                      <Input value={a.description} onChange={(e) => updateArticle(i, 'description', e.target.value)} placeholder="摘要（用于列表与 SEO 描述）" />
+                      <Input
+                        value={a.keywords.join(', ')}
+                        onChange={(e) => updateArticle(i, 'keywords', e.target.value.split(',').map((s) => s.trim()).filter(Boolean))}
+                        placeholder="关键词（逗号分隔）"
+                      />
+                      <Input value={a.publishedAt} onChange={(e) => updateArticle(i, 'publishedAt', e.target.value)} placeholder="发布日期（YYYY-MM-DD，可空）" />
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">正文（Markdown）</label>
+                        <textarea
+                          value={a.body}
+                          onChange={(e) => updateArticle(i, 'body', e.target.value)}
+                          rows={10}
+                          placeholder="Markdown 正文"
+                          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           )}
         </>

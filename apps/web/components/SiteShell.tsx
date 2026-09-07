@@ -43,6 +43,7 @@ export default async function SiteShell({
   site,
   breadcrumb,
   path,
+  extraJsonLd,
   children,
 }: {
   site: ResolvedSite;
@@ -50,11 +51,13 @@ export default async function SiteShell({
   breadcrumb?: BreadcrumbItem[];
   /** 可选：当前页面路径(不含 query)，供页脚广告 page_rule 匹配。 */
   path?: string;
+  /** 可选：页面级附加 JSON-LD（FAQPage / Article 等），合并进同一 @graph。 */
+  extraJsonLd?: Record<string, unknown>[];
   children: ReactNode;
 }) {
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
-  const jsonLd = breadcrumb
-    ? buildPageJsonLd(site, breadcrumb)
+  const jsonLd = breadcrumb || extraJsonLd?.length
+    ? buildPageJsonLd(site, breadcrumb ?? [], extraJsonLd)
     : buildSiteJsonLd(site);
   const umami = umamiConfigFor(site);
   const isPreview = await isPreviewRequest();
@@ -182,6 +185,7 @@ export default async function SiteShell({
                 支持 / Support
               </p>
               <ul className="space-y-2.5 text-sm">
+                <li><Link href="/guides" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">使用教程</Link></li>
                 <li><Link href="/faq" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">常见问题</Link></li>
                 <li><Link href="/search" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">站内搜索</Link></li>
                 <li><Link href="/contact" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">联系我们</Link></li>

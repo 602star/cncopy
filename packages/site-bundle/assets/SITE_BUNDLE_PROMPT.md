@@ -52,6 +52,7 @@
 - `download.intro` / `download.notes`：下载引导与注意事项。
 - `install.intro` / `install.steps`：**分平台**说明安装差异（Windows / macOS / Linux），不要只写「按提示安装」。
 - `faq`：2~4 个真实、常见的问题与回答。
+- `articles`：长尾教程/对比/排障文章，用于覆盖搜索长尾词。建议针对该软件 3~5 个核心搜索意图各生成一篇（如「安装教程」「从 X 迁移」「与 Y 对比」「常见故障排查」）。字段：`slug`（只能小写字母/数字/连字符，如 `install-guide`）、`title`、`description`（列表与 SEO 摘要）、`body`（Markdown 正文，可含 ## 小标题/列表/代码块，内容具体可执行）、`keywords`（3~6 个中文长尾词）、`publishedAt`（YYYY-MM-DD）。无则填 `[]`。
 - `about` / `privacy` / `contact`：`title` 保留默认（关于本站 / 隐私政策 / 联系我们），正文填写有意义内容。
 
 ### 禁止事项
