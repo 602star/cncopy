@@ -1,30 +1,39 @@
-# Alertmanager 配置模板（V2）。
+# Alertmanager 配置模板（V3）。
 #
-# 将 Prometheus 告警规则（见同目录 alerts.yml：GatewayDown / GatewayReadyzFailing /
-# CacheDiskHigh / DigestErrors / UpstreamErrors）路由到通知接收器。
+# 将 Prometheus 告警规则（见同目录 alerts.yml）路由到应用侧通知出口，
+# 与 maintenance 巡检告警共用同一套渠道（Webhook + 邮件 + Bark）。
 #
-# 通知渠道可选：
-#   - 通用 Webhook：直接使用下方 webhook_configs（接收 Alertmanager 标准 JSON）。
-#   - 钉钉 / 飞书：需在 admin「设置 → 告警通知」中配置 webhook_url，由应用侧
-#     lib/notify.ts 直接发送（走应用内告警巡检，无需 Alertmanager 桥接）。
+# 流程：Prometheus 触发 alerts.yml 规则 → Alertmanager 分组/去重 →
+#       POST http://admin:3001/api/alerts/alertmanager → 应用读取 settings 表
+#       渠道配置并发发送（钉钉/飞书/通用 Webhook、邮件、Bark）。
 #
-# 将 <WEBHOOK_URL> 替换为实际接收地址。
+# 说明：
+#   - admin 服务需与 alertmanager 网络互通（同 docker network 或宿主机端口）。
+#   - 可选鉴权：设置环境变量 ALERTMANAGER_WEBHOOK_TOKEN 后，将下方
+#     authorization 占位替换为实际 token；不设置则保持内网可信。
+#   - 邮件 / Bark 的 SMTP、设备 Key 等参数在 admin「设置 → 告警通知」配置，
+#     此处无需重复配置（单一配置源）。
 
 global:
   resolve_timeout: 5m
 
 route:
-  receiver: 'default-webhook'
+  receiver: 'app-notify'
   group_by: ['alertname']
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
 
 receivers:
-  - name: 'default-webhook'
+  - name: 'app-notify'
     webhook_configs:
-      - url: '<WEBHOOK_URL>'
+      - url: 'http://admin:3001/api/alerts/alertmanager'
         send_resolved: true
+        # 可选：设置 ALERTMANAGER_WEBHOOK_TOKEN 后启用
+        # http_config:
+        #   authorization:
+        #     type: Bearer
+        #     credentials: '<ALERTMANAGER_WEBHOOK_TOKEN>'
 
 # 抑制：磁盘水位告警抑制同节点的 digest/upstream 告警（磁盘满常是根因）。
 inhibit_rules:

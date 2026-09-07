@@ -14,7 +14,12 @@ import {
 } from '@cncopy/db';
 import type { createDb } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
-import { sendWebhook, type WebhookType } from './notify';
+import {
+  notifyAll,
+  readNotifyConfig,
+  hasAnyChannel,
+  type AlertSeverity,
+} from '@cncopy/services';
 
 const logger = createLogger('alert-check');
 
@@ -42,19 +47,22 @@ function isTruthy(v: string | null | undefined): boolean {
 }
 
 /**
- * 告警巡检任务（V2）：检测同步连续失败 / 节点失联 / 磁盘水位，
- * 命中且未去抖时通过配置的 Webhook 发送通知。作为 maintenance 任务编排运行。
+ * 告警巡检任务（V3）：检测同步连续失败 / 节点失联 / 磁盘水位，
+ * 命中且未去抖时通过所有已配置渠道（Webhook + 邮件 + Bark）并发发送。
+ * 作为 maintenance 任务编排运行。
  */
 export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' | 'error'; message: string; count?: number }> {
   try {
     const enabled = isTruthy(await readSetting(db, SETTINGS_KEYS.ALERT_ENABLED));
     if (!enabled) return { task: 'check-alerts', status: 'ok', message: 'disabled' };
 
-    const type = ((await readSetting(db, SETTINGS_KEYS.ALERT_WEBHOOK_TYPE)) ?? '') as WebhookType;
-    const url = (await readSetting(db, SETTINGS_KEYS.ALERT_WEBHOOK_URL)) ?? '';
-    if (!url) return { task: 'check-alerts', status: 'ok', message: 'no webhook url' };
+    const cfg = await readNotifyConfig(db);
+    if (!hasAnyChannel(cfg)) {
+      return { task: 'check-alerts', status: 'ok', message: 'no channel configured' };
+    }
 
     const messages: string[] = [];
+    let severity: AlertSeverity = 'warning';
 
     // 1. 同步连续失败
     const syncErrors = await db
@@ -85,6 +93,7 @@ export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' 
       );
     for (const n of offlineNodes) {
       messages.push(`节点失联：${n.name}（${n.nodeId}）超过 10 分钟无心跳`);
+      severity = 'critical';
     }
 
     // 3. 磁盘水位（每个节点最近一次上报 disk_usage > 0.9）
@@ -114,8 +123,12 @@ export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' 
     }
     lastSentAt.set(key, now);
 
-    await sendWebhook(type, url, { summary: 'CnCopy 平台告警', messages });
-    return { task: 'check-alerts', status: 'ok', message: `sent ${messages.length} alert(s)`, count: messages.length };
+    const payload = { summary: 'CnCopy 平台告警', severity, messages };
+    const res = await notifyAll(cfg, payload);
+    logger.info('alert dispatched', { severity, ...res });
+
+    const message = `sent ${messages.length} alert(s) -> ${res.delivered.join(',') || 'none'} delivered`;
+    return { task: 'check-alerts', status: 'ok', message, count: messages.length };
   } catch (err) {
     logger.error('alert check failed', { error: String(err) });
     return { task: 'check-alerts', status: 'error', message: String(err) };

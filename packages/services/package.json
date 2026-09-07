@@ -11,19 +11,21 @@
   "scripts": {
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/ads.test.ts src/redeem.test.ts",
-    "test:coverage": "node --import tsx --test --experimental-test-coverage src/ads.test.ts src/redeem.test.ts",
+    "test": "node --import tsx --test src/ads.test.ts src/redeem.test.ts src/notify.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage src/ads.test.ts src/redeem.test.ts src/notify.test.ts",
     "verify:m5": "tsx verify/verify-m5.ts",
     "verify:m6": "tsx verify/verify-m6.ts",
     "verify:m9": "tsx verify/verify-m9.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
-    "@cncopy/shared": "workspace:*"
+    "@cncopy/shared": "workspace:*",
+    "nodemailer": "^6.9.13"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.2.0",
+    "@types/nodemailer": "^6.4.14",
     "better-sqlite3": "^12.11.1",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",

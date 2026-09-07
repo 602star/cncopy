@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, Input, Select, Skeleton, showToast } from '@cncopy/ui';
+import { Badge, Button, Card, Checkbox, Input, Select, Skeleton, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 
@@ -16,6 +16,22 @@ const K = {
   ALERT_ENABLED: 'alert.enabled',
   ALERT_WEBHOOK_TYPE: 'alert.webhook_type',
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
+  ALERT_WEBHOOK_MIN_SEVERITY: 'alert.webhook_min_severity',
+  ALERT_EMAIL_ENABLED: 'alert.email_enabled',
+  ALERT_EMAIL_SMTP_HOST: 'alert.email_smtp_host',
+  ALERT_EMAIL_SMTP_PORT: 'alert.email_smtp_port',
+  ALERT_EMAIL_SMTP_SECURE: 'alert.email_smtp_secure',
+  ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED: 'alert.email_tls_reject_unauthorized',
+  ALERT_EMAIL_USER: 'alert.email_user',
+  ALERT_EMAIL_PASS: 'alert.email_pass',
+  ALERT_EMAIL_FROM: 'alert.email_from',
+  ALERT_EMAIL_TO: 'alert.email_to',
+  ALERT_EMAIL_MIN_SEVERITY: 'alert.email_min_severity',
+  ALERT_BARK_ENABLED: 'alert.bark_enabled',
+  ALERT_BARK_SERVER: 'alert.bark_server',
+  ALERT_BARK_KEY: 'alert.bark_key',
+  ALERT_BARK_GROUP: 'alert.bark_group',
+  ALERT_BARK_MIN_SEVERITY: 'alert.bark_min_severity',
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
   SYNC_INTERVAL_HOURS: 'sync.interval_hours',
   SQLITE_SLOW_QUERY_MS: 'observability.sqlite_slow_query_ms',
@@ -34,6 +50,21 @@ const WEBHOOK_TYPE_OPTIONS = [
   { value: 'feishu', label: '飞书' },
   { value: 'generic', label: '通用 Webhook' },
 ];
+
+const SEVERITY_OPTIONS = [
+  { value: 'warning', label: '警告及以上' },
+  { value: 'critical', label: '仅严重告警' },
+];
+
+const CHANNEL_LABELS: Record<string, string> = {
+  webhook: 'Webhook',
+  email: '邮件',
+  bark: 'Bark',
+};
+
+function labelList(channels: string[]): string {
+  return channels.map((c) => CHANNEL_LABELS[c] ?? c).join('、');
+}
 
 interface SessionRow {
   id: number;
@@ -72,6 +103,14 @@ export default function SettingsPage() {
   const [currentSidHash, setCurrentSidHash] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
+
+  // 通知测试发送
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    delivered: string[];
+    skipped: string[];
+    failed: string[];
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,6 +156,28 @@ export default function SettingsPage() {
       // 错误已 toast。
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function sendTest(): Promise<void> {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await apiPost<{ delivered: string[]; skipped: string[]; failed: string[] }>(
+        '/api/alerts/test',
+      );
+      setTestResult(res);
+      if (res.failed.length > 0) {
+        showToast(`部分渠道发送失败：${labelList(res.failed)}`, 'error');
+      } else if (res.delivered.length === 0) {
+        showToast('未发送任何通知', 'error');
+      } else {
+        showToast('测试通知已发送', 'success');
+      }
+    } catch {
+      // 错误已 toast。
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -246,7 +307,12 @@ export default function SettingsPage() {
 
       {/* 告警通知 */}
       <Card>
-        <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">告警通知</h2>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[var(--color-foreground)]">告警通知</h2>
+          <Button variant="outline" size="sm" onClick={sendTest} loading={testing}>
+            测试发送
+          </Button>
+        </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <Select
             label="告警通知"
@@ -254,11 +320,25 @@ export default function SettingsPage() {
             value={form[K.ALERT_ENABLED] ?? 'false'}
             onChange={(e) => setField(K.ALERT_ENABLED, e.target.value)}
           />
+        </div>
+        <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
+          总开关关闭时不发送任何通知；开启后按下方各渠道独立配置并发推送。
+        </p>
+
+        {/* Webhook */}
+        <h3 className="mt-6 mb-3 text-sm font-semibold text-[var(--color-foreground)]">Webhook</h3>
+        <div className="grid gap-4 sm:grid-cols-3">
           <Select
             label="Webhook 类型"
             options={WEBHOOK_TYPE_OPTIONS}
             value={form[K.ALERT_WEBHOOK_TYPE] ?? ''}
             onChange={(e) => setField(K.ALERT_WEBHOOK_TYPE, e.target.value)}
+          />
+          <Select
+            label="最低触发级别"
+            options={SEVERITY_OPTIONS}
+            value={form[K.ALERT_WEBHOOK_MIN_SEVERITY] ?? 'warning'}
+            onChange={(e) => setField(K.ALERT_WEBHOOK_MIN_SEVERITY, e.target.value)}
           />
           <Input
             label="Webhook URL（留空保持不变）"
@@ -268,9 +348,136 @@ export default function SettingsPage() {
             onChange={(e) => setField(K.ALERT_WEBHOOK_URL, e.target.value)}
           />
         </div>
+
+        {/* 邮件 */}
+        <h3 className="mt-6 mb-3 text-sm font-semibold text-[var(--color-foreground)]">邮件通知（自建 SMTP）</h3>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Select
+            label="邮件通知"
+            options={BOOL_OPTIONS}
+            value={form[K.ALERT_EMAIL_ENABLED] ?? 'false'}
+            onChange={(e) => setField(K.ALERT_EMAIL_ENABLED, e.target.value)}
+          />
+          <Input
+            label="SMTP 服务器"
+            type="text"
+            placeholder="smtp.example.com"
+            value={form[K.ALERT_EMAIL_SMTP_HOST] ?? ''}
+            onChange={(e) => setField(K.ALERT_EMAIL_SMTP_HOST, e.target.value)}
+          />
+          <Input
+            label="SMTP 端口"
+            type="number"
+            min={1}
+            value={form[K.ALERT_EMAIL_SMTP_PORT] ?? '587'}
+            onChange={(e) => setField(K.ALERT_EMAIL_SMTP_PORT, e.target.value)}
+          />
+          <Select
+            label="SSL 加密"
+            options={BOOL_OPTIONS}
+            value={form[K.ALERT_EMAIL_SMTP_SECURE] ?? 'false'}
+            onChange={(e) => setField(K.ALERT_EMAIL_SMTP_SECURE, e.target.value)}
+          />
+          <Checkbox
+            label="忽略 SSL 证书错误（自签名）"
+            checked={form[K.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED] === 'false'}
+            onChange={(e) =>
+              setField(K.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED, e.target.checked ? 'false' : 'true')
+            }
+          />
+          <Input
+            label="用户名（留空=免认证）"
+            type="text"
+            value={form[K.ALERT_EMAIL_USER] ?? ''}
+            onChange={(e) => setField(K.ALERT_EMAIL_USER, e.target.value)}
+          />
+          <Input
+            label="密码（留空保持不变）"
+            type="password"
+            autoComplete="new-password"
+            value={form[K.ALERT_EMAIL_PASS] ?? ''}
+            onChange={(e) => setField(K.ALERT_EMAIL_PASS, e.target.value)}
+          />
+          <Input
+            label="发件人"
+            type="text"
+            placeholder="alerts@example.com"
+            value={form[K.ALERT_EMAIL_FROM] ?? ''}
+            onChange={(e) => setField(K.ALERT_EMAIL_FROM, e.target.value)}
+          />
+          <Input
+            label="收件人（逗号分隔）"
+            type="text"
+            placeholder="a@example.com, b@example.com"
+            value={form[K.ALERT_EMAIL_TO] ?? ''}
+            onChange={(e) => setField(K.ALERT_EMAIL_TO, e.target.value)}
+          />
+          <Select
+            label="最低触发级别"
+            options={SEVERITY_OPTIONS}
+            value={form[K.ALERT_EMAIL_MIN_SEVERITY] ?? 'warning'}
+            onChange={(e) => setField(K.ALERT_EMAIL_MIN_SEVERITY, e.target.value)}
+          />
+        </div>
         <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
-          支持钉钉 / 飞书 / 通用 Webhook；URL 为敏感信息，保存后仅显示为空。
+          SSL 加密：开启=465 端口（隐式 SSL），关闭=587 端口（STARTTLS）。密码为敏感信息，保存后仅显示为空。
+          自建邮件服务器若为自签名证书，可勾选「忽略 SSL 证书错误」跳过证书校验。
         </p>
+
+        {/* Bark */}
+        <h3 className="mt-6 mb-3 text-sm font-semibold text-[var(--color-foreground)]">Bark 推送</h3>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Select
+            label="Bark 推送"
+            options={BOOL_OPTIONS}
+            value={form[K.ALERT_BARK_ENABLED] ?? 'false'}
+            onChange={(e) => setField(K.ALERT_BARK_ENABLED, e.target.value)}
+          />
+          <Input
+            label="服务地址"
+            type="text"
+            placeholder="https://api.day.app"
+            value={form[K.ALERT_BARK_SERVER] ?? 'https://api.day.app'}
+            onChange={(e) => setField(K.ALERT_BARK_SERVER, e.target.value)}
+          />
+          <Input
+            label="推送 Key（留空保持不变）"
+            type="password"
+            autoComplete="new-password"
+            value={form[K.ALERT_BARK_KEY] ?? ''}
+            onChange={(e) => setField(K.ALERT_BARK_KEY, e.target.value)}
+          />
+          <Input
+            label="分组（可选）"
+            type="text"
+            placeholder="cncopy"
+            value={form[K.ALERT_BARK_GROUP] ?? ''}
+            onChange={(e) => setField(K.ALERT_BARK_GROUP, e.target.value)}
+          />
+          <Select
+            label="最低触发级别"
+            options={SEVERITY_OPTIONS}
+            value={form[K.ALERT_BARK_MIN_SEVERITY] ?? 'critical'}
+            onChange={(e) => setField(K.ALERT_BARK_MIN_SEVERITY, e.target.value)}
+          />
+        </div>
+        <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+          服务地址支持官方 api.day.app 与自建 bark-server；严重告警将以 timeSensitive 级别推送（绕过勿扰）。
+        </p>
+
+        {testResult && (
+          <div className="mt-4 rounded-[var(--radius)] border border-[var(--color-border)] p-3 text-sm">
+            {testResult.delivered.length > 0 && (
+              <p className="text-[var(--color-success)]">✓ 发送成功：{labelList(testResult.delivered)}</p>
+            )}
+            {testResult.failed.length > 0 && (
+              <p className="text-[var(--color-danger)]">✗ 发送失败：{labelList(testResult.failed)}</p>
+            )}
+            {testResult.skipped.length > 0 && (
+              <p className="text-[var(--color-muted-foreground)]">已跳过：{labelList(testResult.skipped)}</p>
+            )}
+          </div>
+        )}
       </Card>
 
       {/* 备份 */}

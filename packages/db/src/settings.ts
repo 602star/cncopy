@@ -24,6 +24,38 @@ export const SETTINGS_KEYS = {
   ALERT_WEBHOOK_TYPE: 'alert.webhook_type',
   /** 告警 Webhook URL（敏感，脱敏返回）。 */
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
+  /** 告警 Webhook 最低触发级别：warning | critical（空 = 全部）。 */
+  ALERT_WEBHOOK_MIN_SEVERITY: 'alert.webhook_min_severity',
+  /** 邮件告警开关。 */
+  ALERT_EMAIL_ENABLED: 'alert.email_enabled',
+  /** SMTP 服务器地址（自建邮件服务器）。 */
+  ALERT_EMAIL_SMTP_HOST: 'alert.email_smtp_host',
+  /** SMTP 端口（465 SSL / 587 STARTTLS）。 */
+  ALERT_EMAIL_SMTP_PORT: 'alert.email_smtp_port',
+  /** SMTP 是否 SSL（true=465 / false=587 STARTTLS）。 */
+  ALERT_EMAIL_SMTP_SECURE: 'alert.email_smtp_secure',
+  /** 是否校验 TLS 证书（false = 忽略 SSL 错误，适配自签名）。 */
+  ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED: 'alert.email_tls_reject_unauthorized',
+  /** SMTP 用户名（可为空 = 免认证）。 */
+  ALERT_EMAIL_USER: 'alert.email_user',
+  /** SMTP 密码（敏感，脱敏返回）。 */
+  ALERT_EMAIL_PASS: 'alert.email_pass',
+  /** 发件人地址。 */
+  ALERT_EMAIL_FROM: 'alert.email_from',
+  /** 收件人（逗号分隔多地址）。 */
+  ALERT_EMAIL_TO: 'alert.email_to',
+  /** 邮件最低触发级别。 */
+  ALERT_EMAIL_MIN_SEVERITY: 'alert.email_min_severity',
+  /** Bark 推送开关。 */
+  ALERT_BARK_ENABLED: 'alert.bark_enabled',
+  /** Bark 服务地址（官方 https://api.day.app 或自建 bark-server）。 */
+  ALERT_BARK_SERVER: 'alert.bark_server',
+  /** Bark 设备推送 Key（敏感，脱敏返回）。 */
+  ALERT_BARK_KEY: 'alert.bark_key',
+  /** Bark 分组（可选）。 */
+  ALERT_BARK_GROUP: 'alert.bark_group',
+  /** Bark 最低触发级别。 */
+  ALERT_BARK_MIN_SEVERITY: 'alert.bark_min_severity',
   /** 审计日志留存天数。 */
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
   /** GitHub Release 自动同步间隔（小时）。 */
@@ -53,6 +85,22 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.ALERT_ENABLED]: 'false',
   [SETTINGS_KEYS.ALERT_WEBHOOK_TYPE]: '',
   [SETTINGS_KEYS.ALERT_WEBHOOK_URL]: '',
+  [SETTINGS_KEYS.ALERT_WEBHOOK_MIN_SEVERITY]: 'warning',
+  [SETTINGS_KEYS.ALERT_EMAIL_ENABLED]: 'false',
+  [SETTINGS_KEYS.ALERT_EMAIL_SMTP_HOST]: '',
+  [SETTINGS_KEYS.ALERT_EMAIL_SMTP_PORT]: '587',
+  [SETTINGS_KEYS.ALERT_EMAIL_SMTP_SECURE]: 'false',
+  [SETTINGS_KEYS.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED]: 'true',
+  [SETTINGS_KEYS.ALERT_EMAIL_USER]: '',
+  [SETTINGS_KEYS.ALERT_EMAIL_PASS]: '',
+  [SETTINGS_KEYS.ALERT_EMAIL_FROM]: '',
+  [SETTINGS_KEYS.ALERT_EMAIL_TO]: '',
+  [SETTINGS_KEYS.ALERT_EMAIL_MIN_SEVERITY]: 'warning',
+  [SETTINGS_KEYS.ALERT_BARK_ENABLED]: 'false',
+  [SETTINGS_KEYS.ALERT_BARK_SERVER]: 'https://api.day.app',
+  [SETTINGS_KEYS.ALERT_BARK_KEY]: '',
+  [SETTINGS_KEYS.ALERT_BARK_GROUP]: '',
+  [SETTINGS_KEYS.ALERT_BARK_MIN_SEVERITY]: 'critical',
   [SETTINGS_KEYS.AUDIT_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.SYNC_INTERVAL_HOURS]: '24',
   [SETTINGS_KEYS.SQLITE_SLOW_QUERY_MS]: '100',
@@ -65,5 +113,7 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
 /** 需要脱敏（不可回显明文）的设置键。 */
 export const SENSITIVE_SETTING_KEYS: readonly SettingsKey[] = [
   SETTINGS_KEYS.ALERT_WEBHOOK_URL,
+  SETTINGS_KEYS.ALERT_EMAIL_PASS,
+  SETTINGS_KEYS.ALERT_BARK_KEY,
   SETTINGS_KEYS.PASSWORD_HASH,
 ];

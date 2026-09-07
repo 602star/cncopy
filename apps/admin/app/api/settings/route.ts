@@ -10,7 +10,12 @@ export const runtime = 'nodejs';
 const ALL_KEYS = new Set<string>(Object.values(SETTINGS_KEYS));
 const SENSITIVE = new Set<string>(SENSITIVE_SETTING_KEYS);
 const PASSWORD_KEY = SETTINGS_KEYS.PASSWORD_HASH;
-const WEBHOOK_URL_KEY = SETTINGS_KEYS.ALERT_WEBHOOK_URL;
+/** 敏感字段：提交空字符串表示「保持不变」（避免用空值覆盖已保存的密钥）。 */
+const KEEP_ON_EMPTY_KEYS = new Set<string>([
+  SETTINGS_KEYS.ALERT_WEBHOOK_URL,
+  SETTINGS_KEYS.ALERT_EMAIL_PASS,
+  SETTINGS_KEYS.ALERT_BARK_KEY,
+]);
 
 /** 敏感值脱敏返回（密码哈希 / Webhook URL 置空）。 */
 function mask(entries: Record<string, string>): Record<string, string> {
@@ -36,7 +41,7 @@ export const GET = defineApi({
 /**
  * PUT — 批量更新设置。
  *  - 密码哈希必须走 /api/settings/password，此处忽略；
- *  - alert.webhook_url 传空字符串表示「保持不变」；
+ *  - 敏感字段（webhook_url / email_pass / bark_key）传空字符串表示「保持不变」；
  *  - 其余键按原值写入；未知键拒绝。
  */
 export const PUT = defineApi({
@@ -56,7 +61,7 @@ export const PUT = defineApi({
     const toWrite: Record<string, string> = {};
     for (const [k, v] of Object.entries(entries)) {
       if (k === PASSWORD_KEY) continue;
-      if (k === WEBHOOK_URL_KEY && v === '') continue;
+      if (KEEP_ON_EMPTY_KEYS.has(k) && v === '') continue;
       toWrite[k] = v;
     }
 
