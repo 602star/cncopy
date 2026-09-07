@@ -60,6 +60,40 @@ export function buildSiteJsonLd(
       ? site.seo.logo
       : null;
 
+  // sameAs：上游 GitHub 仓库 + 官网（均为同一实体的官方链接，帮 Google 建立品牌实体）。
+  const sameAs: string[] = [];
+  if (site.githubOwner && site.githubRepo) {
+    sameAs.push(`https://github.com/${site.githubOwner}/${site.githubRepo}`);
+  }
+  const officialUrl = site.officialUrl?.trim();
+  if (officialUrl && /^https?:\/\//i.test(officialUrl) && !sameAs.includes(officialUrl)) {
+    sameAs.push(officialUrl);
+  }
+
+  const organization: Record<string, unknown> = {
+    '@type': 'Organization',
+    name,
+    url,
+  };
+  if (logo) organization.logo = logo;
+  if (sameAs.length > 0) organization.sameAs = sameAs;
+
+  const website: Record<string, unknown> = {
+    '@type': 'WebSite',
+    name,
+    url,
+    description,
+    // 站内搜索富摘要（Google sitelinks searchbox）。
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: `${url}search?q={search_term_string}`,
+      },
+      'query-input': 'required name=search_term_string',
+    },
+  };
+
   const software: Record<string, unknown> = {
     '@type': 'SoftwareApplication',
     name,
@@ -78,15 +112,7 @@ export function buildSiteJsonLd(
 
   return {
     '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'WebSite',
-        name,
-        url,
-        description,
-      },
-      software,
-    ],
+    '@graph': [organization, website, software],
   };
 }
 
@@ -151,6 +177,7 @@ export function buildArticleJsonLd(
     headline: article.title,
     description: article.description,
     url,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
     inLanguage: 'zh-CN',
     publisher: {
       '@type': 'Organization',

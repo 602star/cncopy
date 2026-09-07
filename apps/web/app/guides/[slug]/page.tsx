@@ -26,6 +26,8 @@ export async function generateMetadata({
     description: article.description,
     keywords: article.keywords,
     path: `/guides/${encodeURIComponent(slug)}`,
+    type: 'article',
+    publishedTime: article.publishedAt || undefined,
   });
 }
 

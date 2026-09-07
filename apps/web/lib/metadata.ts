@@ -21,7 +21,16 @@ export function siteCanonicalUrl(site: ResolvedSite, path = '/'): string {
 
 export function buildSiteMetadata(
   site: ResolvedSite,
-  opts: { title?: string; description?: string; path?: string; keywords?: string[] } = {},
+  opts: {
+    title?: string;
+    description?: string;
+    path?: string;
+    keywords?: string[];
+    /** Open Graph 类型，教程页应为 'article'。 */
+    type?: 'website' | 'article';
+    /** 文章发布日期，type='article' 时输出 og:article:published_time。 */
+    publishedTime?: string;
+  } = {},
 ): Metadata {
   const brand = brandOf(site);
   const seoTitle = typeof site.seo.title === 'string' ? site.seo.title : undefined;
@@ -69,13 +78,14 @@ export function buildSiteMetadata(
       ? { index: false, follow: true }
       : { index: true, follow: true },
     openGraph: {
-      type: 'website',
+      type: opts.type ?? 'website',
       url: canonical,
       siteName: brand,
       title,
       description,
       locale: 'zh_CN',
       ...(openGraphImages ? { images: openGraphImages } : {}),
+      ...(opts.publishedTime ? { publishedTime: opts.publishedTime } : {}),
     },
     twitter: {
       card: ogImage ? 'summary_large_image' : 'summary',

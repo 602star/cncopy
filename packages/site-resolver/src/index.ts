@@ -67,6 +67,9 @@ function siteSelection() {
     project_name: projects.name,
     github_visibility: projects.github_visibility,
     license_name: projects.license_name,
+    official_url: projects.official_url,
+    github_owner: projects.github_owner,
+    github_repo: projects.github_repo,
   };
 }
 
@@ -88,6 +91,9 @@ interface ResolvedRow {
   project_name: string;
   github_visibility: ProjectVisibility;
   license_name: string | null;
+  official_url: string | null;
+  github_owner: string | null;
+  github_repo: string | null;
 }
 
 function toResolvedSite(r: ResolvedRow): ResolvedSite {
@@ -106,6 +112,9 @@ function toResolvedSite(r: ResolvedRow): ResolvedSite {
     logoUrl: r.logo_url,
     githubVisibility: r.github_visibility,
     licenseName: r.license_name,
+    officialUrl: r.official_url,
+    githubOwner: r.github_owner,
+    githubRepo: r.github_repo,
     theme: r.theme_json,
     seo: r.seo_json,
     analytics: r.analytics_json,

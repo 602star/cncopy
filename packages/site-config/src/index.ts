@@ -23,6 +23,12 @@ export interface ResolvedSite {
   githubVisibility: ProjectVisibility;
   /** 上游项目许可名(projects.license_name),用于 SoftwareApplication license 与免费判断。 */
   licenseName: string | null;
+  /** 上游官网(projects.official_url),用于 Organization.sameAs。 */
+  officialUrl: string | null;
+  /** 上游 GitHub owner(projects.github_owner),与 githubRepo 组合为 sameAs 链接。 */
+  githubOwner: string | null;
+  /** 上游 GitHub repo(projects.github_repo),与 githubOwner 组合为 sameAs 链接。 */
+  githubRepo: string | null;
   theme: Record<string, unknown>;
   seo: Record<string, unknown>;
   analytics: Record<string, unknown>;
