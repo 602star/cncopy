@@ -18,6 +18,7 @@ export type {
   HomeContent,
   InstallContent,
   InstallStep,
+  ReleaseSummary,
   SiteContent,
   StandardPageContent,
 } from '@cncopy/site-bundle';

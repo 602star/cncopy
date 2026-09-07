@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import SiteShell from '@/components/SiteShell';
 import { ReleaseBody } from '@/components/ReleaseBody';
@@ -46,6 +47,8 @@ export default async function GuidePage({
     { name: '使用教程', url: `${canonical}/guides` },
     { name: article.title },
   ];
+  // 相关教程：同站其他文章（排除当前），最多推荐 3 篇。
+  const related = content.articles.filter((a) => a.slug !== slug).slice(0, 3);
 
   return (
     <SiteShell
@@ -67,6 +70,28 @@ export default async function GuidePage({
           </div>
         ) : null}
       </article>
+
+      {related.length > 0 ? (
+        <section className="mt-12 border-t-2 border-[var(--color-foreground)] pt-8">
+          <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">相关教程</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {related.map((a) => (
+              <Link
+                key={a.slug}
+                href={`/guides/${encodeURIComponent(a.slug)}`}
+                className="group flex flex-col gap-1.5 border border-[var(--color-border)] bg-[var(--color-card-background)] p-5 no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
+              >
+                <span className="font-display text-base font-semibold text-[var(--color-foreground)] group-hover:text-[var(--color-primary)]">
+                  {a.title}
+                </span>
+                {a.description ? (
+                  <span className="text-xs leading-relaxed text-[var(--color-muted-foreground)]">{a.description}</span>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </SiteShell>
   );
 }

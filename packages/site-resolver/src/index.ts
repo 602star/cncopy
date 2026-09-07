@@ -66,6 +66,7 @@ function siteSelection() {
     project_key: projects.key,
     project_name: projects.name,
     github_visibility: projects.github_visibility,
+    license_name: projects.license_name,
   };
 }
 
@@ -86,6 +87,7 @@ interface ResolvedRow {
   project_key: string;
   project_name: string;
   github_visibility: ProjectVisibility;
+  license_name: string | null;
 }
 
 function toResolvedSite(r: ResolvedRow): ResolvedSite {
@@ -103,6 +105,7 @@ function toResolvedSite(r: ResolvedRow): ResolvedSite {
     locale: r.locale,
     logoUrl: r.logo_url,
     githubVisibility: r.github_visibility,
+    licenseName: r.license_name,
     theme: r.theme_json,
     seo: r.seo_json,
     analytics: r.analytics_json,

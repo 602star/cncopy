@@ -18,9 +18,10 @@ interface Content {
   privacy: { title: string; intro: string; body: string };
   contact: { title: string; intro: string; email: string; note: string };
   articles: { slug: string; title: string; description: string; body: string; keywords: string[]; publishedAt: string }[];
+  releaseSummaries: { tag: string; summary: string }[];
 }
 
-type EditorTab = 'hero' | 'features' | 'download' | 'install' | 'faq' | 'articles' | 'about' | 'privacy' | 'contact';
+type EditorTab = 'hero' | 'features' | 'download' | 'install' | 'faq' | 'articles' | 'releaseSummaries' | 'about' | 'privacy' | 'contact';
 
 const TABS: { key: EditorTab; label: string }[] = [
   { key: 'hero', label: 'Hero 区域' },
@@ -29,6 +30,7 @@ const TABS: { key: EditorTab; label: string }[] = [
   { key: 'install', label: '安装页' },
   { key: 'faq', label: 'FAQ' },
   { key: 'articles', label: '教程' },
+  { key: 'releaseSummaries', label: '版本摘要' },
   { key: 'about', label: '关于' },
   { key: 'privacy', label: '隐私政策' },
   { key: 'contact', label: '联系我们' },
@@ -237,11 +239,28 @@ export default function ContentPage() {
     setContent({ ...content, articles: content.articles.filter((_, i) => i !== idx) });
   }
 
+  function updateReleaseSummary(idx: number, field: 'tag' | 'summary', value: string) {
+    if (!content) return;
+    const releaseSummaries = [...content.releaseSummaries];
+    const s = releaseSummaries[idx];
+    if (!s) return;
+    releaseSummaries[idx] = { tag: s.tag, summary: s.summary, [field]: value };
+    setContent({ ...content, releaseSummaries });
+  }
+  function addReleaseSummary() {
+    if (!content) return;
+    setContent({ ...content, releaseSummaries: [...content.releaseSummaries, { tag: '', summary: '' }] });
+  }
+  function removeReleaseSummary(idx: number) {
+    if (!content) return;
+    setContent({ ...content, releaseSummaries: content.releaseSummaries.filter((_, i) => i !== idx) });
+  }
+
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="内容编辑"
-        description="在线编辑站点中文内容 (Hero / 特性 / 下载 / 安装 / FAQ / 教程)"
+        description="在线编辑站点中文内容 (Hero / 特性 / 下载 / 安装 / FAQ / 教程 / 版本摘要)"
         actions={
           <div className="flex flex-wrap items-center gap-3">
           {selectedSiteId && (
@@ -525,6 +544,40 @@ export default function ContentPage() {
                           className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                         />
                       </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Release Summaries 编辑 */}
+          {tab === 'releaseSummaries' && (
+            <Card>
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-semibold text-[var(--color-foreground)]">版本中文摘要</h3>
+                <Button size="sm" variant="secondary" onClick={addReleaseSummary}>+ 添加</Button>
+              </div>
+              <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">
+                为 GitHub Release 写一句话中文摘要，用于 release 详情页中文展示与 SEO description。tag 必须与真实 release tag 完全一致。
+              </p>
+              {content.releaseSummaries.length === 0 ? (
+                <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">暂无摘要，点击“添加”创建</p>
+              ) : (
+                <div className="space-y-3">
+                  {content.releaseSummaries.map((s, i) => (
+                    <div key={i} className="flex gap-3 rounded-lg border border-[var(--color-border)] p-3">
+                      <div className="flex-1 space-y-2">
+                        <Input value={s.tag} onChange={(e) => updateReleaseSummary(i, 'tag', e.target.value)} placeholder="版本 tag（如 v1.120.0）" />
+                        <textarea
+                          value={s.summary}
+                          onChange={(e) => updateReleaseSummary(i, 'summary', e.target.value)}
+                          placeholder="一句话中文摘要"
+                          rows={2}
+                          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                        />
+                      </div>
+                      <button onClick={() => removeReleaseSummary(i)} className="self-start rounded p-1 text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]">✕</button>
                     </div>
                   ))}
                 </div>

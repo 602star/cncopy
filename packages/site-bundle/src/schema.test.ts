@@ -50,6 +50,7 @@ function validBundle(): SiteBundle {
       privacy: { title: '隐私政策', intro: '', body: '' },
       contact: { title: '联系我们', intro: '', email: '', note: '' },
       articles: [],
+      releaseSummaries: [],
     },
   };
 }

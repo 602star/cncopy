@@ -70,3 +70,28 @@ test('llms.txt with empty releases array does not include version list', () => {
   const txt = buildLlmsTxt({ siteName: 'Demo', description: 'x', baseUrl: 'https://a.cn', releases: [] });
   assert.doesNotMatch(txt, /## 版本列表/);
 });
+
+test('llms.txt lists guides link in main pages', () => {
+  const txt = buildLlmsTxt({ siteName: 'Demo', description: 'x', baseUrl: 'https://a.cn' });
+  assert.match(txt, /- \[使用教程\]\(https:\/\/a\.cn\/guides\)/);
+});
+
+test('llms.txt includes articles and install steps when provided', () => {
+  const txt = buildLlmsTxt({
+    siteName: 'Demo',
+    description: 'x',
+    baseUrl: 'https://a.cn',
+    installSteps: [{ title: '部署', body: 'docker compose up' }],
+    articles: [{ slug: 'install-guide', title: '安装教程', description: '分步安装' }],
+  });
+  assert.match(txt, /## 安装步骤/);
+  assert.match(txt, /1\. \*\*部署\*\*：docker compose up/);
+  assert.match(txt, /## 使用教程/);
+  assert.match(txt, /- \[安装教程\]\(https:\/\/a\.cn\/guides\/install-guide\) — 分步安装/);
+});
+
+test('llms.txt without articles or steps omits those sections', () => {
+  const txt = buildLlmsTxt({ siteName: 'Demo', description: 'x', baseUrl: 'https://a.cn' });
+  assert.doesNotMatch(txt, /## 使用教程/);
+  assert.doesNotMatch(txt, /## 安装步骤/);
+});

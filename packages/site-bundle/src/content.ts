@@ -78,6 +78,12 @@ export interface Article {
   publishedAt: string;
 }
 
+/** 版本中文摘要（tag → 摘要），用于 release 详情页中文展示与 SEO description。 */
+export interface ReleaseSummary {
+  tag: string;
+  summary: string;
+}
+
 export interface SiteContent {
   home: HomeContent;
   download: DownloadContent;
@@ -87,6 +93,7 @@ export interface SiteContent {
   privacy: StandardPageContent;
   contact: ContactContent;
   articles: Article[];
+  releaseSummaries: ReleaseSummary[];
 }
 
 // --- 严格 zod schema(供 bundle 校验;拒绝未知字段,保证确定性) ---
@@ -137,6 +144,8 @@ const articleSchema = z
   })
   .strict();
 
+const releaseSummarySchema = z.object({ tag: z.string().min(1), summary: z.string() }).strict();
+
 export const siteContentSchema = z
   .object({
     home: homeContentSchema,
@@ -147,6 +156,7 @@ export const siteContentSchema = z
     privacy: standardPageContentSchema,
     contact: contactContentSchema,
     articles: z.array(articleSchema),
+    releaseSummaries: z.array(releaseSummarySchema),
   })
   .strict();
 
@@ -161,6 +171,7 @@ export const emptyContent: SiteContent = {
   privacy: { title: '隐私政策', intro: '', body: '' },
   contact: { title: '联系我们', intro: '', email: '', note: '' },
   articles: [],
+  releaseSummaries: [],
 };
 
 function asString(value: unknown): string {
@@ -252,6 +263,11 @@ export function parseSiteContent(input: unknown): SiteContent {
             publishedAt: asString(a?.publishedAt),
           }))
           .filter((a) => a.slug && a.title)
+      : [],
+    releaseSummaries: Array.isArray(raw.releaseSummaries)
+      ? (raw.releaseSummaries as Array<Record<string, unknown>>)
+          .map((s) => ({ tag: asString(s?.tag), summary: asString(s?.summary) }))
+          .filter((s) => s.tag && s.summary)
       : [],
   };
 }

@@ -1,8 +1,15 @@
-import type { ReactNode } from 'react';
+import { cache, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { ResolvedSite } from '@cncopy/site-config';
 import { umamiConfigFor } from '@cncopy/site-config';
-import { buildSiteJsonLd, buildPageJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
+import {
+  buildSiteJsonLd,
+  buildPageJsonLd,
+  inferOperatingSystems,
+  isFreeOpenSourceLicense,
+  type BreadcrumbItem,
+} from '@/lib/structured-data';
+import { listPublicAssetsByProject } from '@/lib/releases';
 import { isPreviewRequest } from '@/lib/site-context';
 import { AdSlotKey } from '@cncopy/shared';
 import { themeToCssVars, themeDarkToCssVars, parseTheme, ToastContainer } from '@cncopy/ui';
@@ -12,6 +19,12 @@ import { BrandLogo } from './BrandLogo';
 import { DesktopNav } from './NavLinks';
 import { MobileNav } from './MobileNav';
 import ThemeToggle from './ThemeToggle';
+
+/** 每站点缓存一次 assets→OS 推断（同一请求内多组件共享，避免重复查询）。 */
+const inferOperatingSystemsForSite = cache(async (projectId: number): Promise<string[]> => {
+  const assets = await listPublicAssetsByProject(projectId);
+  return inferOperatingSystems(assets.map((a) => a.name));
+});
 
 /** 品牌色(亮/暗两种模式共用,用户切换主题时保持不变)。 */
 const BRAND_VAR_KEYS = [
@@ -56,9 +69,11 @@ export default async function SiteShell({
   children: ReactNode;
 }) {
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
+  const operatingSystem = await inferOperatingSystemsForSite(site.projectId);
+  const siteOpts = { operatingSystem, offersFree: isFreeOpenSourceLicense(site.licenseName) };
   const jsonLd = breadcrumb || extraJsonLd?.length
-    ? buildPageJsonLd(site, breadcrumb ?? [], extraJsonLd)
-    : buildSiteJsonLd(site);
+    ? buildPageJsonLd(site, breadcrumb ?? [], extraJsonLd, siteOpts)
+    : buildSiteJsonLd(site, siteOpts);
   const umami = umamiConfigFor(site);
   const isPreview = await isPreviewRequest();
 

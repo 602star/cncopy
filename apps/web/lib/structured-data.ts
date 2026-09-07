@@ -7,7 +7,50 @@ import { brandOf, descriptionOf } from '@cncopy/site-config';
  * rating / review / download count。
  */
 
-export function buildSiteJsonLd(site: ResolvedSite): Record<string, unknown> {
+/**
+ * 从 release 资产文件名推断支持的操作系统（用于 SoftwareApplication.operatingSystem）。
+ * 仅基于明确、客观的扩展名/关键词，不猜测（裸 .zip/.tar.gz 不做推断）。
+ */
+export function inferOperatingSystems(assetNames: string[]): string[] {
+  const os = new Set<string>();
+  for (const name of assetNames) {
+    const lower = name.toLowerCase();
+    if (/\.(exe|msi)$/.test(lower) || lower.includes('windows') || lower.includes('win32') || lower.includes('win64')) {
+      os.add('Windows');
+    }
+    if (/\.(dmg|pkg)$/.test(lower) || lower.includes('macos') || lower.includes('darwin') || lower.includes('osx')) {
+      os.add('macOS');
+    }
+    if (/\.apk$/.test(lower) || lower.includes('android')) os.add('Android');
+    if (/\.ipa$/.test(lower) || lower.includes('ios')) os.add('iOS');
+    if (/\.(deb|rpm|appimage)$/.test(lower) || lower.includes('linux')) os.add('Linux');
+  }
+  return [...os].sort();
+}
+
+/** 免费开源许可白名单（归一化小写匹配）。用于判断 SoftwareApplication 是否可标 offers 0 元。 */
+const FREE_OPEN_SOURCE_LICENSES = new Set([
+  'mit', 'apache-2.0', 'apache 2.0', 'apache2', 'agpl-3.0', 'agpl-3.0-only',
+  'gpl-2.0', 'gpl-3.0', 'gpl-2.0-only', 'gpl-3.0-only', 'lgpl-2.1', 'lgpl-3.0',
+  'bsd-2-clause', 'bsd-3-clause', 'bsd', 'mpl-2.0', 'isc', 'unlicense', 'cc0-1.0', 'wtfpl',
+]);
+
+export function isFreeOpenSourceLicense(licenseName: string | null | undefined): boolean {
+  if (!licenseName) return false;
+  const norm = licenseName.trim().toLowerCase();
+  return (
+    FREE_OPEN_SOURCE_LICENSES.has(norm) ||
+    norm.startsWith('mit ') ||
+    norm.startsWith('gpl ') ||
+    norm.startsWith('agpl ') ||
+    norm.startsWith('lgpl ')
+  );
+}
+
+export function buildSiteJsonLd(
+  site: ResolvedSite,
+  opts: { operatingSystem?: string[]; offersFree?: boolean } = {},
+): Record<string, unknown> {
   const name = brandOf(site);
   const description = descriptionOf(site);
   const url = `https://${site.domain}/`;
@@ -25,6 +68,13 @@ export function buildSiteJsonLd(site: ResolvedSite): Record<string, unknown> {
     applicationCategory: 'UtilitiesApplication',
   };
   if (logo) software.logo = logo;
+  if (site.licenseName) software.license = site.licenseName;
+  if (opts.operatingSystem && opts.operatingSystem.length > 0) {
+    software.operatingSystem = opts.operatingSystem;
+  }
+  if (opts.offersFree) {
+    software.offers = { '@type': 'Offer', price: '0', priceCurrency: 'CNY' };
+  }
 
   return {
     '@context': 'https://schema.org',
@@ -79,8 +129,9 @@ export function buildPageJsonLd(
   site: ResolvedSite,
   breadcrumb: BreadcrumbItem[],
   extra: Record<string, unknown>[] = [],
+  siteOpts?: { operatingSystem?: string[]; offersFree?: boolean },
 ): Record<string, unknown> {
-  const siteLd = buildSiteJsonLd(site);
+  const siteLd = buildSiteJsonLd(site, siteOpts);
   const crumb = buildPageBreadcrumbList(breadcrumb);
   const graph = [...(siteLd['@graph'] as Array<Record<string, unknown>>), crumb, ...extra];
   return { '@context': 'https://schema.org', '@graph': graph };

@@ -155,5 +155,6 @@
       "publishedAt": "2026-09-05",
       "body": "## 定位差异\n\n- Immich：更接近 Google Photos 的体验，主打手机端自动备份与多端同步。\n- PhotoPrism：更偏 Web 端照片管理与 AI 自动整理，移动端能力相对弱。\n\n## 功能对比\n\n| 维度 | Immich | PhotoPrism |\n| --- | --- | --- |\n| 手机自动备份 | 强 | 弱 |\n| AI 人脸/物体识别 | 支持 | 支持 |\n| 多用户与共享 | 支持 | 部分支持 |\n| 部署复杂度 | 中等 | 中等 |\n\n## 怎么选\n\n如果你主要需求是「手机照片自动备份 + 家庭共享」，选 Immich；如果你以「Web 端整理 + AI 检索」为主，可考虑 PhotoPrism。两者都可自托管，数据完全由你掌控。"
     }
-  ]
+  ],
+  "releaseSummaries": []
 }

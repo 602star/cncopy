@@ -70,6 +70,10 @@ export interface LlmsTxtOptions {
    * 传入后会在「主要页面」后追加「版本列表」小节。
    */
   releases?: { tag: string; name: string | null; publishedAt: string | null }[];
+  /** 可选：长尾教程文章（覆盖搜索意图），追加「使用教程」小节。 */
+  articles?: { slug: string; title: string; description: string }[];
+  /** 可选：安装步骤，追加「安装步骤」小节。 */
+  installSteps?: { title: string; body: string }[];
 }
 
 export function buildLlmsTxt(opts: LlmsTxtOptions): string {
@@ -85,9 +89,28 @@ export function buildLlmsTxt(opts: LlmsTxtOptions): string {
     `- [下载](${base}/download)`,
     `- [更新日志](${base}/releases)`,
     `- [安装](${base}/install)`,
+    `- [使用教程](${base}/guides)`,
     `- [常见问题](${base}/faq)`,
     '',
   ];
+
+  // 安装步骤（供 AI 理解安装流程）
+  if (opts.installSteps && opts.installSteps.length > 0) {
+    lines.push('## 安装步骤', '');
+    opts.installSteps.forEach((s, i) => {
+      lines.push(`${i + 1}. **${s.title}**：${s.body}`);
+    });
+    lines.push('');
+  }
+
+  // 使用教程（长尾文章，覆盖搜索意图）
+  if (opts.articles && opts.articles.length > 0) {
+    lines.push('## 使用教程', '');
+    for (const a of opts.articles) {
+      lines.push(`- [${a.title}](${base}/guides/${encodeURIComponent(a.slug)}) — ${a.description}`);
+    }
+    lines.push('');
+  }
 
   // 版本列表（按 Release 展开）
   if (opts.releases && opts.releases.length > 0) {

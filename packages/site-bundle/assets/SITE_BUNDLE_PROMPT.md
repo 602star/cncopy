@@ -53,11 +53,12 @@
 - `install.intro` / `install.steps`：**分平台**说明安装差异（Windows / macOS / Linux），不要只写「按提示安装」。
 - `faq`：2~4 个真实、常见的问题与回答。
 - `articles`：长尾教程/对比/排障文章，用于覆盖搜索长尾词。建议针对该软件 3~5 个核心搜索意图各生成一篇（如「安装教程」「从 X 迁移」「与 Y 对比」「常见故障排查」）。字段：`slug`（只能小写字母/数字/连字符，如 `install-guide`）、`title`、`description`（列表与 SEO 摘要）、`body`（Markdown 正文，可含 ## 小标题/列表/代码块，内容具体可执行）、`keywords`（3~6 个中文长尾词）、`publishedAt`（YYYY-MM-DD）。无则填 `[]`。
+- `releaseSummaries`：可选，版本中文摘要数组（为 GitHub Release 写一句话中文摘要，用于 release 详情页中文展示与 SEO description）。字段：`tag`（必须与 GitHub 实际 release tag 完全一致，如 `v1.120.0`）、`summary`（一句话概述该版本新功能/修复）。若无法确定具体 tag，填 `[]`（运营后续在后台补充）。
 - `about` / `privacy` / `contact`：`title` 保留默认（关于本站 / 隐私政策 / 联系我们），正文填写有意义内容。
 
 ### 禁止事项
 
-- **禁止编造版本号、发布日期、文件大小、文件名**：这些由 GitHub Release 元数据同步自动生成，不要写进内容。
+- **禁止编造版本号、发布日期、文件大小、文件名**：这些由 GitHub Release 元数据同步自动生成，不要写进内容（`releaseSummaries.tag` 除外，但必须与真实 release tag 完全一致，否则填 `[]`）。
 - **禁止**逐字照抄官网文案做机翻；请写出真正有用的中文说明。
 - **禁止**输出除 JSON 之外的任何内容。
 

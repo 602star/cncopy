@@ -122,6 +122,7 @@ export function contentIsEmpty(content: SiteContent): boolean {
     content.install.intro === '' &&
     content.install.steps.length === 0 &&
     content.faq.length === 0 &&
-    content.articles.length === 0
+    content.articles.length === 0 &&
+    content.releaseSummaries.length === 0
   );
 }

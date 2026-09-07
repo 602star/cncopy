@@ -28,11 +28,13 @@ export async function generateMetadata({
   if (!site) return {};
   const { tag } = await params;
   const detail = await getPublicReleaseByTag(site.projectId, tag);
+  const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const brand = brandOf(site);
   const name = detail?.release.name ?? tag;
+  const summaryZh = content.releaseSummaries.find((s) => s.tag === tag)?.summary;
   return buildSiteMetadata(site, {
     title: `${name} 更新日志 - ${brand}官方下载`,
-    description: `${brand} ${tag} 版本更新说明、新功能与下载地址。`,
+    description: summaryZh || `${brand} ${tag} 版本更新说明、新功能与下载地址。`,
     path: `/releases/${encodeURIComponent(tag)}`,
   });
 }
@@ -54,6 +56,7 @@ export default async function ReleaseDetailPage({
   }
 
   const { release, assets } = detail;
+  const summaryZh = content.releaseSummaries.find((s) => s.tag === tag)?.summary;
   const assetsWithChannels = await attachDistributions(assets);
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [
@@ -74,6 +77,12 @@ export default async function ReleaseDetailPage({
         ) : null}
         {release.prerelease ? <Badge variant="warning">预发布</Badge> : null}
       </div>
+
+      {summaryZh ? (
+        <p className="mt-5 max-w-3xl border-l-2 border-[var(--color-primary)] pl-4 text-base leading-relaxed text-[var(--color-foreground)]">
+          {summaryZh}
+        </p>
+      ) : null}
 
       {release.body ? (
         <section className="my-8 border-l-2 border-[var(--color-accent)] bg-[var(--color-card-background)] p-6 sm:p-8">

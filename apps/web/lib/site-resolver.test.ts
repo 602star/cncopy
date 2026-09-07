@@ -19,7 +19,8 @@ function setupDb(): ReturnType<typeof createPool> {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       key TEXT NOT NULL,
       name TEXT NOT NULL,
-      github_visibility TEXT NOT NULL DEFAULT 'PUBLIC'
+      github_visibility TEXT NOT NULL DEFAULT 'PUBLIC',
+      license_name TEXT
     );
     CREATE TABLE sites (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

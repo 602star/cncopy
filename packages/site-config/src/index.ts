@@ -21,6 +21,8 @@ export interface ResolvedSite {
   logoUrl: string | null;
   /** 项目 GitHub 可见性,决定「官方下载」按钮语义(§10 / §20.5)。 */
   githubVisibility: ProjectVisibility;
+  /** 上游项目许可名(projects.license_name),用于 SoftwareApplication license 与免费判断。 */
+  licenseName: string | null;
   theme: Record<string, unknown>;
   seo: Record<string, unknown>;
   analytics: Record<string, unknown>;

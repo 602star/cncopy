@@ -271,10 +271,12 @@ export default async function Home() {
       {/* 快速链接 */}
       <section className="border-t-2 border-[var(--color-foreground)] py-12">
         <SectionHeader index="04" title="快速开始" />
-        <div className="grid gap-px border-2 border-[var(--color-foreground)] bg-[var(--color-foreground)] sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-px border-2 border-[var(--color-foreground)] bg-[var(--color-foreground)] sm:grid-cols-2 lg:grid-cols-3">
           {[
             { href: '/download', label: '下载页面', desc: '选择平台与架构' },
             { href: '/install', label: '安装指南', desc: '分步安装说明' },
+            { href: '/guides', label: '使用教程', desc: '教程与对比' },
+            { href: '/releases', label: '更新日志', desc: '版本历史' },
             { href: '/faq', label: '常见问题', desc: '快速排障' },
             { href: '/about', label: '关于本站', desc: '了解项目' },
           ].map((item, i) => (
