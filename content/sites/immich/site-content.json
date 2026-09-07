@@ -33,7 +33,7 @@
       "服务器端通过 Docker Compose 一键部署，配置文件可在发布资产中获取。",
       "所有文件均来自官方 GitHub Release，平台仅同步元数据并转发官方下载地址。"
     ],
-    "purchaseUrl": ""
+    "purchaseUrl": "111111"
   },
   "install": {
     "intro": "Immich 采用「自托管服务器 + 客户端」架构，分两步完成。",
@@ -55,7 +55,7 @@
   "faq": [
     {
       "q": "Immich 是免费的吗？",
-      "a": "是的。Immich 采用 AGPL-3.0 开源协议，可免费自托管使用，无隐藏收费。"
+      "a": "是的。Immich 采用 AGPL-3.0 开源协议，可免费自托管使用。"
     },
     {
       "q": "我的照片存在哪里？",
@@ -68,50 +68,6 @@
     {
       "q": "需要什么配置的服务器？",
       "a": "个人使用一台普通 VPS 或 NAS 即可，支持 GPU 加速 AI 任务（可选）。"
-    },
-    {
-      "q": "Immich 和 Google Photos 有什么区别？",
-      "a": "Google Photos 是云端托管，按容量收费且照片不在本地；Immich 完全自托管，数据存在自己的服务器上，功能与界面更接近 Google Photos 的体验。"
-    },
-    {
-      "q": "Immich 和 PhotoPrism 哪个好？",
-      "a": "两者都是自托管照片方案：Immich 更接近 Google Photos 的移动端备份体验，PhotoPrism 更偏 Web 端管理与 AI 整理。追求手机自动备份选 Immich 更合适。"
-    },
-    {
-      "q": "如何从 Google Photos 迁移到 Immich？",
-      "a": "使用 Google Takeout 导出照片，再通过 Immich 的导入工具或 immich-go 命令行批量上传，保留时间与元数据。"
-    },
-    {
-      "q": "Immich 的 Docker 怎么部署？",
-      "a": "下载官方 docker-compose.yml，填写数据目录与域名后执行 docker compose up -d 即可，详细步骤见本站使用教程。"
-    },
-    {
-      "q": "Immich 支持 RAW 格式吗？",
-      "a": "支持。Immich 可上传并管理 RAW 文件，配合硬件转码与缩略图生成预览。"
-    },
-    {
-      "q": "Immich 的人脸识别可以关闭吗？",
-      "a": "可以。人脸识别与物体检测等 AI 任务均为可选，可在后台设置中关闭或调整机器学习模型。"
-    },
-    {
-      "q": "怎么把照片备份到 NAS？",
-      "a": "将 Immich 服务器部署在 NAS 的 Docker 环境中，数据目录指向 NAS 存储卷，手机客户端连同一局域网即可自动备份。"
-    },
-    {
-      "q": "Immich 数据怎么迁移到新服务器？",
-      "a": "备份数据库与上传目录，在新服务器恢复后修改 .env 中的数据库连接与数据路径即可，官方提供备份恢复脚本。"
-    },
-    {
-      "q": "Immich 支持多用户吗？",
-      "a": "支持。可创建多个用户与共享相册，适合家庭或小团队共同使用。"
-    },
-    {
-      "q": "Immich 的硬件转码需要 GPU 吗？",
-      "a": "非必需。CPU 也能转码，仅处理速度较慢；接入 Intel QSV 或 NVIDIA GPU 可显著加速视频转码。"
-    },
-    {
-      "q": "Immich 有会员或收费版吗？",
-      "a": "没有。Immich 是开源项目，全部功能免费，自行承担服务器成本即可。"
     }
   ],
   "about": {
@@ -132,28 +88,60 @@
   },
   "articles": [
     {
-      "slug": "docker-install",
-      "title": "Immich Docker 部署完整教程",
-      "description": "手把手教你用 Docker Compose 部署 Immich 自托管照片服务，含环境准备、配置、启动与常见问题排查。",
-      "keywords": ["immich docker 部署", "immich 安装教程", "immich docker-compose", "自托管照片备份"],
-      "publishedAt": "2026-09-01",
-      "body": "## 前置准备\n\n一台可访问的 Linux 服务器（VPS 或 NAS），建议至少 2 核 CPU、4GB 内存，并已安装 Docker 与 Docker Compose。\n\n## 第一步：获取配置文件\n\n从 Immich 官方仓库下载 docker-compose.yml 与 .env 示例文件，将 .env 中的数据目录、数据库密码与域名替换为你自己的值。\n\n## 第二步：启动服务\n\n在配置文件所在目录执行：\n\n```bash\ndocker compose up -d\n```\n\n等待镜像拉取完成，服务会自动启动。\n\n## 第三步：访问并初始化\n\n浏览器打开服务器地址，创建管理员账号后即可开始使用。手机端下载官方 App 并填写服务器地址即可自动备份。\n\n## 常见问题\n\n- 端口冲突：修改 .env 中的映射端口即可。\n- 上传失败：检查磁盘空间与数据目录权限。"
+      "slug": "docker-compose-install",
+      "title": "Immich Docker Compose 部署教程：自建私有云相册",
+      "description": "从零开始用 Docker Compose 部署 Immich，涵盖环境准备、配置文件下载、启动与首次登录的完整步骤。",
+      "keywords": [
+        "immich docker compose",
+        "immich 部署",
+        "immich 安装教程",
+        "自建相册",
+        "immich 服务器搭建"
+      ],
+      "publishedAt": "2026-09-07",
+      "body": "Immich 是一套开源的**自托管照片与视频备份方案**，常被称作「Google Photos 的私有化替代」。它由服务端、机器学习服务、数据库与缓存四部分组成，官方推荐用 Docker Compose 一键部署。\n\n## 前置条件\n\n- 一台 Linux 服务器（VPS、NAS 或树莓派均可），建议 2 核 CPU / 4GB 内存以上\n- 已安装 Docker Engine 与 Docker Compose v2（注意是 `docker compose`，不是旧的 `docker-compose`）\n- 开放 `2283` 端口（Immich 默认 Web 端口，可按需修改）\n\n## 第一步：下载官方编排文件\n\n创建目录并下载官方 `docker-compose.yml` 与环境变量示例：\n\n```bash\nmkdir -p ./immich-app && cd ./immich-app\nwget -O docker-compose.yml https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml\nwget -O .env https://github.com/immich-app/immich/releases/latest/download/example.env\n```\n\n`docker-compose.yml` 定义了四个服务：\n\n- `immich-server`：Web 与 API 服务，默认端口 `2283`\n- `immich-machine-learning`：机器学习服务，负责人脸识别、物体检测等 AI 任务\n- `redis`：缓存与队列\n- `database`：PostgreSQL 数据库\n\n## 第二步：修改环境变量\n\n编辑 `.env`，重点设置以下字段：\n\n```bash\n# 照片与数据库的存放目录（改成你自己的路径）\nUPLOAD_LOCATION=./library\nDB_PASSWORD=请改成强密码\n```\n\n> 提示：`.env` 中的数据库密码务必改成强密码，且不要提交到公开仓库。\n\n## 第三步：启动服务\n\n```bash\ndocker compose up -d\n```\n\n首次启动会拉取镜像，完成后用下面的命令确认四个容器都在运行：\n\n```bash\ndocker compose ps\n```\n\n## 第四步：访问并创建管理员账号\n\n浏览器打开 `http://<服务器IP>:2283`，按提示注册第一个账号（即管理员账号）。\n\n## 常见问题\n\n- 报错 `unknown shorthand flag: 'd'`：说明 Docker 版本过旧，请按官方文档重装 Docker Engine。\n- 端口被占用：修改 `docker-compose.yml` 中 `immich-server` 的端口映射，例如 `8080:2283`。\n\n至此，你的私有云相册已经跑起来了。下一步可以安装手机客户端，开启自动备份。\n"
     },
     {
-      "slug": "migrate-from-google-photos",
-      "title": "从 Google Photos 迁移到 Immich 完整指南",
-      "description": "如何把 Google Photos 的照片批量导出并导入到 Immich，保留时间与元数据，避免重复上传。",
-      "keywords": ["google photos 迁移 immich", "immich 导入照片", "google takeout immich"],
-      "publishedAt": "2026-09-03",
-      "body": "## 第一步：使用 Google Takeout 导出\n\n在 Google Takeout 中选择 Google Photos，导出为多个 zip 压缩包。注意勾选「保留原始画质」以获得原图。\n\n## 第二步：解压并整理\n\n将所有 zip 解压到同一目录，删除多余的 json 元数据文件，只保留图片与视频。\n\n## 第三步：批量导入 Immich\n\n使用 immich-go 命令行工具批量上传，它会读取 EXIF 时间并自动去重：\n\n```bash\nimmich-go upload ./photos\n```\n\n也可以在 Immich 管理后台直接拖拽上传文件夹。\n\n## 第四步：校验\n\n上传完成后，在 Immich 中按时间线浏览确认照片顺序与数量无误。"
+      "slug": "mobile-backup",
+      "title": "Immich 手机相册自动备份教程（iOS / Android）",
+      "description": "在 iPhone 与安卓手机上配置 Immich 自动备份，涵盖服务器连接、备份范围选择与后台同步设置。",
+      "keywords": [
+        "immich 手机备份",
+        "immich app",
+        "immich 自动备份",
+        "相册自动备份",
+        "immich ios android"
+      ],
+      "publishedAt": "2026-09-07",
+      "body": "把手机里的照片自动同步到自建服务器，是 Immich 最核心的用途之一。本文以官方 iOS / Android 客户端为例，说明如何连接服务器并开启后台自动备份。\n\n## 第一步：安装客户端\n\n- **iOS**：在 App Store 搜索「Immich」安装。\n- **Android**：可从 Google Play 安装，或在本站「下载」页获取官方 APK。\n\n## 第二步：连接你的服务器\n\n1. 打开 App，在「服务器地址」一栏填写你的 Immich 服务地址，例如 `http://192.168.1.10:2283` 或 `https://photo.example.com`。\n2. 点击「登录」，输入你在网页端注册的账号密码。\n\n> 若使用自签名 HTTPS 证书，需要在 App 中信任该证书，否则连接会失败。\n\n## 第三步：开启自动备份\n\n进入「备份」设置：\n\n1. 打开「自动备份」开关。\n2. 选择备份范围——默认备份整个相册，也可以只备份新建的照片。\n3. 按需开启「仅 Wi-Fi 备份」，避免消耗移动流量。\n4. 设置「后台备份」权限，允许 App 在后台持续上传。\n\n## 第四步：验证\n\n拍一张新照片，稍等片刻后回到 Web 端时间线，确认照片已经出现。首次备份建议连接电源并保持前台运行，让大批量照片稳定传完。\n\n## 常见问题\n\n- 照片没有自动上传：检查系统是否限制了 App 的后台刷新，以及是否误开「仅 Wi-Fi」。\n- 重复照片：Immich 会按内容哈希去重，重复上传不会产生两份。\n- 视频过大：可在设置中限制上传视频的分辨率或码率。\n"
     },
     {
-      "slug": "immich-vs-photoprism",
-      "title": "Immich 与 PhotoPrism 对比：自托管照片方案怎么选",
-      "description": "从备份体验、AI 能力、移动端、部署难度等维度对比 Immich 与 PhotoPrism，帮你选对自托管照片方案。",
-      "keywords": ["immich vs photoprism", "immich 对比 photoprism", "自托管照片方案推荐"],
-      "publishedAt": "2026-09-05",
-      "body": "## 定位差异\n\n- Immich：更接近 Google Photos 的体验，主打手机端自动备份与多端同步。\n- PhotoPrism：更偏 Web 端照片管理与 AI 自动整理，移动端能力相对弱。\n\n## 功能对比\n\n| 维度 | Immich | PhotoPrism |\n| --- | --- | --- |\n| 手机自动备份 | 强 | 弱 |\n| AI 人脸/物体识别 | 支持 | 支持 |\n| 多用户与共享 | 支持 | 部分支持 |\n| 部署复杂度 | 中等 | 中等 |\n\n## 怎么选\n\n如果你主要需求是「手机照片自动备份 + 家庭共享」，选 Immich；如果你以「Web 端整理 + AI 检索」为主，可考虑 PhotoPrism。两者都可自托管，数据完全由你掌控。"
+      "slug": "external-library",
+      "title": "Immich 外部图库教程：挂载已有照片文件夹",
+      "description": "用 Immich 外部图库（External Library）挂载服务器上已有的照片目录，保持原有文件夹结构、免重复上传。",
+      "keywords": [
+        "immich external library",
+        "immich 外部图库",
+        "immich 挂载照片",
+        "immich 已有照片导入",
+        "immich 文件夹整理"
+      ],
+      "publishedAt": "2026-09-07",
+      "body": "如果你已经在硬盘上按自己的习惯整理好了照片文件夹，不必重新上传到 Immich——「外部图库（External Library）」可以直接扫描这些目录，让它们出现在时间线里，同时保持你原有的文件夹结构。\n\n## 第一步：把照片目录挂载进容器\n\n编辑 `docker-compose.yml`，在 `immich-server` 的 `volumes` 下追加一行**只读挂载**：\n\n```yaml\nimmich-server:\n  volumes:\n    - ${UPLOAD_LOCATION}:/usr/src/app/upload\n    - /mnt/photos:/mnt/photos:ro\n```\n\n`/mnt/photos` 是宿主机上的照片目录，末尾的 `:ro` 表示只读，防止 Immich 意外改动你的原始文件。\n\n修改后重启服务：\n\n```bash\ndocker compose up -d\n```\n\n## 第二步：在后台创建外部图库\n\n1. 用管理员账号登录 Web 端。\n2. 进入 **管理 → 外部图库（External Libraries）**。\n3. 点击「创建图库」，在「导入路径」中填写容器内的路径（即上一步挂载的 `/mnt/photos`）。\n4. 可选：配置「排除模式」跳过缓存目录或缩略图文件。\n\n## 第三步：扫描\n\n点击「扫描」，Immich 会读取该目录下的照片与视频，并生成对应的资产。扫描完成后，这些照片会出现在主时间线，且与上传的照片一样支持人脸识别、地图与搜索。\n\n## 注意事项\n\n- 外部图库是**只读**的，删除 Immich 中的资产不会删除原始文件。\n- 路径必须填写**容器内**路径（挂载目标），而不是宿主机路径。\n- 移动照片文件夹后，Immich 会靠内容哈希识别同一张照片，不产生重复。\n\n## 常见问题\n\n- 扫描后没有照片：确认挂载路径拼写正确，且容器内确实能访问该目录。\n- 想排除某些文件夹：在「排除模式」中用 glob 规则，例如 `**/@eaDir/**`。\n"
+    },
+    {
+      "slug": "face-recognition",
+      "title": "Immich 人脸识别与智能搜索配置教程",
+      "description": "开启 Immich 机器学习服务，配置人脸识别、物体检测与语义搜索，让照片检索又快又准。",
+      "keywords": [
+        "immich 人脸识别",
+        "immich machine learning",
+        "immich 智能搜索",
+        "immich 语义搜索",
+        "immich ai 搜索"
+      ],
+      "publishedAt": "2026-09-07",
+      "body": "Immich 内置了机器学习服务，能自动为照片打上人脸与物体标签，并支持用自然语言搜索（如「海边日落」）。这些能力由 `immich-machine-learning` 容器提供。\n\n## 机器学习服务如何工作\n\n官方 `docker-compose.yml` 默认已包含 `immich-machine-learning` 服务。上传照片后，Immich 会在后台调用该服务完成：\n\n- **人脸识别**：检测并聚类人脸，可在「人物」视图中命名。\n- **物体检测**：识别照片中的常见物体并打标签。\n- **语义搜索**：基于 CLIP 模型，用自然语言找照片。\n\n## 第一步：确认服务已启动\n\n```bash\ndocker compose ps\n```\n\n确认 `immich-machine-learning` 容器处于运行状态。\n\n## 第二步：确认相关功能已开启\n\n在 Web 端 **管理 → 设置** 中，找到「机器学习」相关选项，确认人脸识别与智能搜索已开启（默认开启）。\n\n## 第三步：等待任务完成\n\n照片上传后，识别任务会进入队列处理。照片数量较多时，首次处理需要一段时间，可以查看「任务」页面了解进度。\n\n## 第四步：使用智能搜索\n\n回到时间线，在搜索框输入自然语言，例如：\n\n- 「狗」「海边」「日落」—— 语义搜索\n- 某个人名 —— 人脸搜索\n- 地名 —— 地图与位置搜索\n\n## 性能建议\n\n- **CPU 环境**：识别速度较慢但可用；大批量导入建议耐心等待。\n- **GPU 加速**：机器学习的 docker-compose 支持接入 NVIDIA GPU，可显著加速识别（可选，非必需）。\n\n## 常见问题\n\n- 识别结果不准确：可到「人物」视图手动合并、重命名人脸。\n- 任务一直排队：检查 `immich-machine-learning` 容器日志，确认没有内存不足（OOM）。\n"
     }
   ],
   "releaseSummaries": []
