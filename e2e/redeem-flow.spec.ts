@@ -40,5 +40,17 @@ test('兑换码:后台生成 → 前台兑换成功并展示直链', async ({ pa
   await assetCard.getByRole('button', { name: '兑换', exact: true }).click();
 
   await expect(assetCard.getByText('兑换成功')).toBeVisible({ timeout: 15_000 });
-  await expect(assetCard.getByRole('link', { name: '下载文件' })).toBeVisible();
+  const downloadLink = assetCard.getByRole('link', { name: '下载文件' });
+  await expect(downloadLink).toBeVisible();
+
+  // 「兑换码 → ticket → 网关直链」尾段：断言直链已按 /d/<ticket> 正确拼出。
+  // 下载网关（Go）不在此 E2E 环境内，故此处只校验直链 URL 形态（含非空 ticket 段），
+  // 不实际请求网关；如需打通网关落盘，需在 scripts/e2e.sh 中额外拉起 gateway。
+  const href = await downloadLink.getAttribute('href');
+  expect(href).toBeTruthy();
+  expect(href).toContain('/d/');
+  const ticket = (href ?? '').split('/d/').pop() ?? '';
+  expect(ticket.length).toBeGreaterThan(0);
+  expect(ticket).not.toContain('/');
+  expect(ticket).not.toMatch(/\s/);
 });
