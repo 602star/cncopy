@@ -18,6 +18,7 @@ function makeSite(overrides: Partial<ResolvedSite> = {}): ResolvedSite {
     githubVisibility: 'PUBLIC',
     licenseName: 'MIT',
     officialUrl: 'https://demo.example.com',
+    docsUrl: 'https://demo.example.com/docs',
     githubOwner: 'owner',
     githubRepo: 'repo',
     theme: {},

@@ -22,6 +22,7 @@ function setupDb(): ReturnType<typeof createPool> {
       github_visibility TEXT NOT NULL DEFAULT 'PUBLIC',
       license_name TEXT,
       official_url TEXT,
+      docs_url TEXT,
       github_owner TEXT,
       github_repo TEXT
     );

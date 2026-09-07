@@ -28,6 +28,7 @@ export const PATCH = defineIdApi({
         ...(d.name !== undefined ? { name: d.name } : {}),
         ...(d.key !== undefined ? { key: d.key } : {}),
         ...(d.official_url !== undefined ? { official_url: d.official_url ?? null } : {}),
+        ...(d.docs_url !== undefined ? { docs_url: d.docs_url ?? null } : {}),
         ...(d.github_owner !== undefined ? { github_owner: d.github_owner ?? null } : {}),
         ...(d.github_repo !== undefined ? { github_repo: d.github_repo ?? null } : {}),
         ...(d.github_visibility !== undefined ? { github_visibility: d.github_visibility } : {}),

@@ -34,6 +34,7 @@ export const projectCreateSchema = z.object({
     .max(64)
     .regex(/^[a-z0-9-]+$/, 'key 只能包含小写字母、数字、连字符'),
   official_url: z.string().url().nullish(),
+  docs_url: z.string().url().nullish(),
   github_owner: z.string().max(200).nullish(),
   github_repo: z.string().max(200).nullish(),
   github_visibility: z

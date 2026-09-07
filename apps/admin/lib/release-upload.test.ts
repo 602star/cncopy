@@ -26,7 +26,7 @@ function createTestDb(): { pool: Pool; db: Db } {
   pool.exec(`
     CREATE TABLE projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-      github_owner TEXT, github_repo TEXT, official_url TEXT, license_name TEXT,
+      github_owner TEXT, github_repo TEXT, official_url TEXT, docs_url TEXT, license_name TEXT,
       authorization_expires_at INTEGER, authorization_note TEXT,
       github_visibility TEXT NOT NULL DEFAULT 'PUBLIC',
       source_auth_mode TEXT NOT NULL DEFAULT 'NONE', status TEXT NOT NULL DEFAULT 'ACTIVE',

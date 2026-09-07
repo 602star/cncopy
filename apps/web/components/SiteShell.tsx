@@ -1,7 +1,7 @@
 import { cache, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { ResolvedSite } from '@cncopy/site-config';
-import { umamiConfigFor } from '@cncopy/site-config';
+import { descriptionOf, umamiConfigFor } from '@cncopy/site-config';
 import {
   buildSiteJsonLd,
   buildPageJsonLd,
@@ -69,6 +69,14 @@ export default async function SiteShell({
   children: ReactNode;
 }) {
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
+  // 页脚「官方」列：官网 / GitHub / 文档（仅渲染已配置的链接，follow 不 nofollow）。
+  const officialLinks = [
+    site.officialUrl ? { label: '官方网站', href: site.officialUrl } : null,
+    site.githubOwner && site.githubRepo
+      ? { label: 'GitHub', href: `https://github.com/${site.githubOwner}/${site.githubRepo}` }
+      : null,
+    site.docsUrl ? { label: '官方文档', href: site.docsUrl } : null,
+  ].filter((x): x is { label: string; href: string } => x !== null);
   const operatingSystem = await inferOperatingSystemsForSite(site.projectId);
   const siteOpts = { operatingSystem, offersFree: isFreeOpenSourceLicense(site.licenseName) };
   const jsonLd = breadcrumb || extraJsonLd?.length
@@ -163,7 +171,7 @@ export default async function SiteShell({
       {/* 期刊式报尾 */}
       <footer className="border-t-2 border-[var(--color-foreground)] bg-[var(--color-card-background)]">
         <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-          <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div className={`grid gap-10 ${officialLinks.length > 0 ? 'md:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]' : 'md:grid-cols-[1.4fr_1fr_1fr_1fr]'}`}>
             <div>
               <div className="flex items-center gap-2.5">
                 <BrandLogo
@@ -179,7 +187,7 @@ export default async function SiteShell({
                 <span className="font-display text-base font-bold text-[var(--color-foreground)]">{brand}</span>
               </div>
               <p className="mt-4 max-w-xs text-sm leading-relaxed text-[var(--color-muted-foreground)]">
-                安全、稳定的软件下载与版本更新。
+                {descriptionOf(site)}
               </p>
               <p className="font-data mt-4 text-xs tracking-wide text-[var(--color-muted-foreground)]">
                 {site.domain}
@@ -215,6 +223,27 @@ export default async function SiteShell({
                 <li><Link href="/privacy" className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]">隐私政策</Link></li>
               </ul>
             </div>
+            {officialLinks.length > 0 ? (
+              <div>
+                <p className="font-data mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-foreground)]">
+                  官方 / Official
+                </p>
+                <ul className="space-y-2.5 text-sm">
+                  {officialLinks.map((l) => (
+                    <li key={l.href}>
+                      <a
+                        href={l.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="link-sweep text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]"
+                      >
+                        {l.label}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
           <div className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-[var(--color-border)] pt-6 text-xs text-[var(--color-muted-foreground)] sm:flex-row sm:items-center">
             <span>© {year} {brand}. 保留所有权利。</span>

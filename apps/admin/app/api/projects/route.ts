@@ -21,6 +21,7 @@ export const POST = defineApi({
         key: d.key,
         name: d.name,
         official_url: d.official_url ?? null,
+        docs_url: d.docs_url ?? null,
         github_owner: d.github_owner ?? null,
         github_repo: d.github_repo ?? null,
         github_visibility: d.github_visibility,

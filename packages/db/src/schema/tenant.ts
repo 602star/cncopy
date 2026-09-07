@@ -16,6 +16,7 @@ export const projects = sqliteTable(
     github_owner: text('github_owner'),
     github_repo: text('github_repo'),
     official_url: text('official_url'),
+    docs_url: text('docs_url'),
     license_name: text('license_name'),
     authorization_expires_at: integer('authorization_expires_at', { mode: 'timestamp' }),
     authorization_note: text('authorization_note'),

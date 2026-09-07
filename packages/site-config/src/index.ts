@@ -25,6 +25,8 @@ export interface ResolvedSite {
   licenseName: string | null;
   /** 上游官网(projects.official_url),用于 Organization.sameAs。 */
   officialUrl: string | null;
+  /** 上游官方文档(projects.docs_url),用于页脚「官方文档」外链。 */
+  docsUrl: string | null;
   /** 上游 GitHub owner(projects.github_owner),与 githubRepo 组合为 sameAs 链接。 */
   githubOwner: string | null;
   /** 上游 GitHub repo(projects.github_repo),与 githubOwner 组合为 sameAs 链接。 */

@@ -28,6 +28,7 @@ interface Project {
   github_owner: string | null;
   github_repo: string | null;
   official_url: string | null;
+  docs_url: string | null;
   github_visibility: string;
   source_auth_mode: string;
   license_name: string | null;
@@ -40,6 +41,7 @@ interface EditForm {
   name: string;
   key: string;
   official_url: string;
+  docs_url: string;
   github_owner: string;
   github_repo: string;
   github_visibility: string;
@@ -130,6 +132,7 @@ export default function ProjectsPage() {
       name: p.name,
       key: p.key,
       official_url: p.official_url ?? '',
+      docs_url: p.docs_url ?? '',
       github_owner: p.github_owner ?? '',
       github_repo: p.github_repo ?? '',
       github_visibility: p.github_visibility,
@@ -158,6 +161,7 @@ export default function ProjectsPage() {
         name: editForm.name,
         key: editForm.key,
         official_url: editForm.official_url || null,
+        docs_url: editForm.docs_url || null,
         github_owner: editForm.github_owner || null,
         github_repo: editForm.github_repo || null,
         github_visibility: editForm.github_visibility,
@@ -243,6 +247,7 @@ export default function ProjectsPage() {
             <Input label="项目 Key" value={editForm.key} error={editErrors.key} onChange={(e) => setEditForm({ ...editForm, key: e.target.value })} />
             <Input label="项目名称" value={editForm.name} error={editErrors.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
             <Input label="官方地址" value={editForm.official_url} onChange={(e) => setEditForm({ ...editForm, official_url: e.target.value })} placeholder="https://…" />
+            <Input label="官方文档" value={editForm.docs_url} onChange={(e) => setEditForm({ ...editForm, docs_url: e.target.value })} placeholder="https://…/docs" />
             <Input label="许可名称" value={editForm.license_name} onChange={(e) => setEditForm({ ...editForm, license_name: e.target.value })} placeholder="MIT / GPL…" />
             <Input label="授权到期" type="date" value={editForm.authorization_expires_at} onChange={(e) => setEditForm({ ...editForm, authorization_expires_at: e.target.value })} />
             <Input label="GitHub Owner" value={editForm.github_owner} onChange={(e) => setEditForm({ ...editForm, github_owner: e.target.value })} placeholder="owner" />
