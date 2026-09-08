@@ -20,3 +20,4 @@ export type { ToastItem } from './toast';
 export { Pagination } from './pagination';
 export { EmptyState } from './empty-state';
 export { ConfirmDialog } from './confirm-dialog';
+export { useDialogLifecycle } from './use-dialog';
