@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import { DistributionType, ProjectVisibility } from '@cncopy/shared/enums';
 import type { DistributionSummary } from '@cncopy/services';
@@ -50,6 +51,34 @@ function copyDigest(digest: string): void {
     .writeText(digest)
     .then(() => showToast('校验值已复制', 'success'))
     .catch(() => showToast('复制失败', 'error'));
+}
+
+/**
+ * 「GitHub 官方下载」跳转链接：点击后立即给出反馈（按钮短暂转 loading + toast），
+ * 覆盖「新标签页打开 → 后端 302 → 再跳 GitHub」这段无反馈等待，避免用户重复点击。
+ */
+function OfficialLink({ assetId, label }: { assetId: number; label: string }) {
+  const [pending, setPending] = useState(false);
+
+  return (
+    <a
+      href={`/go/github/${assetId}`}
+      target="_blank"
+      rel="noreferrer noopener"
+      aria-disabled={pending}
+      onClick={() => {
+        setPending(true);
+        showToast('正在跳转下载…');
+        // 若用户停留在本页（新标签页打开），2s 后复位按钮态，允许再次触发。
+        window.setTimeout(() => setPending(false), 2000);
+      }}
+      className={`inline-flex items-center whitespace-nowrap border border-[var(--color-border)] px-5 py-2 text-sm font-medium text-[var(--color-muted-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] ${
+        pending ? 'pointer-events-none opacity-60' : ''
+      }`}
+    >
+      {pending ? '跳转中…' : label}
+    </a>
+  );
 }
 
 export default function AssetList({
@@ -124,14 +153,7 @@ export default function AssetList({
               <div className="flex flex-wrap gap-2">
                 <RedeemDownload assetId={asset.id} downloadOrigin={downloadOrigin} purchaseUrl={purchaseUrl} />
                 {showOfficial && hasGithub ? (
-                  <a
-                    href={`/go/github/${asset.id}`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="inline-flex items-center whitespace-nowrap border border-[var(--color-border)] px-5 py-2 text-sm font-medium text-[var(--color-muted-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
-                  >
-                    {officialLabel}
-                  </a>
+                  <OfficialLink assetId={asset.id} label={officialLabel} />
                 ) : null}
               </div>
             </div>

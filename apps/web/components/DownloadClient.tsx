@@ -168,50 +168,55 @@ export default function DownloadClient({
       </div>
 
       {/* 平台 + 架构筛选 + 系统检测 */}
-      <div role="group" aria-label="平台筛选" className="mb-5 flex flex-wrap items-center gap-2">
-        <span className="font-data mr-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">平台</span>
-        {PLATFORM_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={platform === t.key}
-            onClick={() => { setAutoApplied(false); setPlatform(t.key); }}
-            className={`border px-3 py-1.5 text-sm transition-all ${
-              platform === t.key
-                ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
-                : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div role="group" aria-label="平台筛选" className="mb-5 flex items-center gap-2">
+        <span className="font-data shrink-0 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">平台</span>
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {PLATFORM_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              aria-pressed={platform === t.key}
+              onClick={() => { setAutoApplied(false); setPlatform(t.key); }}
+              className={`shrink-0 whitespace-nowrap border px-3 py-1.5 text-sm transition-all ${
+                platform === t.key
+                  ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
+                  : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div role="group" aria-label="架构筛选" className="mb-6 flex flex-wrap items-center gap-2">
-        <span className="font-data mr-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">架构</span>
-        {ARCH_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={arch === t.key}
-            onClick={() => { setAutoApplied(false); setArch(t.key); }}
-            className={`border px-3 py-1.5 text-sm transition-all ${
-              arch === t.key
-                ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
-                : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={autoDetect}
-          className="ml-auto border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
-        >
-          检测当前系统
-        </button>
+      <div role="group" aria-label="架构筛选" className="mb-6 flex items-center gap-2">
+        <span className="font-data shrink-0 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">架构</span>
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {ARCH_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              aria-pressed={arch === t.key}
+              onClick={() => { setAutoApplied(false); setArch(t.key); }}
+              className={`shrink-0 whitespace-nowrap border px-3 py-1.5 text-sm transition-all ${
+                arch === t.key
+                  ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
+                  : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
+
+      <button
+        type="button"
+        onClick={autoDetect}
+        className="mb-6 inline-flex items-center border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
+      >
+        检测当前系统
+      </button>
 
       {autoApplied && detected && detected !== 'all' && detectFallback && (
         <p className="mb-4 flex items-center gap-1.5 text-sm text-[var(--color-muted-foreground)]">
