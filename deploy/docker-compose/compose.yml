@@ -1,6 +1,6 @@
 # 本地编排(依据 V1_IMPLEMENTATION_PLAN.md §16.3;M11 起数据层统一为 SQLite 单文件)
 #
-#   core      : migrate + web + admin   (共享 SQLite 文件,无需 DB 服务器)
+#   core      : migrate + web + admin + maintenance   (共享 SQLite 文件,无需 DB 服务器)
 #   download  : download-gateway        (repo 只读 + 事件读写,共享同一 SQLite)
 #   analytics : 已移除(umami 依赖 Postgres;V1 统计用内置事件 + 外部 Umami 脚本)
 #
@@ -26,6 +26,27 @@ services:
       DATABASE_URL: file:/data/cncopy.db
     volumes:
       - ../../data:/data
+
+  # 平台级维护 Worker：常驻循环，定期清理过期数据 / 轮转审计日志 / 自动备份。
+  # 与 web/admin 共享同一 SQLite（root 写入，同 migrate 权限模型）。
+  maintenance:
+    build:
+      context: ../..
+      dockerfile: deploy/docker-compose/maintenance.Dockerfile
+    profiles: ["core"]
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      DATABASE_URL: file:/data/cncopy.db
+      # 覆盖 Dockerfile 默认值（两种方式均可，此处显式声明便于集中调整）。
+      MAINTENANCE_INTERVAL_MS: "300000"
+    user: "0:0"
+    volumes:
+      - ../../data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   web:
     build:
