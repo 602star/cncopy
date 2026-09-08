@@ -60,6 +60,10 @@ export default function RedeemDownload({
   const [ticket, setTicket] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [maxRequests, setMaxRequests] = useState<number | null>(null);
+  // 被限流时后端返回的「重试等待秒数」：用于展示可操作文案 + 自动重试倒计时。
+  const [retryAfter, setRetryAfter] = useState<number | null>(null);
+  // 直链「下载文件」点击后的首字节反馈态：覆盖「新标签页打开 → 网关回源 → 首个字节」这段无反馈等待。
+  const [downloadStarting, setDownloadStarting] = useState(false);
 
   const directUrl = ticket ? `${downloadOrigin}/d/${ticket}` : null;
 
@@ -77,6 +81,28 @@ export default function RedeemDownload({
     return Number.isFinite(t) ? t - nowMs : null;
   }, [expiresAt, nowMs]);
 
+  // 被限流时每秒刷新剩余等待秒数，自动归零后清除提示。
+  const [retryLeft, setRetryLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (retryAfter == null) {
+      setRetryLeft(null);
+      return;
+    }
+    setRetryLeft(retryAfter);
+    const id = setInterval(() => {
+      setRetryLeft((prev) => {
+        if (prev == null) return prev;
+        const next = prev - 1;
+        if (next <= 0) {
+          setRetryAfter(null);
+          return null;
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [retryAfter]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = code.trim();
@@ -89,6 +115,7 @@ export default function RedeemDownload({
     setTicket(null);
     setExpiresAt(null);
     setMaxRequests(null);
+    setRetryAfter(null);
     try {
       const res = await fetch('/api/redeem', {
         method: 'POST',
@@ -102,6 +129,10 @@ export default function RedeemDownload({
         if (typeof data.max_requests === 'number') setMaxRequests(data.max_requests);
       } else {
         const errCode = data?.error ?? 'UNKNOWN';
+        // 限流时后端附带 retry_after_seconds，用于展示「X 秒后可重试」并自动倒计时。
+        if (errCode === 'RATE_LIMITED' && typeof data?.retry_after_seconds === 'number') {
+          setRetryAfter(Math.max(1, Math.ceil(data.retry_after_seconds)));
+        }
         setError(ERROR_MESSAGES[errCode] ?? '兑换失败,请稍后再试');
       }
     } catch {
@@ -138,9 +169,19 @@ export default function RedeemDownload({
               href={directUrl}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)]"
+              aria-disabled={downloadStarting}
+              onClick={() => {
+                // 首字节反馈：点击后立即给出「正在准备下载…」，避免用户误以为没反应而重复点击。
+                // 直链是流式回源（网关边下边发），大文件首字节可能需 1~3 秒。
+                setDownloadStarting(true);
+                // 若用户停留在本页（新标签页打开同样会收到下载），超时后复位按钮态，允许再次触发。
+                window.setTimeout(() => setDownloadStarting(false), 8000);
+              }}
+              className={`inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] ${
+                downloadStarting ? 'pointer-events-none opacity-60' : ''
+              }`}
             >
-              下载文件
+              {downloadStarting ? '正在准备下载…' : '下载文件'}
             </a>
           )}
           <button
@@ -198,7 +239,7 @@ export default function RedeemDownload({
         />
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || retryLeft != null}
           className="inline-flex items-center whitespace-nowrap bg-[var(--color-foreground)] px-4 py-2 text-sm font-semibold text-[var(--color-background)] transition-colors hover:opacity-90 disabled:opacity-50"
         >
           {loading ? '兑换中…' : '兑换'}
@@ -215,7 +256,14 @@ export default function RedeemDownload({
           取消
         </button>
       </div>
-      {error && <p className="text-xs text-[var(--color-danger)]">{error}</p>}
+      {error && (
+        <p className="text-xs text-[var(--color-danger)]">
+          {error}
+          {retryLeft != null ? (
+            <span className="ml-1 font-data">({retryLeft} 秒后可重试)</span>
+          ) : null}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted-foreground)]">
         {purchaseUrl ? (
           <>

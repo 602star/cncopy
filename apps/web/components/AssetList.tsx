@@ -56,13 +56,17 @@ function copyDigest(digest: string): void {
 /**
  * 「GitHub 官方下载」跳转链接：点击后立即给出反馈（按钮短暂转 loading + toast），
  * 覆盖「新标签页打开 → 后端 302 → 再跳 GitHub」这段无反馈等待，避免用户重复点击。
+ * 若带 ref(SEO 归因来源),透传到后端 /go/github/{id}?ref= 用于转化统计。
  */
-function OfficialLink({ assetId, label }: { assetId: number; label: string }) {
+function OfficialLink({ assetId, label, ref }: { assetId: number; label: string; ref?: string }) {
   const [pending, setPending] = useState(false);
+  const href = ref
+    ? `/go/github/${assetId}?ref=${encodeURIComponent(ref)}`
+    : `/go/github/${assetId}`;
 
   return (
     <a
-      href={`/go/github/${assetId}`}
+      href={href}
       target="_blank"
       rel="noreferrer noopener"
       aria-disabled={pending}
@@ -76,7 +80,7 @@ function OfficialLink({ assetId, label }: { assetId: number; label: string }) {
         pending ? 'pointer-events-none opacity-60' : ''
       }`}
     >
-      {pending ? '跳转中…' : label}
+      {pending ? '正在跳转下载…' : label}
     </a>
   );
 }
@@ -86,6 +90,7 @@ export default function AssetList({
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
+  ref,
 }: {
   assets: AssetRow[];
   githubVisibility: ProjectVisibility;
@@ -93,6 +98,8 @@ export default function AssetList({
   downloadOrigin: string;
   /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
   purchaseUrl?: string;
+  /** SEO 归因来源(如教程 slug),透传到渠道下载链接 ?ref=。 */
+  ref?: string;
 }) {
   if (assets.length === 0) {
     return (
@@ -153,7 +160,7 @@ export default function AssetList({
               <div className="flex flex-wrap gap-2">
                 <RedeemDownload assetId={asset.id} downloadOrigin={downloadOrigin} purchaseUrl={purchaseUrl} />
                 {showOfficial && hasGithub ? (
-                  <OfficialLink assetId={asset.id} label={officialLabel} />
+                  <OfficialLink assetId={asset.id} label={officialLabel} ref={ref} />
                 ) : null}
               </div>
             </div>

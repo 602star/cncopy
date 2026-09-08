@@ -97,12 +97,14 @@ function hashIp(ip: string): string {
   return createHash('sha256').update(ip).digest('hex');
 }
 
-/** 仅保留 referrer 的 hostname,避免记录含敏感查询参数的完整 URL。 */
+/** 仅保留 referrer 的 origin + pathname,剥离 query(避免记录含敏感参数的完整 URL)。
+ * 保留 pathname 使 SEO 长尾文章(如 /guides/<slug>)带来的下载可归因到具体页面。 */
 function requestReferrer(request: Request): string | null {
   const raw = request.headers.get('referer');
   if (!raw) return null;
   try {
-    return new URL(raw).hostname;
+    const u = new URL(raw);
+    return `${u.origin}${u.pathname}`.slice(0, 512);
   } catch {
     return null;
   }
@@ -114,15 +116,19 @@ export function recordRedirectEvent(input: {
   channel: 'github' | 'pan';
   /** 网盘供应商(channel=pan 时),编码进 channel 便于统计细分具体网盘。 */
   provider?: string;
+  /** SEO 归因来源(如教程 slug)；有值时写入 referrer 字段，便于按文章统计转化。 */
+  ref?: string;
   request: Request;
 }): void {
+  // 显式 ref 优先于 HTTP Referer(前端 CTA 显式携带更可靠)。
+  const referrer = input.ref ? `ref:${input.ref}` : requestReferrer(input.request);
   enqueue({
     site_id: input.siteId,
     asset_id: input.assetId,
     channel:
       input.channel === 'pan' ? `pan:${input.provider ?? 'NONE'}` : input.channel,
     ip_hash: hashIp(requestIp(input.request)),
-    referrer: requestReferrer(input.request),
+    referrer,
   });
 }
 

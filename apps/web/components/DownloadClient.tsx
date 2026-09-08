@@ -22,6 +22,8 @@ interface DownloadClientProps {
   downloadOrigin: string;
   /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
   purchaseUrl?: string;
+  /** SEO 归因来源(如教程 slug)，透传到渠道下载链接 ?ref=，用于转化统计。 */
+  ref?: string;
 }
 
 type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'android' | 'other';
@@ -75,6 +77,7 @@ export default function DownloadClient({
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
+  ref,
 }: DownloadClientProps) {
   // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
   const defaultTag = releases.find((r) => !r.prerelease)?.tag ?? releases[0]?.tag ?? '';
@@ -86,10 +89,14 @@ export default function DownloadClient({
   const [detectFallback, setDetectFallback] = useState(false);
   const [autoApplied, setAutoApplied] = useState(false);
 
-  // 从 URL ?tag= 进入时自动选中对应版本(供站内搜索落点跳转)。
+  // 从 URL ?tag= / ?ref= 读取：tag 用于定位版本，ref 用于 SEO 归因透传。
+  const [urlRef, setUrlRef] = useState<string | undefined>(ref);
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tag');
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get('tag');
     if (t && releases.some((r) => r.tag === t)) setTag(t);
+    const r = sp.get('ref');
+    if (r) setUrlRef(r);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -245,6 +252,7 @@ export default function DownloadClient({
         githubVisibility={githubVisibility}
         downloadOrigin={downloadOrigin}
         purchaseUrl={purchaseUrl}
+        ref={urlRef}
       />
     </div>
   );

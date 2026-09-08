@@ -33,7 +33,16 @@ export async function GET(
     return new NextResponse('not found', { status: 404, headers: NOINDEX });
   }
 
-  recordRedirectEvent({ siteId: site.id, assetId: id, channel: 'github', request });
+  // SEO 长尾文章(/guides/<slug>)的下载 CTA 会带 ?ref=<slug>；透传为归因来源，
+  // 使即使浏览器未携带 Referer 也能归因到具体文章。
+  const ref = new URL(request.url).searchParams.get('ref');
+  recordRedirectEvent({
+    siteId: site.id,
+    assetId: id,
+    channel: 'github',
+    request,
+    ...(ref ? { ref: ref.slice(0, 128) } : {}),
+  });
 
   return NextResponse.redirect(target, { status: 302, headers: NOINDEX });
 }

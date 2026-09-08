@@ -73,6 +73,26 @@ export default async function GuidePage({
         ) : null}
       </article>
 
+      {/* SEO 长尾文章 → 下载的转化闭环：文章读完后引导到下载页，?ref 用于归因统计。 */}
+      <section className="mt-12 border-2 border-[var(--color-foreground)] bg-[var(--color-card-background)] p-6 sm:p-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[var(--color-foreground)]">
+              准备好开始使用了吗？
+            </h2>
+            <p className="mt-1.5 text-sm text-[var(--color-muted-foreground)]">
+              前往下载页面，选择适合你的平台与架构版本。
+            </p>
+          </div>
+          <a
+            href={`/download?ref=${encodeURIComponent(slug)}`}
+            className="btn-hard inline-flex shrink-0 items-center whitespace-nowrap bg-[var(--color-primary)] px-6 py-2.5 text-sm font-semibold text-[var(--color-primary-foreground)] no-underline transition-opacity hover:opacity-90"
+          >
+            立即下载 →
+          </a>
+        </div>
+      </section>
+
       {related.length > 0 ? (
         <section className="mt-12 border-t-2 border-[var(--color-foreground)] pt-8">
           <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">相关教程</h2>

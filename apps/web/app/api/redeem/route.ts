@@ -54,9 +54,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     const rl = checkRateLimit(`redeem:${site.id}:${ip}`, REDEEM_LIMIT_PER_IP, REDEEM_WINDOW_MS);
     if (!rl.allowed) {
       recordRateLimited('web', 'redeem');
+      const retryAfterSeconds = Math.max(1, Math.ceil(rl.retryAfterMs / 1000));
       return NextResponse.json(
-        { error: ErrorCode.RATE_LIMITED },
-        { status: 429, headers: { ...NOINDEX, 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) } },
+        { error: ErrorCode.RATE_LIMITED, retry_after_seconds: retryAfterSeconds },
+        { status: 429, headers: { ...NOINDEX, 'Retry-After': String(retryAfterSeconds) } },
       );
     }
 
