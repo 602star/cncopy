@@ -137,8 +137,8 @@ if [ "$INSTALL_SERVICES" = true ]; then
   info "Installing systemd services..."
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   
-  # 替换模板中的路径
-  for svc in cncopy-web cncopy-admin cncopy-gateway; do
+  # 替换模板中的路径（含 migrate / 维护 / 同步，与 deploy/systemd/README.md 手动安装章节保持一致）
+  for svc in cncopy-migrate cncopy-web cncopy-admin cncopy-gateway cncopy-maintenance cncopy-github-sync; do
     if [ -f "$REPO_ROOT/deploy/systemd/${svc}.service" ]; then
       sed "s|REPO_ROOT_PLACEHOLDER|$REPO_ROOT|g" \
         "$REPO_ROOT/deploy/systemd/${svc}.service" \
@@ -146,9 +146,20 @@ if [ "$INSTALL_SERVICES" = true ]; then
       info "  Installed: /etc/systemd/system/${svc}.service"
     fi
   done
-  
+
+  # 安装 timer 单元（维护 + GitHub 同步，oneshot 由 timer 周期触发）
+  for t in cncopy-maintenance cncopy-github-sync; do
+    if [ -f "$REPO_ROOT/deploy/systemd/${t}.timer" ]; then
+      sed "s|REPO_ROOT_PLACEHOLDER|$REPO_ROOT|g" \
+        "$REPO_ROOT/deploy/systemd/${t}.timer" \
+        > "/etc/systemd/system/${t}.timer"
+      info "  Installed: /etc/systemd/system/${t}.timer"
+    fi
+  done
+
   systemctl daemon-reload
   info "Run: systemctl enable --now cncopy-web cncopy-admin cncopy-gateway"
+  info "Run: systemctl enable --now cncopy-maintenance.timer cncopy-github-sync.timer"
 fi
 
 # ---- 生成 nginx 配置 ----
@@ -173,6 +184,7 @@ echo "    bash deploy/scripts/start-services.sh"
 echo ""
 echo "  Or with systemd:"
 echo "    systemctl start cncopy-web cncopy-admin cncopy-gateway"
+echo "    systemctl enable --now cncopy-maintenance.timer cncopy-github-sync.timer"
 echo ""
 echo "  Web:    http://localhost:3000"
 echo "  Admin:  http://localhost:3001/admin/login"
