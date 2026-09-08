@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Card, Checkbox, Input, Select, Skeleton, showToast } from '@cncopy/ui';
+import { Badge, Button, Card, Checkbox, Input, Pagination, Select, Skeleton, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 
@@ -103,6 +103,8 @@ export default function SettingsPage() {
   const [currentSidHash, setCurrentSidHash] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
+  const [sessionPage, setSessionPage] = useState(1);
+  const SESSION_PAGE_SIZE = 10;
 
   // 通知测试发送
   const [testing, setTesting] = useState(false);
@@ -239,6 +241,13 @@ export default function SettingsPage() {
       </div>
     );
   }
+
+  const totalSessionPages = Math.max(1, Math.ceil(sessions.length / SESSION_PAGE_SIZE));
+  const sessionPageClamped = Math.min(sessionPage, totalSessionPages);
+  const pagedSessions = sessions.slice(
+    (sessionPageClamped - 1) * SESSION_PAGE_SIZE,
+    sessionPageClamped * SESSION_PAGE_SIZE,
+  );
 
   return (
     <div className="space-y-6">
@@ -604,7 +613,7 @@ export default function SettingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {sessions.map((s) => (
+                {pagedSessions.map((s) => (
                   <tr key={s.id} className="border-b border-[var(--color-border)]">
                     <td className="py-2 pr-4">
                       <div className="font-mono text-xs">{shortHash(s.sid_hash)}</div>
@@ -635,6 +644,16 @@ export default function SettingsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {sessions.length > SESSION_PAGE_SIZE && (
+          <div className="mt-4">
+            <Pagination
+              current={sessionPageClamped}
+              total={sessions.length}
+              pageSize={SESSION_PAGE_SIZE}
+              onChange={setSessionPage}
+            />
           </div>
         )}
       </Card>
