@@ -24,6 +24,7 @@ import {
   readBackupSettings,
   pruneAutoBackups,
   backupsDir,
+  pruneAdminSessions,
   AUTO_BACKUP_PREFIX,
 } from './maintenance';
 
@@ -130,6 +131,11 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     )`,
     `CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )`,
+    `CREATE TABLE IF NOT EXISTS admin_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, sid_hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()), expires_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL DEFAULT (unixepoch()), ip_hash TEXT, user_agent TEXT, revoked_at INTEGER
     )`,
   ];
 
@@ -324,10 +330,48 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 10);
+    assert.equal(report.results.length, 11);
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }
+  });
+});
+
+describe('pruneAdminSessions', () => {
+  let pool: Pool;
+  let db: Db;
+
+  before(async () => {
+    const t = createTestDb();
+    pool = t.pool;
+    db = t.db;
+    await ensureTables(pool);
+  });
+
+  after(() => { pool.close(); });
+
+  it('删除已撤销与已过期的会话，保留有效会话', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const insert = pool.prepare(
+      `INSERT INTO admin_sessions (sid_hash, expires_at, revoked_at) VALUES (?, ?, ?)`,
+    );
+    // 有效（未过期、未撤销）
+    insert.run('active-1', now + 3600, null);
+    // 已过期（未撤销）
+    insert.run('expired-1', now - 3600, null);
+    // 已撤销（未过期）
+    insert.run('revoked-1', now + 3600, now);
+    // 已撤销且已过期
+    insert.run('revoked-expired-1', now - 3600, now);
+
+    const result = await pruneAdminSessions(db);
+    assert.equal(result.status, 'ok');
+    assert.equal(result.count, 3);
+
+    const rows = pool
+      .prepare(`SELECT sid_hash FROM admin_sessions ORDER BY sid_hash`)
+      .all() as Array<{ sid_hash: string }>;
+    assert.deepEqual(rows.map((r) => r.sid_hash), ['active-1']);
   });
 });
 

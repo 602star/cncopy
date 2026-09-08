@@ -8,6 +8,7 @@ export {
   pruneLogs,
   pruneDownloadEvents,
   pruneDownloadSessions,
+  pruneAdminSessions,
   downloadEventRetentionDays,
   downloadSessionRetentionDays,
   runBackupTask,

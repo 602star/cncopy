@@ -23,6 +23,7 @@ import {
   releaseAssets,
   downloadSessions,
   downloadEvents,
+  adminSessions,
   eq,
   and,
   desc,
@@ -444,6 +445,28 @@ export async function pruneDownloadSessions(db: Db): Promise<MaintenanceResult> 
   }
 }
 
+/**
+ * 清理已失效的管理员会话（admin_sessions）：删除「已撤销」或「已过期」的记录。
+ *
+ * 这些记录无进一步业务价值——撤销/登录动作已分别落在 audit_logs 与 login_logs，
+ * admin_sessions 本身只需保留「当前有效」的行用于会话管理与撤销。若不清理，
+ * 反复登录会在「在线会话」列表堆积大量「已失效」行。
+ */
+export async function pruneAdminSessions(db: Db): Promise<MaintenanceResult> {
+  try {
+    const now = nowUnix();
+    const result = await db.delete(adminSessions).where(
+      sql`${adminSessions.revoked_at} IS NOT NULL OR ${adminSessions.expires_at} < ${now}`,
+    );
+    const count = result.changes ?? 0;
+    logger.info('pruned admin sessions', { count });
+    return { task: 'prune-admin-sessions', status: 'ok', message: `Pruned ${count} admin session(s)`, count };
+  } catch (err) {
+    logger.error('prune admin sessions failed', { error: String(err) });
+    return { task: 'prune-admin-sessions', status: 'error', message: String(err) };
+  }
+}
+
 // ---- 任务 7：定时数据库快照备份 ----
 
 /** 记录上次自动备份完成时间，避免同一进程内重复快照（多实例部署由互斥锁/时间窗保证）。 */
@@ -576,6 +599,7 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['prune-system-logs', pruneLogs],
     ['prune-download-events', pruneDownloadEvents],
     ['prune-download-sessions', pruneDownloadSessions],
+    ['prune-admin-sessions', pruneAdminSessions],
   ];
 
   for (const [name, fn] of tasks) {
