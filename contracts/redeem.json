@@ -24,6 +24,9 @@
     "normalizeCode": [
       { "input": "abcd-efgh-1234", "expected": "ABCDEFGH1234" },
       { "input": "  aB cD-eF  ", "expected": "ABCDEF" },
+      { "input": "兑换码：ABCD-EFGH-1234", "expected": "ABCDEFGH1234" },
+      { "input": "激活码：ACD2-F815-7B31", "expected": "ACD2F8157B31" },
+      { "input": "AB\u3000CD\uFF0DEF", "expected": "ABCDEF" },
       { "input": null, "expected": "" }
     ],
     "normalizePrefix": [

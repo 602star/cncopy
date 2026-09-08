@@ -16,6 +16,13 @@ import (
 )
 
 // serveMiss 处理缓存 MISS(§22.6/§22.9):singleflight + 回源 streaming tee。
+//
+// 顺序契约(重构时不得打破):
+//   owner 的 fetchOrigin 内,commitFetch 成功(含 cache.db MarkReady 置 READY)
+//   必定发生在 serveMiss 的 `defer s.flight.release(entry)` 之前——因为 release 在
+//   fetchOrigin 返回后执行,而 fetchOrigin 仅在 commitFetch 返回 nil 后正常返回。
+//   这保证 waiter 被 entry.done 唤醒后,二次 s.cache.Get 能读到 READY 对象并 serveHit。
+//   若未来把 MarkReady 挪到 release 之后,waiter 将读到 NOT_FOUND/STALE 而误返 503。
 func (s *server) serveMiss(w http.ResponseWriter, r *http.Request, rd *resolvedDownload) {
 	ctx := r.Context()
 

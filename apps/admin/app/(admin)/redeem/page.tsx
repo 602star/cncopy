@@ -82,6 +82,7 @@ export default function RedeemPage() {
   const [generated, setGenerated] = useState<GeneratedResult | null>(null);
   const [showAllCodes, setShowAllCodes] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // 下拉数据源:站点 / 项目 / Release / 资产(资产按所选 Release 级联加载)。
   const [sites, setSites] = useState<Option[]>([]);
@@ -204,6 +205,7 @@ export default function RedeemPage() {
 
     try {
       // 明文码只在本次响应返回一次,必须就地保存到 state 展示给用户。
+      setSubmitting(true);
       const result = await apiPost<Omit<GeneratedResult, 'site_label'>>('/api/redeem-batches', {
         name: form.batch_name,
         site_id: Number(form.site_id),
@@ -231,6 +233,8 @@ export default function RedeemPage() {
       void reload();
     } catch {
       // 错误 toast 已由 api-client 统一处理。
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -422,7 +426,20 @@ export default function RedeemPage() {
                 />
               )}
             </div>
-            <Button type="submit">生成兑换码</Button>
+            <div className="space-y-2">
+              <Button type="submit" loading={submitting} disabled={submitting}>
+                {submitting
+                  ? Number(form.code_count) >= 1000
+                    ? '正在生成，请勿关闭页面…'
+                    : '正在生成…'
+                  : '生成兑换码'}
+              </Button>
+              {Number(form.code_count) >= 1000 && (
+                <p className="text-xs text-[var(--color-muted-foreground)]">
+                  大批量生成时请耐心等待，完成后明文兑换码只会显示这一次。
+                </p>
+              )}
+            </div>
           </form>
         </Card>
       )}

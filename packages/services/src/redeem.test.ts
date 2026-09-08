@@ -141,3 +141,48 @@ test('redeemCode: site scope 跨站点兑换被拒', () => {
   assert.equal(outcome.kind, 'error');
   if (outcome.kind === 'error') assert.equal(outcome.code, 'REDEEM_SCOPE_MISMATCH');
 });
+
+test('redeemCode: 同一 max_uses=1 码重复兑换,恰好一次成功(原子门闩不变量)', () => {
+  const db = makeDb();
+  seedTenant(db);
+
+  const created = createRedeemBatch({
+    db,
+    name: 'b',
+    quantity: 1,
+    siteId: 1,
+    maxUses: 1,
+    validFrom: null,
+    expiresAt: null,
+    scopeType: 'site',
+    scopeId: 1,
+    codePrefix: null,
+    salesChannel: null,
+    note: null,
+    createdBy: null,
+    codePepper: 'pepper',
+  });
+
+  const code = normalizeCode(created.codes[0]);
+  const wrap = () =>
+    redeemCode({
+      db,
+      projectId: 1,
+      siteId: 1,
+      assetId: 1,
+      normalizedCode: code,
+      codePepper: 'pepper',
+      ticketSecret: 'test-secret',
+    });
+
+  // better-sqlite3 同步单写者,天然串行;这里顺序重放以验证「条件 UPDATE 门闩」的
+  // 原子不变量:无论多少次调用,恰好一次 ok,其余 REDEEM_LIMIT_REACHED。
+  // 真并发不超发由 Go 网关侧 -race 与事务隔离保证,此测试锁住 services 层的语义正确性。
+  const results = Array.from({ length: 20 }, () => wrap());
+  const okCount = results.filter((r) => r.kind === 'ok').length;
+  assert.equal(okCount, 1, `expected exactly 1 success, got ${okCount}`);
+  for (const r of results) {
+    if (r.kind === 'ok') continue;
+    assert.equal(r.code, 'REDEEM_LIMIT_REACHED');
+  }
+});

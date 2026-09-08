@@ -18,6 +18,22 @@ test('normalizeCode: uppercase + strip separators', () => {
   assert.equal(normalizeCode(''), '');
 });
 
+test('normalizeCode: 粘贴容错(前缀标签/全角空白)', () => {
+  // 中文前缀标签
+  assert.equal(normalizeCode('兑换码：ABCD-EFGH-1234'), 'ABCDEFGH1234');
+  assert.equal(normalizeCode('激活码：ACD2-F815-7B31'), 'ACD2F8157B31');
+  assert.equal(normalizeCode('卡密 ABCD1234'), 'ABCD1234');
+  // 全角空格 / 全角横线 / em dash
+  assert.equal(normalizeCode('AB\u3000CD\uFF0DEF'), 'ABCDEF');
+  assert.equal(normalizeCode('AB\u2014CD\u2013EF'), 'ABCDEF');
+  // 换行 / 制表符
+  assert.equal(normalizeCode('AB-CD\nEF-12\t34'), 'ABCDEF1234');
+  // 前缀 + 全角冒号
+  assert.equal(normalizeCode('兑换码： AB\u3000CD '), 'ABCD');
+  // 无前缀的纯 hex 不受影响
+  assert.equal(normalizeCode('ABCD-EFGH-1234'), 'ABCDEFGH1234');
+});
+
 test('generateCode: 128-bit entropy, grouped, no ambiguous chars', () => {
   const a = generateCode();
   const b = generateCode();

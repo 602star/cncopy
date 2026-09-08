@@ -97,6 +97,10 @@ export default function DownloadClient({
     if (t && releases.some((r) => r.tag === t)) setTag(t);
     const r = sp.get('ref');
     if (r) setUrlRef(r);
+    const p = sp.get('platform');
+    if (p && (PLATFORM_TABS.some((x) => x.key === p))) setPlatform(p as PlatformFilter);
+    const a = sp.get('arch');
+    if (a && (ARCH_TABS.some((x) => x.key === a))) setArch(a as ArchFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -112,6 +116,22 @@ export default function DownloadClient({
     autoDetect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tag]);
+
+  // 筛选/版本状态持久化到 URL(不产生历史记录,刷新/分享不丢上下文)。
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (tag && tag !== defaultTag) sp.set('tag', tag);
+    else sp.delete('tag');
+    if (platform !== 'all') sp.set('platform', platform);
+    else sp.delete('platform');
+    if (arch !== 'all') sp.set('arch', arch);
+    else sp.delete('arch');
+    // 保留 ref(归因)与其它未知参数不动。
+    const qs = sp.toString();
+    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    history.replaceState(null, '', next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tag, platform, arch]);
 
   const assets = assetsByTag[tag] ?? [];
 

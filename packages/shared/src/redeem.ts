@@ -10,10 +10,20 @@ import type { RedeemScopeType } from './enums';
  * - 归一化只做大小写与分隔符处理,不改语义。
  */
 
-/** 归一化:大写、去除空白与连字符,便于同一码的不同书写形式命中同一记录。 */
+/**
+ * 归一化:大写、去除空白与连字符,便于同一码的不同书写形式命中同一记录。
+ *
+ * 粘贴容错(§体验打磨):用户从邮件/IM/表格复制兑换码时常带入:
+ * - 首尾空白、换行、制表符;
+ * - 全角空格/横线(中文输入法混入);
+ * - 「兑换码：」「激活码:」「兑换码-」等前缀标签。
+ * 归一化会剥离这些噪声后仅保留 [A-Z0-9],避免「复制对了却提示无效」。
+ */
 export function normalizeCode(raw: string | null | undefined): string {
   if (typeof raw !== 'string') return '';
-  return raw.toUpperCase().replace(/[\s-]+/g, '');
+  return raw.toUpperCase().replace(/[\s\u3000\-\u2010-\u2015\uFF0D]+/g, '')
+    .replace(/^(兑换码|激活码|卡密|激活密|兑换密)[:：\-—\s]*/g, '')
+    .replace(/[^A-Z0-9]/g, '');
 }
 
 /** CSPRNG 生成兑换码(默认 16 字节 = 128-bit 熵),返回分组后的 hex。
