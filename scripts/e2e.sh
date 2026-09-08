@@ -20,6 +20,14 @@ export REDEEM_CODE_PEPPER="e2e-redeem-pepper-0123456789abcdef"
 export TICKET_SIGNING_SECRET="e2e-ticket-secret-0123456789abcdef"
 export E2E_WEB_BASE_URL="http://127.0.0.1:3000"
 export E2E_ADMIN_BASE_URL="http://127.0.0.1:3001"
+export E2E_GATEWAY_BASE_URL="http://127.0.0.1:8080"
+# 手动上传资产的本地磁盘目录（admin 写、gateway 读，须共享同一绝对路径）。
+export UPLOAD_ROOT="$E2E_DIR/uploads"
+# 下载网关：控制库只读；本地联调放宽回源 host 校验、关闭跨机自上报。
+export GATEWAY_DATABASE_URL="file:./.e2e-data/cncopy.db"
+export GATEWAY_PORT="8080"
+export GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS="true"
+export NODE_SELF_REPORT="false"
 export NODE_ENV="test"
 
 DO_BUILD=true
@@ -33,11 +41,13 @@ done
 
 WEB_PID=""
 ADMIN_PID=""
+GATEWAY_PID=""
 
 cleanup() {
   echo "[e2e] stopping services"
   [ -n "$WEB_PID" ] && kill "$WEB_PID" 2>/dev/null || true
   [ -n "$ADMIN_PID" ] && kill "$ADMIN_PID" 2>/dev/null || true
+  [ -n "$GATEWAY_PID" ] && kill "$GATEWAY_PID" 2>/dev/null || true
   wait 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -53,6 +63,8 @@ if [ "$DO_BUILD" = true ]; then
   echo "[e2e] building apps"
   pnpm --filter @cncopy/web build
   pnpm --filter @cncopy/admin build
+  echo "[e2e] building gateway"
+  (cd apps/download-gateway && CGO_ENABLED=0 go build -trimpath -o bin/gateway ./cmd/gateway)
 fi
 
 echo "[e2e] starting web + admin"
@@ -60,6 +72,10 @@ pnpm --filter @cncopy/web start >/tmp/e2e-web.log 2>&1 &
 WEB_PID=$!
 pnpm --filter @cncopy/admin start >/tmp/e2e-admin.log 2>&1 &
 ADMIN_PID=$!
+
+echo "[e2e] starting gateway"
+apps/download-gateway/bin/gateway >/tmp/e2e-gateway.log 2>&1 &
+GATEWAY_PID=$!
 
 wait_for() {
   local url="$1" name="$2" tries=0
@@ -76,6 +92,7 @@ wait_for() {
 
 wait_for "http://127.0.0.1:3000/api/health" "web"
 wait_for "http://127.0.0.1:3001/api/health" "admin"
+wait_for "http://127.0.0.1:8080/healthz" "gateway"
 
 echo "[e2e] running playwright"
 pnpm exec playwright test "${PW_ARGS[@]}"

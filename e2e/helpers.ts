@@ -13,6 +13,10 @@ import type { APIRequestContext, Page } from '@playwright/test';
 
 export const ADMIN_BASE_URL = process.env.E2E_ADMIN_BASE_URL ?? 'http://127.0.0.1:3001';
 export const WEB_BASE_URL = process.env.E2E_WEB_BASE_URL ?? 'http://127.0.0.1:3000';
+export const GATEWAY_BASE_URL = process.env.E2E_GATEWAY_BASE_URL ?? 'http://127.0.0.1:8080';
+
+/** 手动上传资产的演示内容（与 ensureDemoAsset 落盘字节一致，供下载断言复用）。 */
+export const DEMO_ASSET_PAYLOAD = 'cncopy-e2e-demo-payload';
 
 /** E2E 专用的管理员密码:CI 通过 ADMIN_PASSWORD 注入;本地 dev 未配置时回退默认密码。 */
 export function adminPassword(): string {
@@ -145,7 +149,7 @@ export async function ensureDemoAsset(
       'content-type': 'application/octet-stream',
       'x-file-name': encodeURIComponent('cncopy-e2e-demo.exe'),
     },
-    data: Buffer.from('cncopy-e2e-demo-payload'),
+    data: Buffer.from(DEMO_ASSET_PAYLOAD),
   });
   if (res.status() !== 201) {
     throw new Error(`upload asset failed: HTTP ${res.status()} ${await res.text()}`);
