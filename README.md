@@ -143,12 +143,15 @@ bash deploy/scripts/stop-services.sh     # 停止
 ### Docker 部署
 
 ```bash
-# 核心服务 (web + admin)
+# 核心服务 (migrate + web + admin + maintenance)
 docker compose --profile core up -d
 
 # 含下载网关
 docker compose --profile core --profile download up -d
 ```
+
+`core` profile 内置 `maintenance` 维护 Worker（常驻循环，默认每 5 分钟一轮），
+负责过期数据清理、审计日志轮转、过期兑换码禁用、定时备份等后台任务，无需单独启动。
 
 ## 环境变量
 
