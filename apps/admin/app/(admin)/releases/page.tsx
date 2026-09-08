@@ -19,6 +19,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import { ErrorState } from '../_components/ErrorState';
 
 interface ReleaseRow {
   id: number;
@@ -105,7 +106,7 @@ export default function ReleasesPage() {
   const [projectId, setProjectId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
-  const { data, loading, reload } = useApi<{ releases: ReleaseRow[] }>(() => {
+  const { data, loading, error: loadError, reload } = useApi<{ releases: ReleaseRow[] }>(() => {
     const params = new URLSearchParams();
     if (projectId) params.set('project_id', projectId);
     if (statusFilter) params.set('status', statusFilter);
@@ -303,6 +304,8 @@ export default function ReleasesPage() {
 
       {loading ? (
         <Table columns={columns} data={[]} loading />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void reload()} />
       ) : releases.length === 0 ? (
         <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无 Release</p></Card>
       ) : (

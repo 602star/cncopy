@@ -7,6 +7,7 @@ import { useDataTable } from '@/lib/use-data-table';
 import { pollJobUntilDone, pollJobsUntilDone } from '@/lib/sync-poll';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import { ErrorState } from '../_components/ErrorState';
 
 interface Project {
   id: number;
@@ -35,7 +36,7 @@ function syncBadge(p: Project) {
 }
 
 export default function SyncPage() {
-  const { data, loading, reload } = useApi<{ projects: Project[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ projects: Project[] }>(
     () => apiGet('/api/projects', { toast: false }),
     [],
   );
@@ -208,6 +209,8 @@ export default function SyncPage() {
 
       {loading ? (
         <Card><Table columns={columns} data={[]} loading /></Card>
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void reload()} />
       ) : projects.length === 0 ? (
         <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无项目</p></Card>
       ) : (

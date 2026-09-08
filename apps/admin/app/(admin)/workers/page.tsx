@@ -7,6 +7,7 @@ import { RefreshIcon, CheckCircleIcon } from '../_components/icons';
 import { useDataTable } from '@/lib/use-data-table';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import { ErrorState } from '../_components/ErrorState';
 import { pollJobUntilDone } from '@/lib/sync-poll';
 
 interface Project {
@@ -34,7 +35,7 @@ function isDue(p: Project): boolean {
 }
 
 export default function WorkersPage() {
-  const { data, loading, reload } = useApi<{ projects: Project[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ projects: Project[] }>(
     () => apiGet('/api/projects', { toast: false }),
     [],
   );
@@ -190,6 +191,8 @@ export default function WorkersPage() {
 
       {loading ? (
         <Card><Table columns={columns} data={[]} loading /></Card>
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void reload()} />
       ) : dueProjects.length === 0 ? (
         <Card><p className="flex items-center justify-center gap-2 py-8 text-center text-[var(--color-muted-foreground)]"><CheckCircleIcon className="h-4 w-4 text-[var(--color-success)]" /> 当前无待调度项目，所有活跃项目均已同步</p></Card>
       ) : (

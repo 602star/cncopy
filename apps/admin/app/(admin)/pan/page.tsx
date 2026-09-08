@@ -7,6 +7,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
+import { ErrorState } from '../_components/ErrorState';
 
 interface Distribution {
   id: number;
@@ -53,7 +54,7 @@ interface CreateForm {
 }
 
 export default function PanPage() {
-  const { data, loading, reload } = useApi<{ distributions: Distribution[]; projects: ProjectOption[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ distributions: Distribution[]; projects: ProjectOption[] }>(
     () => apiGet('/api/pan-distributions', { toast: false }),
     [],
   );
@@ -247,7 +248,7 @@ export default function PanPage() {
         </div>
       </Modal>
 
-      {loading ? <Table columns={panColumns} data={[]} loading /> : <><Table columns={panColumns} data={table.rows} rowKey={(d) => String(d.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} emptyText={tab === 'pending' ? '暂无待上传网盘' : '暂无网盘分发记录'} /><Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" /></>}
+      {loading ? <Table columns={panColumns} data={[]} loading /> : loadError ? <ErrorState message={loadError} onRetry={() => void reload()} /> : <><Table columns={panColumns} data={table.rows} rowKey={(d) => String(d.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} emptyText={tab === 'pending' ? '暂无待上传网盘' : '暂无网盘分发记录'} /><Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" /></>}
 
       <ConfirmDialog
         open={!!deleteTarget}

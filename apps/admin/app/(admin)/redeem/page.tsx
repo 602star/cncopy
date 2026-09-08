@@ -7,6 +7,7 @@ import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
+import { ErrorState } from '../_components/ErrorState';
 import { validateFields, req, int, positive, type FieldErrors, type Validator } from '@/lib/form-validation';
 import { AlertIcon, CopyIcon, DownloadIcon } from '../_components/icons';
 
@@ -71,7 +72,7 @@ async function copyText(text: string): Promise<boolean> {
 
 export default function RedeemPage() {
   const router = useRouter();
-  const { data, loading, reload } = useApi<{ batches: RedeemBatch[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ batches: RedeemBatch[] }>(
     () => apiGet('/api/redeem-batches', { toast: false }),
     [],
   );
@@ -429,6 +430,8 @@ export default function RedeemPage() {
       <Card>
         {loading ? (
           <Table columns={batchColumns(router)} data={[]} loading />
+        ) : loadError ? (
+          <ErrorState message={loadError} onRetry={() => void reload()} />
         ) : batches.length === 0 ? (
           <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无兑换码批次</p>
         ) : (

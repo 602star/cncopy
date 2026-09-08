@@ -7,6 +7,7 @@ import { LinkIcon } from '../_components/icons';
 import { useDataTable } from '@/lib/use-data-table';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import { ErrorState } from '../_components/ErrorState';
 import { validateFields, req, type FieldErrors } from '@/lib/form-validation';
 
 interface Host { id: number; site_id: number; hostname: string; host_type: string; is_canonical: boolean; enabled: boolean; }
@@ -21,7 +22,7 @@ interface EditForm {
 }
 
 export default function HostsPage() {
-  const { data: hostsData, loading, reload } = useApi<{ hosts: Host[] }>(
+  const { data: hostsData, loading, error: loadError, reload } = useApi<{ hosts: Host[] }>(
     () => apiGet('/api/hosts', { toast: false }),
     [],
   );
@@ -189,7 +190,7 @@ export default function HostsPage() {
         </form>
       </Modal>
 
-      {loading ? <Table columns={columns} data={[]} loading /> : hosts.length === 0 ? <EmptyState icon={<LinkIcon className="h-5 w-5" />} title="暂无域名" description="添加域名绑定到站点" /> : <><Table columns={columns} data={table.rows} rowKey={(h) => String(h.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} /><Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" /></>}
+      {loading ? <Table columns={columns} data={[]} loading /> : loadError ? <ErrorState message={loadError} onRetry={() => void reload()} /> : hosts.length === 0 ? <EmptyState icon={<LinkIcon className="h-5 w-5" />} title="暂无域名" description="添加域名绑定到站点" /> : <><Table columns={columns} data={table.rows} rowKey={(h) => String(h.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} /><Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" /></>}
 
       {/* 编辑弹窗 */}
       <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑域名 — ${editing?.hostname ?? ''}`} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={() => void saveEdit()}>保存</Button></>}>

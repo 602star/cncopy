@@ -17,6 +17,7 @@ import {
 import { apiGet, apiPost, apiPatch, apiDelete, useApi } from '@/lib/api-client';
 import { validateFields, req, int, positive, type FieldErrors } from '@/lib/form-validation';
 import { PageHeader } from '../_components/PageHeader';
+import { ErrorState } from '../_components/ErrorState';
 
 interface NodeMetric {
   bandwidth_usage: number | null;
@@ -65,7 +66,7 @@ function isOnline(n: Node): boolean {
 }
 
 export default function NodesPage() {
-  const { data, loading, reload } = useApi<{ nodes: Node[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ nodes: Node[] }>(
     () => apiGet('/api/nodes', { toast: false }),
     [],
   );
@@ -223,6 +224,8 @@ export default function NodesPage() {
 
       {loading ? (
         <Table columns={columns} data={[]} loading skeletonRows={4} />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void reload()} />
       ) : nodes.length === 0 ? (
         <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无节点，点击「添加节点」注册第一个下载节点</p></Card>
       ) : (

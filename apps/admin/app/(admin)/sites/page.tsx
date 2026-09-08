@@ -6,6 +6,7 @@ import { apiGet, apiPatch, apiPost, useApi, messageForError } from '@/lib/api-cl
 import { useDataTable } from '@/lib/use-data-table';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
+import { ErrorState } from '../_components/ErrorState';
 import { validateFields, req, type FieldErrors } from '@/lib/form-validation';
 import { DEFAULT_THEME, type SiteTheme } from '@cncopy/ui/theme';
 import { GlobeIcon } from '../_components/icons';
@@ -18,7 +19,7 @@ import { EditSiteModal } from './_components/EditSiteModal';
 import type { EditForm, HealthCheckResponse, ProjectOption, SeoForm, Site } from './_components/types';
 
 export default function SitesPage() {
-  const { data, loading, reload } = useApi<{ sites: Site[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ sites: Site[] }>(
     () => apiGet('/api/sites', { toast: false }),
     [],
   );
@@ -314,6 +315,8 @@ export default function SitesPage() {
 
       {loading ? (
         <Table columns={columns} data={[]} loading />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void reload()} />
       ) : sites.length === 0 ? (
         <EmptyState icon={<GlobeIcon className="h-5 w-5" />} title="暂无站点" description="创建第一个站点开始使用" />
       ) : (

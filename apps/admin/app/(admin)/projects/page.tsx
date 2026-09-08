@@ -20,6 +20,7 @@ import { useDataTable } from '@/lib/use-data-table';
 import { validateFields, req, pattern, type FieldErrors } from '@/lib/form-validation';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import { ErrorState } from '../_components/ErrorState';
 
 interface Project {
   id: number;
@@ -74,7 +75,7 @@ function expiryBadge(iso: string | null) {
 }
 
 export default function ProjectsPage() {
-  const { data, loading, reload } = useApi<{ projects: Project[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ projects: Project[] }>(
     () => apiGet('/api/projects', { toast: false }),
     [],
   );
@@ -270,6 +271,7 @@ export default function ProjectsPage() {
       />
 
       {loading ? <Table columns={columns} data={[]} loading /> :
+        loadError ? <ErrorState message={loadError} onRetry={() => void reload()} /> :
         projects.length === 0 ? <EmptyState icon={<PackageIcon className="h-5 w-5" />} title="暂无项目" description="创建第一个项目开始使用" /> :
         <>
           <Table columns={columns} data={table.rows} rowKey={(p) => String(p.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
