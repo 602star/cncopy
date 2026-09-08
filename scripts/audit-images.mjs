@@ -4,7 +4,7 @@
  *
  * 产出三块报告，全部只读、不联网下载：
  *  1. 本地图片体积：扫描 apps/web/public 与 content/ 下的图片文件，列出 > 阈值(默认 200KB) 的候选。
- *  2. 站点 heroImage 填充情况：content/sites/*/site-content.json 的 heroImage 字段。
+ *  2. 站点 heroImage 填充情况：content/sites 下各站点的 site-content.json 的 heroImage 字段。
  *  3. 内容中的远程图片 URL：content/ 下 JSON 里出现的 http(s) 图片链接（需人工核对体积）。
  *
  * 用法：node scripts/audit-images.mjs [thresholdBytes]
@@ -12,8 +12,10 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+// 仓库根 = 脚本所在目录的上一级（scripts/ → 仓库根），跨 Windows/Unix 正确解析盘符。
+const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 const THRESHOLD = Number(process.argv[2]) || 200 * 1024;
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.ico']);
