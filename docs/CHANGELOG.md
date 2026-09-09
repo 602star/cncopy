@@ -1,0 +1,67 @@
+# 变更日志
+
+> 按时间倒序，主题分组。完整提交历史见 `git log`。
+> 版本沿用 `package.json` 的 `0.1.0`（V1 阶段未做语义化发版）。
+
+## 2026-09-09
+
+- **修复**：`deploy/scripts/backup.sh` 备份入口由 `backup.ts` 更正为 `backup-cli.ts`，并增加快照落盘校验，消除「退出码 0 但未产出 DB 快照」的静默失败。
+- **清理**：删除仓库根一次性产物（`ad-placements-preview.html`、`argus-design-review.md`、`immich.site-bundle.json`）与未被引用的临时脚本（`audit-images.mjs`、`backfill-demo-site-ads.py`、`restore-ad-creatives.py`、`verify-ad-resolve.ts`）。
+- **体验**：兑换 / 下载体验打磨，并发不超发测试，网关契约注释。
+
+## 2026-09-08
+
+- **web**：下载/兑换体验打磨，SEO 长尾文章转化归因；下载页移动端筛选横向滚动；GitHub 官方下载跳转反馈。
+- **测试**：兑换码「ticket → 网关落盘」端到端闭环；`apps/web` 纳入 JS 覆盖率基线。
+- **admin**：在线会话列表分页；列表加载失败态统一 `ErrorState` + 重试。
+- **maintenance**：定期清理已失效管理员会话；docker-compose 增加 maintenance 维护 Worker。
+- **deploy**：`--services` 一键安装补齐 maintenance/github-sync 的 service+timer。
+- **ui**：导出 `useDialogLifecycle` 供 web 弹窗广告消费。
+
+## 2026-09-07
+
+- **测试**：兑换直链尾段断言 + 响应式/暗色回归。
+- **web**：图片加载优化 + Sentry 错误监控与 Web Vitals 接入；站内搜索限流 + 结果缓存、广告事件写入缓冲化。
+- **seo**：长尾文章内容模型、富摘要、内链补全、`llms.txt` 教程链接、`Organization` 实体、页脚官方资源外链。
+- **content**：immich 站点填充 4 篇中文长尾教程。
+- **alert**：告警通知支持邮件/Bark 多渠道分级推送。
+
+## 2026-09-06
+
+- **ci**：覆盖率基线（Node 24 native + Go cover）。
+- **gateway**：self-report 失败计数 + Prometheus 告警。
+- **admin**：sync-runner 编排层单元测试（入队复用/僵尸复位）。
+- **scripts**：启动脚本每次重新编译 gateway，避免跑旧二进制。
+
+## 2026-09-05
+
+- **observability**：新增可观测性包、`/api/metrics` 指标端点、慢查询阈值前端可调、大表留存清理；修复锁竞争采样污染/阈值热更新。
+- **gateway**：同机节点自动直写心跳/指标，无需依赖 HTTP 上报；修复节点无法自动注册。
+- **admin**：可观测性展示页与实时指标快照 API；快照导入导出；运维页首次进入不加载快照列表修复。
+- **maintenance**：实现定时备份任务；新增 Playwright E2E 套件。
+- **ui**：弹窗/Toast 交互重构（动画、焦点管理、可访问性）；弹窗尺寸体系统一与响应式适配；修复 Tailwind v4 不扫描 UI 包导致尺寸类未生成。
+- **ads**：广告静默消失修复（创意数据恢复 + 三层防御 + 前台排版优化）。
+
+## 2026-09-04
+
+- **admin**：后台界面整体重构（全量 design token + 应用壳统一）；日志审计统一入口（登录/操作/系统/访问 4 Tab）；登录双写 + 访问/登录日志 + 审计清理；登录来源地址改用 `ip2region` 离线反查；手动同步异步化 + 自动同步可见性与频率控制。
+- **web**：期刊风视觉改版，下载主推高速直链、弱化 GitHub 官方下载，新增兑换码购买引导；下载页自动检测无适配版本时回退到全量。
+- **db**：新增 `login_logs` 表与读写 helper；新增 `sync_jobs` 任务表与 `sync.interval_hours` 设置。
+- **github-sync**：同步改为内存 diff 消除 N+1；timer 改为 15min 轻量扫描。
+
+## 2026-09-03
+
+- **admin**：支持在后台调整域名跳转的站点/项目。
+- **web**：预览令牌跨导航持久化并去除 `TICKET_SIGNING_SECRET` 依赖；下载页版本下拉显示发布时间。
+
+## 2026-09-02
+
+- **preview**：后台站点预览临时链接（签名 token，支持 DRAFT 站点）。
+- **content**：新增 immich 站点 bundle 与中文内容。
+- **github-sync / shared**：只同步稳定版并过滤非下载资产；资产分类支持 android/arm32 平台架构。
+- **build / gateway**：修复 Turbopack `node:fs` panic；下载链路安全加固；对齐 web/gateway 客户端 IP 口径。
+
+## 2026-09-01 及之前（架构收敛）
+
+- **refactor**：业务逻辑拆分到 `@cncopy/services` 服务层；验收脚本 `verify:m5/m6/m9` 迁至 services，消除 db↔services 开发期循环；契约枚举改为 codegen 生成；`site-config` 并入 analytics 配置；admin API 批量迁移至 `defineApi` 路由骨架；maintenance 归位到 `workers/maintenance`；站点解析/配置收敛 + 网关契约化。
+- **feat（初始）**：CN Copy 平台 V1 全栈初始提交；纳入 MaxMind GeoLite2 数据库文件（国家/城市/ASN）。

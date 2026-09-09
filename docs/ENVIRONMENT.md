@@ -1,0 +1,90 @@
+# 环境变量参考
+
+> 完整清单与 `.env.example` 一一对应。复制 `cp .env.example .env`（Windows：`copy .env.example .env`）后按需填写。
+> **禁止提交任何真实 Secret**；生产环境通过系统环境 / Secret 管理器注入。
+> 标注 `[消费方]` 表示实际读取该变量的服务；未标注为「占位」的为后续里程碑预留。
+
+## 数据库（SQLite 单文件）
+
+| 变量 | 默认值 | 消费方 | 说明 |
+|------|--------|--------|------|
+| `DATABASE_URL` | `file:./data/cncopy.db` | web / admin / db / workers | 控制库路径。相对路径以**仓库根**为基准；禁止指向 NFS/SMB 网络共享路径 |
+
+## Web / Admin 会话与鉴权
+
+| 变量 | 说明 |
+|------|------|
+| `SESSION_SECRET` | 会话签名密钥（生产必须替换为强随机值） |
+| `ADMIN_PASSWORD` | 后台管理员密码（本地开发可用内置默认账号；生产通过 Secret 注入） |
+| `ADMIN_HOST` | 后台管理域名（Host 识别） |
+| `APP_BASE_DOMAIN` | 平台根域 / 内容 Host |
+| `ANALYTICS_HOST` | 统计（Umami）域名 |
+
+## GitHub 同步
+
+| 变量 | 说明 |
+|------|------|
+| `GITHUB_APP_ID` | GitHub App ID（私有仓 API 授权） |
+| `GITHUB_APP_PRIVATE_KEY` | GitHub App 私钥 |
+| `GITHUB_APP_INSTALLATION_ID` | GitHub App 安装 ID |
+| `GITHUB_TOKEN_PUBLIC` | 公开仓只读 Token |
+| `GITHUB_TOKEN_PRIVATE` | 私有仓只读 Token |
+
+## SEO / 搜索平台提交
+
+| 变量 | 说明 |
+|------|------|
+| `INDEXNOW_KEY` | IndexNow 站点校验 Key |
+| `BAIDU_SITE` | 百度站长平台站点 |
+| `BAIDU_TOKEN` | 百度主动提交 Token |
+
+## 兑换码 / 下载 Ticket / 预览
+
+| 变量 | 消费方 | 说明 |
+|------|--------|------|
+| `REDEEM_CODE_PEPPER` | services（M6） | 兑换码 HMAC pepper，只存 Secret / 环境变量 |
+| `TICKET_SIGNING_SECRET` | services / gateway | 下载 Ticket 签名密钥 |
+| `PREVIEW_SECRET` | admin 签发 / web 验证 | 站点预览令牌签名密钥（与 ticket 隔离，可独立轮换） |
+
+## Download Gateway（Go）
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `GATEWAY_DATABASE_URL` | `file:./data/cncopy.db` | 控制库连接（只读）；须与 `DATABASE_URL` 同机共享 |
+| `CACHE_ROOT` | `/var/cache/release-gateway` | 节点缓存根目录（可丢弃数据） |
+| `CACHE_META_DB` | `/var/cache/release-gateway/cache.db` | 本节点 cache 元数据 SQLite 路径 |
+| `CACHE_POLICY_CONFIG` | — | 缓存策略配置（JSON/YAML 路径或内联） |
+| `TRUSTED_GITHUB_HOSTS` | `github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com` | 允许回源的可信 GitHub/CDN 域名（逗号分隔） |
+| `UPLOAD_ROOT` | `./data/uploads` | 手动上传资产根目录（admin 写、网关读，须同机） |
+| `UPLOAD_MAX_BYTES` | `5368709120`（5 GiB） | 手动上传单文件大小上限（admin 消费） |
+| `GEOIP_DB` | `./data/GeoLite2-Country.mmdb` | 国家/地区统计数据路径（空则禁用） |
+| `GEOIP_CITY_DB` | `./data/GeoLite2-City.mmdb` | 城市分布统计数据路径（空则禁用） |
+| `GEOIP_ASN_DB` | `./data/GeoLite2-ASN.mmdb` | 运营商/ASN 统计数据路径（空则禁用） |
+| `GATEWAY_PORT` | `8080` | 下载端口 |
+| `GATEWAY_MGMT_PORT` | `0` | 管理端口（0=禁用，单端口模式） |
+| `GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS` | `false` | 本地开发放行 loopback/私有 IP 的 Download Host 校验 |
+| `NODE_ID` | `gw-01` | 节点标识（指标上报） |
+| `INTERNAL_TOKEN` | — | 内部 API 鉴权密钥（空则禁用 `/internal/*`） |
+| `GATEWAY_MAX_CONCURRENT_DOWNLOADS` | `0` | 下载并发上限（0=不限，建议 200） |
+| `GATEWAY_CPU_HIGH_THRESHOLD` | `80` | CPU 高水位阈值（%），超过后缩减并发 |
+| `GATEWAY_CPU_LOW_THRESHOLD` | `60` | CPU 低水位阈值（%），低于后恢复并发 |
+| `GATEWAY_CPU_THROTTLE_RATIO` | `0.5` | 超阈值时并发缩减比例 |
+| `METRICS_REPORT_URL` | — | 指标上报地址（空则不上报） |
+| `NODE_SELF_REPORT` | `true` | 同机直写心跳/指标（跨机节点设 false 改用 HTTP 上报） |
+| `NODE_ENDPOINT` | — | 本节点对外地址（同机直写时写入节点列表） |
+
+## 告警通知
+
+| 变量 | 说明 |
+|------|------|
+| `ALERTMANAGER_WEBHOOK_TOKEN` | Alertmanager 桥接端点共享密钥（空则 `/api/alerts/alertmanager` 视为内网可信） |
+
+## 错误监控（Sentry，可选）
+
+| 变量 | 说明 |
+|------|------|
+| `SENTRY_DSN` | 服务端 DSN（构建期自动加载 `sentry.server.config.ts`） |
+| `NEXT_PUBLIC_SENTRY_DSN` | 浏览器端 DSN（需 `NEXT_PUBLIC_` 前缀才能进客户端 bundle） |
+| `SENTRY_ORG` | Sourcemap 上传组织（缺一则关闭上传） |
+| `SENTRY_PROJECT` | Sourcemap 上传项目 |
+| `SENTRY_AUTH_TOKEN` | Sourcemap 上传鉴权 Token |
