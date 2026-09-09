@@ -24,7 +24,13 @@ SNAP="$BACKUP_DIR/$STAMP"
 mkdir -p "$SNAP"
 
 echo "[backup] snapshot control DB -> $SNAP/cncopy.db"
-(cd "$REPO_ROOT/packages/db" && pnpm exec tsx src/backup.ts "$SNAP/cncopy.db")
+(cd "$REPO_ROOT/packages/db" && pnpm exec tsx src/backup-cli.ts "$SNAP/cncopy.db")
+
+# 校验快照确实落盘:tsx 即便入口写错(无副作用)也返回 0,必须显式校验产物。
+if [ ! -f "$SNAP/cncopy.db" ]; then
+  echo "[backup] ERROR: control DB snapshot not created at $SNAP/cncopy.db" >&2
+  exit 1
+fi
 
 if [ -d "$REPO_ROOT/content/sites" ]; then
   echo "[backup] archiving content/sites"
