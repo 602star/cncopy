@@ -2,8 +2,8 @@
 
 一套核心代码承载多个已获授权的软件中文站:通过 HTTP `Host` 解析 `site_id`,共享 Site Engine、Admin、GitHub Release 元数据同步、网盘分发、兑换码高速直链、SEO/AI Search、统计与广告。数据层为 SQLite 单文件,本地与生产一致。
 
-> 架构事实源: [`AI_DEVELOPMENT_SPEC.md`](AI_DEVELOPMENT_SPEC.md)
-> 实施规格: [`V1_IMPLEMENTATION_PLAN.md`](V1_IMPLEMENTATION_PLAN.md)
+> 架构事实源: [`docs/AI_DEVELOPMENT_SPEC.md`](docs/AI_DEVELOPMENT_SPEC.md)
+> 实施规格: [`docs/V1_IMPLEMENTATION_PLAN.md`](docs/V1_IMPLEMENTATION_PLAN.md)
 > 开发完成报告: [`docs/V1_COMPLETION.md`](docs/V1_COMPLETION.md)
 > 验收清单: [`docs/V1_ACCEPTANCE.md`](docs/V1_ACCEPTANCE.md)
 > 运维手册: [`docs/RUNBOOK.md`](docs/RUNBOOK.md)
@@ -100,9 +100,9 @@ pnpm dev
 | `pnpm --filter @cncopy/db generate` | 依据 schema 生成新迁移 |
 | `pnpm --filter @cncopy/db seed` | 写入演示 Project/Site/Host |
 | `pnpm --filter @cncopy/db verify:m4` | M4 多站点/跨站隔离运行时验收 |
-| `pnpm --filter @cncopy/db verify:m5` | M5 Distribution 重定向/跨租户运行时验收 |
-| `pnpm --filter @cncopy/db verify:m6` | M6 兑换码并发/事务/范围/TTL 运行时验收 |
-| `pnpm --filter @cncopy/db verify:m9` | M9 广告投放/事件/跨租户运行时验收 |
+| `pnpm --filter @cncopy/services verify:m5` | M5 Distribution 重定向/跨租户运行时验收 |
+| `pnpm --filter @cncopy/services verify:m6` | M6 兑换码并发/事务/范围/TTL 运行时验收 |
+| `pnpm --filter @cncopy/services verify:m9` | M9 广告投放/事件/跨租户运行时验收 |
 | `pnpm --filter @cncopy/db verify:backup` | 备份/恢复运行时验收(快照→销毁→还原) |
 | `pnpm --filter @cncopy/github-sync sync` | 同步到期项目的 GitHub Release 元数据 |
 | `pnpm site:template -- --out <file>` | 生成站点定义包空模板(供 AI 填充) |
