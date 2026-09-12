@@ -5,6 +5,18 @@ import { Badge, Button, Card, Skeleton } from '@cncopy/ui';
 import { apiGet } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 
+interface ServiceUsage {
+  service: string;
+  pid: number | null;
+  cpuPercent: number | null;
+  memoryBytes: number | null;
+  heapUsedBytes: number | null;
+  heapTotalBytes: number | null;
+  eventLoopLagMs: number | null;
+  uptimeSeconds: number | null;
+  reportedAt: string;
+}
+
 interface ObsSnapshot {
   slowQueryThresholdMs: number;
   sqliteQueries: { op: string; total: number }[];
@@ -15,7 +27,13 @@ interface ObsSnapshot {
   dbSizeBytes: { service: string; file: string; bytes: number }[];
   httpRequests: { service: string; method: string; route: string; status: string; total: number }[];
   httpAvgMs: number;
+  services: ServiceUsage[];
 }
+
+const SERVICE_LABEL: Record<string, string> = {
+  web: '前台 Web',
+  admin: '后台 Admin',
+};
 
 const TABLE_LABEL: Record<string, string> = {
   download_events: '下载事件',
@@ -56,6 +74,36 @@ function formatNumber(n: number): string {
   return n.toLocaleString('zh-CN');
 }
 
+/** 秒 → 「2 天 3 小时」/「5 分钟」可读时长。 */
+function formatUptime(seconds: number | null): string {
+  if (seconds == null) return '—';
+  if (seconds < 60) return `${Math.floor(seconds)} 秒`;
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return `${mins} 分钟`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时 ${mins % 60} 分`;
+  return `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`;
+}
+
+/** 上报时间 → 「12 秒前」；超过 3 分钟视为可能已停报。 */
+function formatAgo(ts: string): { text: string; stale: boolean } {
+  const diff = Date.now() - new Date(ts).getTime();
+  if (!Number.isFinite(diff)) return { text: '—', stale: true };
+  const secs = Math.max(0, Math.floor(diff / 1000));
+  const stale = secs > 180;
+  if (secs < 60) return { text: `${secs} 秒前`, stale };
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return { text: `${mins} 分钟前`, stale };
+  return { text: `${Math.floor(mins / 60)} 小时前`, stale };
+}
+
+/** CPU 占用着色：与节点表格同一套阈值（60/80）。 */
+function cpuClass(pct: number): string {
+  if (pct >= 80) return 'text-[var(--color-danger)]';
+  if (pct >= 60) return 'text-[var(--color-warning)]';
+  return 'text-[var(--color-foreground)]';
+}
+
 export default function ObservabilityPage() {
   const [data, setData] = useState<ObsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -94,7 +142,7 @@ export default function ObservabilityPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="可观测性"
-        description="SQLite 慢查询 / 大表行数 / DB 文件大小 / HTTP 请求实时水位"
+        description="SQLite 慢查询 / 大表行数 / DB 文件大小 / HTTP 请求 / 服务进程占用"
         actions={
           <>
             <Button variant="outline" onClick={() => void load()}>
@@ -156,6 +204,72 @@ export default function ObservabilityPage() {
               </p>
             </Card>
           </div>
+
+          {/* 服务进程占用（web / admin 自身进程） */}
+          <Card className="mb-6">
+            <h2 className="mb-1 text-sm font-semibold text-[var(--color-muted-foreground)]">服务进程占用</h2>
+            <p className="mb-3 text-xs text-[var(--color-muted-foreground)]">
+              各服务自身上报的进程水位，每 5 秒写入控制库。CPU 按核心数归一：100% = 占满本机全部核心。
+            </p>
+            {data.services.length === 0 ? (
+              <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据（等待各服务首次上报）</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-[var(--color-border)]">
+                    <tr className="text-xs text-[var(--color-muted-foreground)]">
+                      <th className="pb-2 pr-4 font-medium">服务</th>
+                      <th className="pb-2 pr-4 font-medium">CPU</th>
+                      <th className="pb-2 pr-4 font-medium">内存 (RSS)</th>
+                      <th className="pb-2 pr-4 font-medium">堆</th>
+                      <th className="pb-2 pr-4 font-medium">事件循环延迟</th>
+                      <th className="pb-2 pr-4 font-medium">运行时长</th>
+                      <th className="pb-2 font-medium">上报</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.services.map((s) => {
+                      const ago = formatAgo(s.reportedAt);
+                      return (
+                        <tr key={s.service} className="border-b border-[var(--color-border)] last:border-0">
+                          <td className="py-2 pr-4">
+                            <p className="font-medium text-[var(--color-foreground)]">{SERVICE_LABEL[s.service] ?? s.service}</p>
+                            <p className="font-data text-xs text-[var(--color-muted-foreground)]">
+                              {s.pid != null ? `pid ${s.pid}` : '—'}
+                            </p>
+                          </td>
+                          <td className="py-2 pr-4">
+                            {s.cpuPercent != null ? (
+                              <span className={`font-data font-medium ${cpuClass(s.cpuPercent)}`}>{s.cpuPercent.toFixed(1)}%</span>
+                            ) : (
+                              <span className="text-xs text-[var(--color-muted-foreground)]">—</span>
+                            )}
+                          </td>
+                          <td className="py-2 pr-4 font-data text-[var(--color-foreground)]">
+                            {s.memoryBytes != null ? formatBytes(s.memoryBytes) : '—'}
+                          </td>
+                          <td className="py-2 pr-4 font-data text-xs text-[var(--color-muted-foreground)]">
+                            {s.heapUsedBytes != null && s.heapTotalBytes != null
+                              ? `${formatBytes(s.heapUsedBytes)} / ${formatBytes(s.heapTotalBytes)}`
+                              : '—'}
+                          </td>
+                          <td className="py-2 pr-4 font-data text-[var(--color-foreground)]">
+                            {s.eventLoopLagMs != null ? `${s.eventLoopLagMs.toFixed(1)} ms` : '—'}
+                          </td>
+                          <td className="py-2 pr-4 font-data text-xs text-[var(--color-muted-foreground)]">
+                            {formatUptime(s.uptimeSeconds)}
+                          </td>
+                          <td className="py-2">
+                            <Badge variant={ago.stale ? 'warning' : 'success'}>{ago.text}</Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
 
           {/* 慢查询 / 锁竞争明细 */}
           {(data.sqliteSlowQueries.length > 0 || data.sqliteLocks.length > 0) && (

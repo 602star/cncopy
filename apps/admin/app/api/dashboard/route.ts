@@ -14,6 +14,7 @@ import {
   gatewayMetrics,
 } from '@cncopy/db';
 import { getPool } from '@/lib/db';
+import { readServiceUsage } from '@cncopy/observability';
 import { isAuthenticated } from '@/lib/auth';
 
 export const runtime = 'nodejs';
@@ -295,5 +296,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       },
     },
     nodes: nodeStatus,
+    // 服务进程占用（web / admin 各自上报，含跨进程的 web）。
+    services: readServiceUsage(getPool()),
   });
 }

@@ -43,12 +43,25 @@ interface NodeStatus {
   active_connections: number;
 }
 
+interface ServiceUsage {
+  service: string;
+  pid: number | null;
+  cpuPercent: number | null;
+  memoryBytes: number | null;
+  heapUsedBytes: number | null;
+  heapTotalBytes: number | null;
+  eventLoopLagMs: number | null;
+  uptimeSeconds: number | null;
+  reportedAt: string;
+}
+
 interface DashboardData {
   overview: { projects: number; sites: number; releases: number; disabled_sites: number };
   site_health: SiteHealth[];
   todos: { pending_pan: number; sync_errors: SyncError[]; disabled_sites: number };
   today: { downloads: { total: number; by_channel: ChannelStat[]; by_site: SiteDownloadStat[]; total_bytes: number }; redeems: { total: number; success: number; failed: number; active_batches: number }; ads: { impressions: number; clicks: number; viewable: number; ctr: string } };
   nodes: NodeStatus[];
+  services: ServiceUsage[];
 }
 
 function formatBytes(bytes: number): string {
@@ -67,6 +80,30 @@ function formatTime(ts: string | null): string {
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours} 小时前`;
   return `${Math.floor(hours / 24)} 天前`;
+}
+
+/** 上报超过 3 分钟未更新 = 该服务可能已停报。 */
+function reportedStale(ts: string): boolean {
+  const diff = Date.now() - new Date(ts).getTime();
+  return !Number.isFinite(diff) || diff > 180_000;
+}
+
+/** 秒 → 可读运行时长。 */
+function formatUptime(seconds: number | null): string {
+  if (seconds == null) return '—';
+  if (seconds < 60) return `${Math.floor(seconds)} 秒`;
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return `${mins} 分钟`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时`;
+  return `${Math.floor(hours / 24)} 天`;
+}
+
+/** CPU 占用着色：与网关节点同一套阈值（60/80）。 */
+function cpuClass(pct: number): string {
+  if (pct >= 80) return 'text-[var(--color-danger)]';
+  if (pct >= 60) return 'text-[var(--color-warning)]';
+  return 'text-[var(--color-foreground)]';
 }
 
 /** 档案式统计卡:等宽数字 + 细分隔线 + 主色竖条。 */
@@ -130,7 +167,7 @@ export function DashboardClient() {
 
   if (!data) return null;
 
-  const { overview, site_health, todos, today, nodes } = data;
+  const { overview, site_health, todos, today, nodes, services } = data;
   const todoCount = todos.pending_pan + todos.sync_errors.length + todos.disabled_sites;
   const activeSites = site_health.filter((s) => s.status === 'ACTIVE').length;
   const draftSites = site_health.filter((s) => s.status === 'DRAFT').length;
@@ -207,6 +244,62 @@ export function DashboardClient() {
           </Card>
         )}
       </div>
+
+      {services.length > 0 && (
+        <div><SectionTitle>服务进程占用 <span className="ml-2 font-data text-sm font-normal text-[var(--color-muted-foreground)]">各服务自身进程 · CPU 按核心数归一</span></SectionTitle>
+          <Card>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[var(--color-border)]">
+                  <tr className="font-data text-xs uppercase tracking-wider text-[var(--color-muted-foreground)]">
+                    <th className="pb-2 pr-4 font-medium">服务</th>
+                    <th className="pb-2 pr-4 font-medium">CPU</th>
+                    <th className="pb-2 pr-4 font-medium">内存 (RSS)</th>
+                    <th className="pb-2 pr-4 font-medium">事件循环延迟</th>
+                    <th className="pb-2 pr-4 font-medium">运行时长</th>
+                    <th className="pb-2 font-medium">上报</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {services.map((s) => (
+                    <tr key={s.service} className="border-b border-[var(--color-border)] last:border-0">
+                      <td className="py-2 pr-4">
+                        <p className="font-medium text-[var(--color-foreground)]">
+                          {s.service === 'web' ? '前台 Web' : s.service === 'admin' ? '后台 Admin' : s.service}
+                        </p>
+                        <p className="font-data text-xs text-[var(--color-muted-foreground)]">
+                          {s.pid != null ? `pid ${s.pid}` : '—'}
+                        </p>
+                      </td>
+                      <td className="py-2 pr-4">
+                        {s.cpuPercent != null ? (
+                          <span className={`font-data font-medium ${cpuClass(s.cpuPercent)}`}>{s.cpuPercent.toFixed(1)}%</span>
+                        ) : (
+                          <span className="text-xs text-[var(--color-muted-foreground)]">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-4 font-data text-[var(--color-foreground)]">
+                        {s.memoryBytes != null ? formatBytes(s.memoryBytes) : '—'}
+                      </td>
+                      <td className="py-2 pr-4 font-data text-[var(--color-foreground)]">
+                        {s.eventLoopLagMs != null ? `${s.eventLoopLagMs.toFixed(1)} ms` : '—'}
+                      </td>
+                      <td className="py-2 pr-4 font-data text-xs text-[var(--color-muted-foreground)]">
+                        {formatUptime(s.uptimeSeconds)}
+                      </td>
+                      <td className="py-2">
+                        <Badge variant={reportedStale(s.reportedAt) ? 'warning' : 'success'}>
+                          {formatTime(s.reportedAt)}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
 
       <div><SectionTitle>搜索 / SEO <span className="ml-2 font-data text-sm font-normal text-[var(--color-muted-foreground)]">站内搜索已启用 · 索引数据请前往各搜索平台查看</span></SectionTitle>
         <Card>

@@ -51,6 +51,17 @@
 | `gateway_nodes` | 网关节点（node_id、endpoint、region、weight、心跳） |
 | `gateway_metrics` | 网关指标（带宽 / 缓存命中率 / 磁盘水位 / 活跃连接 / 进程 CPU / 内存） |
 
+## 服务进程占用（`service.ts`）
+
+| 表 | 说明 |
+|----|------|
+| `service_metrics` | web / admin 自身进程水位（CPU / 内存 RSS / 堆 / 事件循环延迟 / 运行时长），**每服务只保留最新一行** |
+
+- web 与 admin 是独立进程，prom-client registry 隔离，admin 页面读不到 web 的进程指标；
+  因此每个服务把自身占用写进本表（同机直写），由 admin 统一展示。
+- 写入与读取均在 `@cncopy/observability`，读取响应为 `readServiceUsage()`。
+- 与 `gateway_metrics` 不同，本表是「当前水位」而非时间序列，无需保留策略。
+
 ## 日志与审计
 
 | 表 | 文件 | 说明 |

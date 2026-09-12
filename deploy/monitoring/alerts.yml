@@ -145,3 +145,32 @@ groups:
         annotations:
           summary: "同步队列积压"
           description: "pending/running 任务数 {{ $value }}。"
+
+      # 进程占用：web/admin 自身水位。CPU 按核心数归一（100 = 占满本机全部核心），
+      # 因此阈值取 85 与 gateway 侧 GatewayProcessCPUHigh 同口径。
+      - alert: WebAdminProcessCPUHigh
+        expr: cncopy_process_cpu_percent{job=~"web|admin"} > 85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} 进程 CPU 占用过高"
+          description: "{{ $labels.job }} 进程 CPU 占用 {{ $value }}%（按核心数归一）已持续 15 分钟，排查慢查询阻塞事件循环或同步任务。"
+
+      - alert: WebAdminProcessMemoryHigh
+        expr: process_resident_memory_bytes{job=~"web|admin"} > 1073741824
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} 进程内存占用过高"
+          description: "{{ $labels.job }} 进程常驻内存 {{ $value }} bytes，超过 1 GiB 已持续 15 分钟，排查缓存/事件缓冲是否异常增长。"
+
+      - alert: WebAdminEventLoopLagHigh
+        expr: nodejs_eventloop_lag_p99_seconds{job=~"web|admin"} > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} 事件循环延迟过高"
+          description: "{{ $labels.job }} 事件循环 P99 延迟 {{ $value }}s 持续 10 分钟：better-sqlite3 是同步单连接，慢查询会直接阻塞事件循环。"

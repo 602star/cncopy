@@ -10,7 +10,8 @@ import type Database from 'better-sqlite3';
 import { instrumentDb, reportDbSize } from './sqlite';
 import { sampleTableRows } from './tables';
 import { refreshSlowQueryThreshold } from './threshold';
-import { enableDefaultMetrics } from './process';
+import { enableDefaultMetrics, startProcessSampler } from './process';
+import { reportServiceUsage } from './usage';
 import { setAppInfo } from './appinfo';
 
 /** 后台采样间隔（毫秒）。默认 60s，可 env 覆盖。 */
@@ -52,6 +53,11 @@ export function attachObservability(
   setAppInfo(service);
 
   if (opts.enableSampling === false) return db;
+
+  // 进程占用采样 + 发布到控制库（供 admin 页面展示，含跨进程的 web）。
+  // 发布跟采样同节奏（5s），而不是观测循环的 60s：页面本身就每 5s 刷新，
+  // 60s 发布会让读数看起来已经陈旧，而且进程刚启动时要等满一分钟才有完整数据。
+  startProcessSampler(service, (stats) => reportServiceUsage(db, service, stats));
 
   const tick = async () => {
     await refreshSlowQueryThreshold(opts.readSetting);

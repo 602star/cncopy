@@ -3,6 +3,15 @@
 > 按时间倒序，主题分组。完整提交历史见 `git log`。
 > 版本沿用 `package.json` 的 `0.1.0`（V1 阶段未做语义化发版）。
 
+## 2026-09-12
+
+- **observability / admin**：后台现在能直接看到 **web / admin 自身进程的占用**（CPU / 内存 RSS / V8 堆 / 事件循环延迟 / 运行时长），「可观测性」页与控制台各新增一块展示。
+  web 与 admin 是独立 Node 进程，prom-client registry 天生隔离，admin 页面读不到 web 的进程指标；因此照搬网关节点的「同机直写」—— 每个服务把自身占用写进新表 `service_metrics`（每服务只保留最新一行，当前水位而非时间序列），admin 统一读取。
+  进程内每 5s 采样一次（仅内存读取）并以同一节奏写入，页面数据最多滞后 5 秒；首发前会跳过无采样窗口的首个样本，避免页面先显示一行「—」。
+- **observability**：新增 `cncopy_process_cpu_percent{service}`（按核心数归一 0-100，与网关节点 CPU 列同口径）；事件循环延迟直方图改为**每次读完即重置**，读数只反映最近一个采样窗口（不重置会退化成进程生命周期均值，启动尖峰会长期拉高读数）；取值不可用时写入 `NULL`，不用 0 冒充「占用为零」。
+- **db**：新增 `service_metrics` 表（迁移 `0015`）。
+- **deploy**：Grafana Business Overview 补充 web / admin 进程占用面板；RUNBOOK 新增 §15.5。
+
 ## 2026-09-11
 
 - **gateway**：新增进程运行时占用检测（CPU 占用率 / 累计 CPU 时间 / 常驻内存 RSS / goroutine / Go 堆），`/metrics` 暴露 `process_*`、`go_*` 指标及自适应状态（`cpu_throttled`、`download_concurrency_limit`）；采样与限流决策共用同一套平台实现（Windows `GetProcessTimes` + `K32GetProcessMemoryInfo`，Linux `getrusage` + `/proc/self/statm`），抓取路径零 syscall。

@@ -109,7 +109,7 @@
 | GET | `/api/dashboard` | 经营 Dashboard 聚合 KPI |
 | GET | `/api/stats` | 访问统计（`range=today|7d|30d|all|custom`） |
 | GET | `/api/metrics` | Prometheus 指标（admin 进程） |
-| GET | `/api/observability` | 进程内实时观测快照（结构化 JSON） |
+| GET | `/api/observability` | 进程内实时观测快照（结构化 JSON，另含 `services`：web / admin 自身进程占用） |
 | GET / POST | `/api/nodes` | 网关节点列表 / 新建 |
 | PATCH / DELETE | `/api/nodes/[id]` | 节点更新 / 删除 |
 | GET | `/api/nodes/[id]/metrics` | 单节点指标 |
