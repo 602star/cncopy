@@ -42,6 +42,8 @@ CREATE TABLE gateway_metrics (
   cache_hit_ratio REAL NOT NULL DEFAULT 0,
   bandwidth_usage REAL,
   disk_usage REAL,
+  cpu_percent REAL,
+  memory_bytes INTEGER,
   healthy INTEGER NOT NULL DEFAULT 1,
   reported_at INTEGER NOT NULL
 );
@@ -63,7 +65,16 @@ func TestSelfReporterUpsertsNodeAndWritesMetrics(t *testing.T) {
 	m.originBytes.Store(256)
 	m.activeDownloads.Store(2)
 
-	r := NewSelfReporter("gw-local", "127.0.0.1", db, m, t.TempDir())
+	// 采样器返回可控值,用于断言 cpu_percent / memory_bytes 真正写入。
+	proc := newProcSamplerWith(fakePlatformProcSampler{raw: platformProcSample{
+		CPUSeconds: 3.5,
+		CPUPercent: 12.5,
+		RSSBytes:   48 * 1024 * 1024,
+		RSSOK:      true,
+	}}, time.Minute)
+	proc.sample()
+
+	r := NewSelfReporter("gw-local", "127.0.0.1", db, m, t.TempDir(), proc)
 	r.Report(ctx)
 
 	// 节点 upsert 成功
@@ -83,8 +94,10 @@ func TestSelfReporterUpsertsNodeAndWritesMetrics(t *testing.T) {
 	// 指标写入成功,命中率 0.7
 	var cacheHit float64
 	var bytesSent int64
-	if err := db.QueryRow(`SELECT cache_hit_ratio, bytes_sent FROM gateway_metrics LIMIT 1`).
-		Scan(&cacheHit, &bytesSent); err != nil {
+	var cpuPercent sql.NullFloat64
+	var memoryBytes sql.NullInt64
+	if err := db.QueryRow(`SELECT cache_hit_ratio, bytes_sent, cpu_percent, memory_bytes FROM gateway_metrics LIMIT 1`).
+		Scan(&cacheHit, &bytesSent, &cpuPercent, &memoryBytes); err != nil {
 		t.Fatalf("query metrics: %v", err)
 	}
 	if cacheHit < 0.69 || cacheHit > 0.71 {
@@ -92,6 +105,12 @@ func TestSelfReporterUpsertsNodeAndWritesMetrics(t *testing.T) {
 	}
 	if bytesSent != 1024 {
 		t.Errorf("bytes_sent = %d, want 1024", bytesSent)
+	}
+	if !cpuPercent.Valid || cpuPercent.Float64 != 12.5 {
+		t.Errorf("cpu_percent = %+v, want 12.5", cpuPercent)
+	}
+	if !memoryBytes.Valid || memoryBytes.Int64 != 48*1024*1024 {
+		t.Errorf("memory_bytes = %+v, want %d", memoryBytes, 48*1024*1024)
 	}
 
 	// 再次上报应仍只有 1 行 node(upsert 而非重复插入)
@@ -109,7 +128,31 @@ func TestSelfReporterUpsertsNodeAndWritesMetrics(t *testing.T) {
 }
 
 func TestSelfReporterNilDBIsNoop(t *testing.T) {
-	r := NewSelfReporter("gw-x", "", nil, &metrics{}, t.TempDir())
+	r := NewSelfReporter("gw-x", "", nil, &metrics{}, t.TempDir(), nil)
 	// 不应 panic,不应有任何副作用。
 	r.Report(context.Background())
+}
+
+// TestSelfReporterWritesNullWhenUnavailable 平台不支持 RSS / 首采未完成时,
+// cpu_percent 与 memory_bytes 必须写 NULL,而不是用 0 冒充。
+func TestSelfReporterWritesNullWhenUnavailable(t *testing.T) {
+	db := seedNodeDB(t)
+	proc := newProcSamplerWith(fakePlatformProcSampler{raw: platformProcSample{CPUSeconds: -1, CPUPercent: -1}}, time.Minute)
+	proc.sample()
+
+	r := NewSelfReporter("gw-null", "127.0.0.1", db, &metrics{}, t.TempDir(), proc)
+	r.Report(context.Background())
+
+	var cpuPercent sql.NullFloat64
+	var memoryBytes sql.NullInt64
+	if err := db.QueryRow(`SELECT cpu_percent, memory_bytes FROM gateway_metrics LIMIT 1`).
+		Scan(&cpuPercent, &memoryBytes); err != nil {
+		t.Fatalf("query metrics: %v", err)
+	}
+	if cpuPercent.Valid {
+		t.Errorf("cpu_percent = %+v, want NULL", cpuPercent)
+	}
+	if memoryBytes.Valid {
+		t.Errorf("memory_bytes = %+v, want NULL", memoryBytes)
+	}
 }

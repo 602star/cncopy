@@ -39,6 +39,7 @@ interface NodeStatus {
   id: number; node_id: string; name: string; endpoint: string; region: string;
   enabled: boolean; last_heartbeat: string | null; healthy: boolean | null;
   disk_usage: number | null; bandwidth_usage: number | null; cache_hit_ratio: number | null;
+  cpu_percent: number | null; memory_bytes: number | null;
   active_connections: number;
 }
 
@@ -152,6 +153,8 @@ export function DashboardClient() {
     { key: 'disk', header: '磁盘', render: (n) => n.disk_usage != null ? <ProgressBar value={n.disk_usage} max={1} /> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'bandwidth', header: '带宽', render: (n) => n.bandwidth_usage != null ? <span className="font-data text-xs text-[var(--color-foreground)]">{`${(n.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'cache', header: '缓存命中', render: (n) => n.cache_hit_ratio != null ? <span className={`font-data text-xs font-medium ${n.cache_hit_ratio > 0.5 ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>{`${(n.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'cpu', header: 'CPU', render: (n) => n.cpu_percent != null ? <span className={`font-data text-xs font-medium ${n.cpu_percent >= 80 ? 'text-[var(--color-danger)]' : n.cpu_percent >= 60 ? 'text-[var(--color-warning)]' : 'text-[var(--color-foreground)]'}`}>{`${n.cpu_percent.toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'memory', header: '内存', render: (n) => n.memory_bytes != null ? <span className="font-data text-xs text-[var(--color-foreground)]">{formatBytes(n.memory_bytes)}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'connections', header: '连接', render: (n) => <span className="font-data text-[var(--color-foreground)]">{n.active_connections}</span> },
   ];
 

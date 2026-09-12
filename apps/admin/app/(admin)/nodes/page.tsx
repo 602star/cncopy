@@ -24,6 +24,8 @@ interface NodeMetric {
   cache_hit_ratio: number | null;
   active_connections: number;
   disk_usage: number | null;
+  cpu_percent: number | null;
+  memory_bytes: number | null;
   healthy: boolean;
   reported_at: string;
 }
@@ -63,6 +65,14 @@ function isOnline(n: Node): boolean {
   if (!n.enabled) return false;
   if (!n.last_heartbeat_at) return false;
   return Date.now() - new Date(n.last_heartbeat_at).getTime() < 120_000;
+}
+
+/** 内存字节数可读化(网关进程 RSS)。 */
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export default function NodesPage() {
@@ -193,6 +203,8 @@ export default function NodesPage() {
     { key: 'health', header: '状态', render: (n) => <Badge dot variant={!n.enabled ? 'default' : isOnline(n) ? 'success' : 'danger'}>{!n.enabled ? '已禁用' : isOnline(n) ? '在线' : '离线'}</Badge> },
     { key: 'bandwidth', header: '带宽', render: (n) => n.latest?.bandwidth_usage != null ? <span className="text-xs text-[var(--color-muted-foreground)]">{`${(n.latest.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'cache', header: '缓存命中', render: (n) => n.latest?.cache_hit_ratio != null ? <span className={`text-xs font-medium ${n.latest.cache_hit_ratio > 0.5 ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>{`${(n.latest.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'cpu', header: 'CPU', render: (n) => n.latest?.cpu_percent != null ? <span className={`text-xs font-medium ${n.latest.cpu_percent >= 80 ? 'text-[var(--color-danger)]' : n.latest.cpu_percent >= 60 ? 'text-[var(--color-warning)]' : 'text-[var(--color-foreground)]'}`}>{`${n.latest.cpu_percent.toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
+    { key: 'memory', header: '内存', render: (n) => n.latest?.memory_bytes != null ? <span className="text-xs text-[var(--color-foreground)]">{formatBytes(n.latest.memory_bytes)}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'weight', header: '权重', render: (n) => <span className="text-[var(--color-muted-foreground)]">{n.weight}</span> },
     {
       key: 'actions',
@@ -253,6 +265,8 @@ export default function NodesPage() {
             <Sparkline label="带宽使用率 (%)" data={history.map((m) => (m.bandwidth_usage ?? 0) * 100)} color="#2563eb" />
             <Sparkline label="缓存命中率 (%)" data={history.map((m) => (m.cache_hit_ratio ?? 0) * 100)} color="#16a34a" />
             <Sparkline label="活跃连接数" data={history.map((m) => m.active_connections)} color="#ea580c" />
+            <Sparkline label="进程 CPU 占用率 (%)" data={history.map((m) => m.cpu_percent ?? 0)} color="#dc2626" />
+            <Sparkline label="进程内存 (MB)" data={history.map((m) => (m.memory_bytes ?? 0) / (1024 * 1024))} color="#7c3aed" />
           </div>
         ) : (
           <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无指标数据</p>

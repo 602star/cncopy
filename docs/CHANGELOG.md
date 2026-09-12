@@ -3,6 +3,12 @@
 > 按时间倒序，主题分组。完整提交历史见 `git log`。
 > 版本沿用 `package.json` 的 `0.1.0`（V1 阶段未做语义化发版）。
 
+## 2026-09-11
+
+- **gateway**：新增进程运行时占用检测（CPU 占用率 / 累计 CPU 时间 / 常驻内存 RSS / goroutine / Go 堆），`/metrics` 暴露 `process_*`、`go_*` 指标及自适应状态（`cpu_throttled`、`download_concurrency_limit`）；采样与限流决策共用同一套平台实现（Windows `GetProcessTimes` + `K32GetProcessMemoryInfo`，Linux `getrusage` + `/proc/self/statm`），抓取路径零 syscall。
+- **db / admin**：`gateway_metrics` 新增 `cpu_percent` / `memory_bytes`（迁移 `0014`），同机直写与 `POST /api/router/metrics` 均写入并在取值不可用时留 `NULL`；后台节点列表新增 CPU / 内存列，指标历史弹窗新增两条趋势图，Dashboard 节点表同步展示。
+- **deploy**：监控模板补齐 `GatewayProcessCPUHigh` / `GatewayCPUThrottledLong` / `GatewayProcessMemoryHigh` 告警与 Gateway Overview 的进程 CPU/内存面板；RUNBOOK 新增 §15.4 运行时占用说明。
+
 ## 2026-09-09
 
 - **修复**：`deploy/scripts/backup.sh` 备份入口由 `backup.ts` 更正为 `backup-cli.ts`，并增加快照落盘校验，消除「退出码 0 但未产出 DB 快照」的静默失败。

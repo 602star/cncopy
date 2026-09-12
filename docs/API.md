@@ -34,7 +34,7 @@
 |------|------|------|
 | GET | `/api/metrics` | Prometheus 文本指标（web 进程） |
 | GET | `/api/router` | 网关节点调度决策（返回最优节点 endpoint） |
-| POST | `/api/router/metrics` | 网关带宽指标上报 + 节点自动注册/心跳 |
+| POST | `/api/router/metrics` | 网关带宽/资源占用指标上报 + 节点自动注册/心跳 |
 
 ## Admin 后台（需鉴权）
 

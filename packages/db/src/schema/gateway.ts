@@ -43,6 +43,10 @@ export const gatewayMetrics = sqliteTable(
     bandwidth_usage: real('bandwidth_usage'),
     /** 磁盘使用率 0-1 */
     disk_usage: real('disk_usage'),
+    /** 进程 CPU 占用率 0-100 (NULL=首采未完成或平台不支持) */
+    cpu_percent: real('cpu_percent'),
+    /** 进程常驻内存字节数 (NULL=平台不支持) */
+    memory_bytes: integer('memory_bytes', { mode: 'number' }),
     /** 是否健康 */
     healthy: integer('healthy', { mode: 'boolean' }).notNull().default(true),
     reported_at: integer('reported_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),

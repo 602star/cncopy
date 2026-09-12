@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"sync/atomic"
+	"time"
 )
 
 // metrics 网关业务指标(§22.12 / §15.2)。全部用原子计数,可并发读写。
@@ -44,8 +45,18 @@ func (c *countingWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// writePrometheus 输出 Prometheus 文本格式指标。cacheDiskRatio 为磁盘使用比例(0-1,-1 表示未知)。
-func (m *metrics) writePrometheus(w io.Writer, cacheDiskRatio float64) {
+// prometheusState 组装 /metrics 所需的运行时状态。
+// 使用结构体而非长参数列表,后续新增字段无需改动调用方。
+type prometheusState struct {
+	cacheDiskRatio   float64   // 缓存盘使用比例(0-1,-1 表示未知)
+	proc             procStats // 本进程资源占用(CPU / 内存 / goroutine)
+	concurrencyLimit int       // 下载并发上限(-1 = 不限)
+	concurrencyInUse int       // 当前已占用下载槽位
+	cpuThrottled     bool      // CPU 自适应是否处于降级状态
+}
+
+// writePrometheus 输出 Prometheus 文本格式指标。
+func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric := func(name, typ, help string, v any) {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %v\n", name, help, name, typ, name, v)
 	}
@@ -60,7 +71,7 @@ func (m *metrics) writePrometheus(w io.Writer, cacheDiskRatio float64) {
 	writeMetric("upstream_errors", "counter", "Total upstream fetch errors.", m.upstreamErrors.Load())
 	writeMetric("digest_errors", "counter", "Total digest/size verification failures.", m.digestErrors.Load())
 	writeMetric("partial_count", "gauge", "Current partial files count.", m.partialCount.Load())
-	writeMetric("cache_disk_ratio", "gauge", "Cache root filesystem usage ratio (0-1).", cacheDiskRatio)
+	writeMetric("cache_disk_ratio", "gauge", "Cache root filesystem usage ratio (0-1).", st.cacheDiskRatio)
 	writeMetric("singleflight_waiters", "gauge", "Current singleflight waiters.", m.singleflightWaiters.Load())
 	writeMetric("download_throttled_total", "counter", "Total download requests throttled.", m.downloadThrottledTotal.Load())
 	writeMetric("local_hits_total", "counter", "Total downloads served from local uploaded files.", m.localHitsTotal.Load())
@@ -72,4 +83,35 @@ func (m *metrics) writePrometheus(w io.Writer, cacheDiskRatio float64) {
 	writeMetric("hit_tracker_dropped_total", "counter", "Total hit stats dropped due to accumulator key cap.", m.hitDroppedTotal.Load())
 	writeMetric("self_report_upsert_errors_total", "counter", "Total same-host self-report node heartbeat upsert failures.", m.selfReportUpsertErrors.Load())
 	writeMetric("self_report_metrics_errors_total", "counter", "Total same-host self-report metric insert failures.", m.selfReportMetricsErrors.Load())
+
+	// ── 本进程运行时占用:这一节回答「这个进程用了多少 CPU / 内存」 ──
+	// 命名与 Node 侧 prom-client 默认指标(process_cpu_seconds_total /
+	// process_resident_memory_bytes 等)对齐,便于在 Grafana 中跨服务对照。
+	writeMetric("process_cpu_percent", "gauge", "Process CPU usage percentage over the last sample window (0-100, -1 = unknown).", st.proc.CPUPercent)
+	// counter 不能出现负值(反而会让 PromQL 的 rate/increase 异常),采样不可用时直接不输出该行。
+	if st.proc.CPUSeconds >= 0 {
+		writeMetric("process_cpu_seconds_total", "counter", "Total CPU time consumed by this process in seconds since start.", st.proc.CPUSeconds)
+	}
+	writeMetric("process_resident_memory_supported", "gauge", "1 when resident memory (RSS) sampling is supported on this platform.", boolAsFloat(st.proc.RSSAvailable))
+	if st.proc.RSSAvailable {
+		writeMetric("process_resident_memory_bytes", "gauge", "Resident memory (RSS / Windows working set) of this process in bytes.", st.proc.RSSBytes)
+	}
+	writeMetric("process_start_time_seconds", "gauge", "Start time of this process as Unix seconds.", float64(st.proc.StartTime.Unix()))
+	writeMetric("process_uptime_seconds", "gauge", "Uptime of this process in seconds.", time.Since(st.proc.StartTime).Seconds())
+	writeMetric("go_goroutines", "gauge", "Number of goroutines that currently exist.", st.proc.Goroutines)
+	writeMetric("go_memstats_heap_alloc_bytes", "gauge", "Heap bytes allocated and still in use by the Go runtime.", st.proc.HeapAllocBytes)
+	writeMetric("go_memstats_sys_bytes", "gauge", "Total bytes of memory obtained from the OS by the Go runtime.", st.proc.SysBytes)
+
+	// ── 下载并发与 CPU 自适应状态(降级时便于与 CPU 曲线对照)──
+	writeMetric("download_concurrency_limit", "gauge", "Current download concurrency limit (-1 = unlimited).", st.concurrencyLimit)
+	writeMetric("download_concurrency_in_use", "gauge", "Current in-use download concurrency slots.", st.concurrencyInUse)
+	writeMetric("cpu_throttled", "gauge", "1 when CPU adaptive throttling is engaged.", boolAsFloat(st.cpuThrottled))
+}
+
+// boolAsFloat 把布尔状态转成 Prometheus 惯例的 0/1。
+func boolAsFloat(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

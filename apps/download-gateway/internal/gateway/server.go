@@ -23,5 +23,6 @@ type server struct {
 	healthCache *healthCache     // 健康检查缓存(后台定期刷新)
 	limiter     *downloadLimiter // 下载并发限流器
 	cpuMon      *cpuMonitor      // CPU 自适应监控
+	proc        *procSampler     // 本进程资源占用采样(观测用,不参与限流决策)
 	geoip       *geoIPResolver   // 可选 GeoIP 解析器(nil=禁用国家统计)
 }

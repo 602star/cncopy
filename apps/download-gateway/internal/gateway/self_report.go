@@ -21,15 +21,18 @@ type SelfReporter struct {
 	db        *sql.DB
 	metrics   *metrics
 	cacheRoot string
+	proc      *procSampler
 }
 
 // NewSelfReporter 创建同机直写上报器。db 为控制库读写连接(ticketDB),nil 时直写禁用。
+// proc 为运行时资源占用采样器,可为 nil(此时 cpu_percent / memory_bytes 写 NULL)。
 func NewSelfReporter(
 	nodeID string,
 	endpoint string,
 	db *sql.DB,
 	m *metrics,
 	cacheRoot string,
+	proc *procSampler,
 ) *SelfReporter {
 	if endpoint == "" {
 		endpoint = "localhost"
@@ -40,6 +43,7 @@ func NewSelfReporter(
 		db:        db,
 		metrics:   m,
 		cacheRoot: cacheRoot,
+		proc:      proc,
 	}
 }
 
@@ -58,6 +62,18 @@ func (r *SelfReporter) Report(ctx context.Context) {
 	}
 
 	diskRatio, _, _ := diskUsage(r.cacheRoot)
+
+	// 运行时占用:CPU 占用率需完成首次采样(窗口基准)后才有效;
+	// 平台不支持 RSS 采样时写 NULL,而不是用 0 冒充「占用为 0」。
+	ps := r.proc.snapshot()
+	cpuPercent := sql.NullFloat64{}
+	if ps.CPUPercent >= 0 {
+		cpuPercent = sql.NullFloat64{Float64: ps.CPUPercent, Valid: true}
+	}
+	memoryBytes := sql.NullInt64{}
+	if ps.RSSAvailable {
+		memoryBytes = sql.NullInt64{Int64: int64(ps.RSSBytes), Valid: true}
+	}
 
 	now := time.Now().Unix()
 
@@ -80,14 +96,16 @@ ON CONFLICT(node_id) DO UPDATE SET
 
 	// 2) 写入指标(带宽使用率由 Router API 计算,同机直写置 NULL)
 	if _, err := r.db.ExecContext(ctx, `
-INSERT INTO gateway_metrics (node_id, bytes_sent, bytes_origin, active_connections, cache_hit_ratio, bandwidth_usage, disk_usage, healthy, reported_at)
-VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?)`,
+INSERT INTO gateway_metrics (node_id, bytes_sent, bytes_origin, active_connections, cache_hit_ratio, bandwidth_usage, disk_usage, cpu_percent, memory_bytes, healthy, reported_at)
+VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?)`,
 		r.nodeID,
 		r.metrics.clientBytes.Load(),
 		r.metrics.originBytes.Load(),
 		r.metrics.activeDownloads.Load(),
 		hitRatio,
 		diskRatio,
+		cpuPercent,
+		memoryBytes,
 		now,
 	); err != nil {
 		r.metrics.selfReportMetricsErrors.Add(1)

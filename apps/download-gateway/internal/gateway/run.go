@@ -116,20 +116,26 @@ func Run() {
 		defer gw.cpuMon.stop()
 	}
 
+	// 运行时资源占用采样(CPU / 内存 / goroutine):纯观测,不参与限流决策,
+	// 供 /metrics(Prometheus)与同机直写(admin 节点列表)使用。
+	gw.proc = newProcSampler()
+	gw.proc.start()
+	defer gw.proc.stop()
+
 	mainCtx, stopMaintenance := context.WithCancel(context.Background())
 	defer stopMaintenance()
 	go gw.maintenanceLoop(mainCtx)
 
 	// 指标上报(可选,仅当 METRICS_REPORT_URL 配置时启动)
 	if cfg.MetricsReportURL != "" {
-		reporter := NewMetricsReporter(cfg.NodeID, cfg.MetricsReportURL, gw.metrics, gw.httpClient, cfg.CacheRoot)
+		reporter := NewMetricsReporter(cfg.NodeID, cfg.MetricsReportURL, gw.metrics, gw.httpClient, cfg.CacheRoot, gw.proc)
 		go reporter.Run(mainCtx)
 	}
 
 	// 同机直写心跳/指标(默认开启;跨机部署通过 NODE_SELF_REPORT=false 关闭)。
 	// 复用 ticketDB 读写连接,使同机 gateway 稳定出现在 admin 节点列表。
 	if cfg.NodeSelfReport {
-		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.ticketDB, gw.metrics, cfg.CacheRoot)
+		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.ticketDB, gw.metrics, cfg.CacheRoot, gw.proc)
 		go selfReporter.Run(mainCtx)
 	}
 

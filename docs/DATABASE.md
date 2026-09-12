@@ -49,7 +49,7 @@
 | 表 | 说明 |
 |----|------|
 | `gateway_nodes` | 网关节点（node_id、endpoint、region、weight、心跳） |
-| `gateway_metrics` | 网关指标（带宽 / 缓存命中率 / 磁盘水位 / 活跃连接） |
+| `gateway_metrics` | 网关指标（带宽 / 缓存命中率 / 磁盘水位 / 活跃连接 / 进程 CPU / 内存） |
 
 ## 日志与审计
 

@@ -251,6 +251,8 @@ export async function GET(request: Request): Promise<NextResponse> {
       disk_usage: metric?.disk_usage ?? null,
       bandwidth_usage: metric?.bandwidth_usage ?? null,
       cache_hit_ratio: metric?.cache_hit_ratio ?? null,
+      cpu_percent: metric?.cpu_percent ?? null,
+      memory_bytes: metric?.memory_bytes ?? null,
       active_connections: metric?.active_connections ?? 0,
     };
   });

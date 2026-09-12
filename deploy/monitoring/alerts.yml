@@ -63,6 +63,33 @@ groups:
           summary: "同机节点直写指标失败"
           description: "gateway 同机直写 gateway_metrics 近 10 分钟失败 {{ $value }} 次。"
 
+      - alert: GatewayProcessCPUHigh
+        expr: process_cpu_percent > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关进程 CPU 持续高占用"
+          description: "gateway 进程 CPU={{ $value }}%,持续 10 分钟高于 85%(已超过默认降级水位 80%),下载并发可能长期处于缩减状态。"
+
+      - alert: GatewayCPUThrottledLong
+        expr: cpu_throttled == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关 CPU 自适应降级持续"
+          description: "gateway 已连续 30 分钟处于 CPU 降级状态(下载并发上限被缩减),建议扩容或排查回源/磁盘瓶颈。"
+
+      - alert: GatewayProcessMemoryHigh
+        expr: process_resident_memory_bytes > 1073741824
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关进程内存占用过高"
+          description: "gateway 进程常驻内存 {{ $value }} bytes,超过 1 GiB 已持续 15 分钟,排查缓存元数据/单飞缓冲区是否异常增长。"
+
   - name: web-admin
     rules:
       - alert: WebAdminDown

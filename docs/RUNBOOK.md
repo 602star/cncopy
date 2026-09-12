@@ -211,6 +211,35 @@
 - 留存天数默认 **90 天**,后台「设置 → 可观测性与数据留存」在线调整
   (`observability.download_event_retention_days` / `observability.download_session_retention_days`);
   env `MAINTENANCE_EVENT_RETENTION_DAYS` / `MAINTENANCE_SESSION_RETENTION_DAYS` 兜底。
+
+### 15.4 gateway 进程运行时占用(CPU / 内存)
+
+web/admin 由 `packages/observability` 提供 Node 进程默认指标;gateway 现在也暴露**进程级**占用,
+用于回答「这个进程用了多少 CPU / 内存」,并支撑 CPU 自适应限流的排障(`GET /metrics`,
+命名与 Node 侧 `process_*` 对齐,便于跨服务对照):
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `process_cpu_percent` | gauge | 采样窗口(5s)内进程 CPU 占用率 0-100(-1=尚未完成首次采样) |
+| `process_cpu_seconds_total` | counter | 进程启动以来累计 CPU 时间(秒) |
+| `process_resident_memory_bytes` | gauge | 进程常驻内存(RSS / Windows 工作集);平台不支持时不输出该行 |
+| `process_resident_memory_supported` | gauge | 1=平台支持 RSS 采样,0=不支持 |
+| `process_start_time_seconds` / `process_uptime_seconds` | gauge | 启动时间 / 运行时长 |
+| `go_goroutines` | gauge | 当前 goroutine 数 |
+| `go_memstats_heap_alloc_bytes` / `go_memstats_sys_bytes` | gauge | Go 堆占用 / 运行时向 OS 申请总量 |
+| `download_concurrency_limit` / `download_concurrency_in_use` | gauge | 下载并发上限(-1=不限)/ 已占用槽位 |
+| `cpu_throttled` | gauge | 1=CPU 自适应降级中(并发上限已缩减) |
+
+- **采样方式**:后台每 5s 一次,与限流决策共用同一套平台实现(Windows `GetProcessTimes` +
+  `K32GetProcessMemoryInfo`;Linux `getrusage` + `/proc/self/statm`)。抓取路径只读内存缓存值,
+  不做 syscall,不占用下载主路径。
+- **落库与展示**:同一份数值每 30s 随同机直写写入 `gateway_metrics.cpu_percent` /
+  `memory_bytes`,在后台「节点管理」列表(CPU / 内存 列)与「指标」历史弹窗查看趋势;
+  自动注册路径(`POST /api/router/metrics`)同样接受这两个字段,`-1` 归一为 `NULL`。
+- **CPU 归一说明**:累计 CPU 时间按 `GOMAXPROCS` 折算为 0-100%,与默认降级水位(80%)同量纲,
+  多核不会虚高。
+- **告警**:`GatewayProcessCPUHigh`(>85% 持续 10 分钟)、`GatewayCPUThrottledLong`(降级持续
+  30 分钟)、`GatewayProcessMemoryHigh`(RSS >1GiB 持续 15 分钟)。
 - 大表 `download_events` 行数由 `cncopy_sqlite_table_rows` 观测,超过 100 万行触发
   `TableRowsHigh` 告警。
 

@@ -58,7 +58,8 @@ func (s *server) readyHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]any{"status": state, "checks": checks})
 }
 
-// metricsHandler 输出 Prometheus 文本指标(§22.12)。磁盘使用率从 healthCache 读取缓存。
+// metricsHandler 输出 Prometheus 文本指标(§22.12)。磁盘使用率从 healthCache 读取缓存,
+// 运行时占用(CPU / 内存 / goroutine)来自 procSampler 的最近一次采样。
 func (s *server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	ratio := -1.0
 	if s.healthCache != nil {
@@ -66,8 +67,16 @@ func (s *server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	} else {
 		ratio, _, _ = diskUsage(s.cfg.CacheRoot)
 	}
+
+	state := prometheusState{
+		cacheDiskRatio:   ratio,
+		proc:             s.proc.snapshot(),
+		concurrencyLimit: s.limiter.capacity(),
+		concurrencyInUse: s.limiter.inUseCount(),
+		cpuThrottled:     s.cpuMon.isThrottled(),
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	s.metrics.writePrometheus(w, ratio)
+	s.metrics.writePrometheus(w, state)
 }
 
 // checkWritable 尝试在 dir 创建并删除临时文件,验证可写。

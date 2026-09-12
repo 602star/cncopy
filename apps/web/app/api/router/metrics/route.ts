@@ -18,6 +18,8 @@ export async function POST(request: Request) {
         cache_hit_ratio,
         bandwidth_usage,
         disk_usage,
+        cpu_percent,
+        memory_bytes,
         name: payloadName,
         endpoint: payloadEndpoint,
       } = body;
@@ -62,6 +64,10 @@ export async function POST(request: Request) {
         cache_hit_ratio: cache_hit_ratio ?? 0,
         bandwidth_usage: bandwidth_usage ?? null,
         disk_usage: disk_usage ?? null,
+        // 网关侧不可用时上报 -1（与 bandwidth_usage 同约定）：写 NULL，
+        // 避免把「采样未完成 / 平台不支持」当成「占用为 0」。
+        cpu_percent: typeof cpu_percent === 'number' && cpu_percent >= 0 ? cpu_percent : null,
+        memory_bytes: typeof memory_bytes === 'number' && memory_bytes >= 0 ? memory_bytes : null,
         healthy: true,
       });
 
