@@ -23,7 +23,7 @@
     "@cncopy/site-resolver": "workspace:*",
     "@cncopy/ui": "workspace:*",
     "@sentry/nextjs": "^10.71.0",
-    "next": "^16.3.1",
+    "next": "^16.3.5",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",
