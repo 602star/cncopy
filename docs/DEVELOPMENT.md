@@ -74,6 +74,8 @@ apps/download-gateway（Go）只读控制库，契约常量经 contracts/ codege
 - **单元/组件**：各包 `node --import tsx --test`；`apps/web` 用 `vitest run`（根级 `vitest.config.ts`）。
 - **覆盖率**：`pnpm --filter <pkg> test:coverage`；`apps/web` 用 `pnpm --filter @cncopy/web test:coverage`（v8 provider）。
 - **E2E**：`pnpm e2e`（`playwright.config.ts` → `e2e/*.spec.ts`），CI 经 `scripts/e2e.sh` 编排（migrate→seed→build→next start）。
+  覆盖 admin 登录/运维快照、备份导入导出、前台下载与 Host 隔离、响应式与暗色、兑换码端到端、
+  广告投放、数据统计、站点预览令牌、站点定义包导入导出。
 - **运行时验收**：`verify:m4/m5/m6/m9/backup/site-bundle` 直接读写 SQLite 做跨租户/并发/事务断言。
 
 ## 7. 新增一个 admin CRUD 资源
