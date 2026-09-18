@@ -99,7 +99,15 @@ apps/download-gateway（Go）只读控制库，契约常量经 contracts/ codege
 - 提交前至少 `pnpm lint && pnpm typecheck`；改动契约/schema 时补对应 verify。
 - 禁止提交真实 Secret；`.env` 已被 gitignore。
 
-## 9. CI
+## 9. 类型检查与自动生成文件
+
+- `next-env.d.ts` 由 Next 自动生成，**不纳入版本控制**（见 `.gitignore`）。Next 16 下
+  `next dev` 写 `.next/dev/types/...`、`next build` 写 `.next/types/...`，跟踪它会随「跑过 dev 或 build」
+  持续产生噪音 diff。首次 `next dev` / `next build` 会自动重建；缺失时 `tsc --noEmit` 仍可正常校验。
+- 站点定义包导入会把内容写入 `content/sites/<slug>/site-content.json`（产品行为）；
+  E2E 用例使用 `e2e-bundle-*` 前缀的 slug，该前缀已在 `.gitignore` 中忽略。
+
+## 10. CI
 
 GitHub Actions（`.github/workflows/ci.yml`）在 push/PR 上运行：JS（lint/typecheck/test/build + 契约 codegen 校验 + 各 verify）、
 Go（test/vet/build/coverage）、Migration smoke（migrate→seed→backup→boot+health check）、JS coverage 基线。详见 [`../README.md`](../README.md) §CI。

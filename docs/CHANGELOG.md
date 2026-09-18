@@ -5,6 +5,8 @@
 
 ## 2026-09-12
 
+- **chore**：`next-env.d.ts` 不再纳入版本控制。Next 16 下 `next dev` 写 `.next/dev/types/*`、`next build` 写 `.next/types/*`，跟踪它会随「跑过 dev 或 build」持续产生噪音 diff（历史提交中反复回退的即此项）；首次 dev/build 会自动重建，缺失时 `tsc --noEmit` 仍校验通过（已用「两个应用均无该文件」实测）。
+- **chore(ci)**：忽略 E2E 站点定义包用例写出的 `content/sites/e2e-bundle-*/` 内容目录，避免套件跑完留下未跟踪文件。
 - **test**：`apps/web` 覆盖率由「只采集」改为**设门槛**（`vitest.config.ts` 的 `coverage.thresholds`，棘轮基线取实测值略留余量），CI 该步骤去掉 `|| true`，低于基线即失败（本地已验证：门槛抬到 99% 会真实报错并退出 1）。其余包（Node 原生覆盖率）仍只采集：门槛参数需 Node ≥ 22.8，本地 Node 20 取不到同口径基线，已在 CI 与开发文档中标注收紧方式。
 - **test**：E2E 套件补齐四个此前缺失的回归面（共 11 条用例），均已在本地（Windows + 全新 `migrate`/`seed` 库、web/admin/gateway 三进程）跑通：
   - `e2e/ads-flow.spec.ts`：后台建活动 + 挂广告位 → 前台下载页真实渲染（含「广告」合规标识）→ 点击走 `/go/ad` 记录并 302 → viewable 上报 → 统计接口读到 `rendered/click/viewable` 事件（含 1s 批量 flush 的轮询等待）。用例幂等：同名活动/同广告位复用，避免重复运行产生同优先级候选导致加权轮播断言抖动。

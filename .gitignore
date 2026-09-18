@@ -10,6 +10,13 @@ build/
 .turbo/
 tsconfig.tsbuildinfo
 
+# === Next 自动生成 ===
+# next-env.d.ts 由 next dev / next build 自动写入,且 Next 16 下两者路径不同
+# (dev 写 .next/dev/types/*,build 写 .next/types/*),跟踪它会随「跑过 dev 或 build」
+# 持续产生噪音 diff。故不纳入版本控制:首次 next dev / next build 会自动重建,
+# 缺失时 tsc --noEmit 仍可正常校验(见 docs/DEVELOPMENT.md「类型检查」)。
+next-env.d.ts
+
 # === Env & secrets ===
 .env
 .env.*
@@ -54,6 +61,9 @@ apps/download-gateway/bin/
 .e2e-data/
 test-results/
 playwright-report/
+
+# E2E 站点定义包用例导入时写出的内容目录(产品行为会写 content/sites/<slug>/)。
+content/sites/e2e-bundle-*/
 
 # === IDE / OS ===
 .idea/
