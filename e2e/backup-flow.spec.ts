@@ -15,7 +15,12 @@ test.describe('运维页快照创建 / 导出 / 导入', () => {
     // --- 创建:点击「立即备份」---
     await page.getByRole('button', { name: '立即备份' }).click();
     // 创建成功后列表刷新出新行(toast 3.2s 自动消失,以列表为准)。
+    // 脏库重跑时「行可见」与「行数稳定」之间存在竞态:首行已渲染、后续行仍在
+    // 插入,此时 count() 可能拿到中间值。故用轮询断言,等列表稳定而非只读一次。
     const rows = page.locator('table tbody tr');
+    await expect
+      .poll(async () => rows.count(), { timeout: 30_000, message: '备份列表应渲染出至少一条快照' })
+      .toBeGreaterThanOrEqual(1);
     await expect(rows.first()).toBeVisible({ timeout: 30_000 });
     const createCount = await rows.count();
     expect(createCount).toBeGreaterThanOrEqual(1);
@@ -47,6 +52,9 @@ test.describe('运维页快照创建 / 导出 / 导入', () => {
       const names = await page.locator('table tbody tr td:first-child').allInnerTexts();
       expect(names.some((n) => n.startsWith('cncopy-import-'))).toBe(true);
     }).toPass({ timeout: 15_000 });
-    expect(await rows.count()).toBeGreaterThan(importCountBefore);
+    // 同样用轮询:新增行渲染完毕前 count() 可能仍是旧值。
+    await expect
+      .poll(async () => rows.count(), { timeout: 15_000, message: '导入后列表应比导入前多一行' })
+      .toBeGreaterThan(importCountBefore);
   });
 });
