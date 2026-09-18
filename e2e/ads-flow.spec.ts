@@ -94,7 +94,7 @@ test('广告:后台配置 → 前台渲染 → 点击/可见事件入库', async
     .poll(
       async () => {
         const { status, body } = await adminJson<{
-          ads: { clicks: number; viewable: number; rendered: number };
+          ads: { views: number; clicks: number; viewable: number; rendered: number };
         }>(request, 'GET', '/api/stats?range=all', cookie);
         if (status !== 200) return `HTTP ${status}`;
         const ok = body.ads.rendered > 0 && body.ads.clicks > 0 && body.ads.viewable > 0;
@@ -106,4 +106,15 @@ test('广告:后台配置 → 前台渲染 → 点击/可见事件入库', async
       },
     )
     .toBe('ok');
+
+  // --- 7. 「曝光」口径:必须等于 rendered(而非取不到的 view 事件,恒为 0) ---
+  const stats = await adminJson<{ ads: { views: number; rendered: number } }>(
+    request,
+    'GET',
+    '/api/stats?range=all',
+    cookie,
+  );
+  expect(stats.status).toBe(200);
+  expect(stats.body.ads.rendered).toBeGreaterThan(0);
+  expect(stats.body.ads.views, '曝光应等于 rendered,不得恒为 0').toBe(stats.body.ads.rendered);
 });

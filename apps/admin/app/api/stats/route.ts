@@ -220,7 +220,11 @@ export const GET = defineApi({
       trend,
       ads: {
         total: adTotal?.count ?? 0,
-        views: adMap['view'] ?? 0,
+        // 曝光 = rendered。广告事件只有 rendered / viewable / click 三种写入类型,
+        // 不存在独立的 `view` 事件,故原先取 adMap['view'] 恒为 0。
+        // 语义上「曝光(impression)」即广告被渲染出来,与 Dashboard 的
+        // 「广告展示」(apps/admin/app/api/dashboard/route.ts)取 rendered 口径一致。
+        views: adMap['rendered'] ?? 0,
         clicks: adMap['click'] ?? 0,
         viewable: adMap['viewable'] ?? 0,
         rendered: adMap['rendered'] ?? 0,
