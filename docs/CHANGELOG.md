@@ -6,6 +6,7 @@
 ## 2026-09-12
 
 - **fix(admin)**：统计页「曝光」恒为 0。`/api/stats` 取的是 `adMap['view']`，而广告事件只写入 `rendered` / `viewable` / `click` 三种类型，`view` 永远匹配不到。现改为取 `rendered`：语义上「曝光（impression）」即广告被渲染出来，与 Dashboard「广告展示」既有口径（`dashboard/route.ts` 取 `rendered`）一致。顺带该值参与 CTR 计算，此前 CTR 因分母恒为 0 而从不显示。
+- **fix(web)**：无效预览令牌仍显示「预览 · Preview」提示条。`isPreviewRequest()` 原先只判断请求头是否存在、不做签名校验，故伪造 / 过期令牌虽不切换站点（仍回落 Host 解析），提示条却会误导管理员以为看到的是预览内容。现改为复用与站点解析同一套校验（HMAC 签名 + 过期时间 + 站点存在），提示条与真实生效状态一致。
 - **test**：E2E 套件补齐四个此前缺失的回归面（共 11 条用例），均已在本地（Windows + 全新 `migrate`/`seed` 库、web/admin/gateway 三进程）跑通：
   - `e2e/ads-flow.spec.ts`：后台建活动 + 挂广告位 → 前台下载页真实渲染（含「广告」合规标识）→ 点击走 `/go/ad` 记录并 302 → viewable 上报 → 统计接口读到 `rendered/click/viewable` 事件（含 1s 批量 flush 的轮询等待）。用例幂等：同名活动/同广告位复用，避免重复运行产生同优先级候选导致加权轮播断言抖动。
   - `e2e/stats-flow.spec.ts`：统计页 KPI 与分布区块渲染、导出 CSV（`stats-YYYY-MM-DD.csv`，UTF-8 BOM + 指标行）、`/api/stats` 聚合字段结构。

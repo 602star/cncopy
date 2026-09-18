@@ -3,7 +3,7 @@ import { ADMIN_BASE_URL, WEB_BASE_URL, adminCookieHeader, adminJson, getDemoSite
 
 /**
  * 用例:站点预览令牌全链路 —— 后台为未上线站点签发令牌 → 前台按 siteId 渲染 DRAFT 站
- * → 跨页导航保持预览态 → 退出预览回到 Host 解析结果 → 伪造令牌不生效。
+ * → 跨页导航保持预览态 → 退出预览回到 Host 解析结果 → 伪造令牌不生效(站点与提示条均不切换)。
  *
  * 覆盖此前缺失的预览回归面。预览是「未上线站点交付前自检」的关键路径:
  * 既有域名(DRAFT)按 Host 访问必须 404,只有持签名令牌才能看到内容。
@@ -85,6 +85,8 @@ test.describe('站点预览令牌', () => {
     await page.goto(`${WEB_BASE_URL}/?preview=${encodeURIComponent(`${token}x`)}`);
     await expect(page.getByRole('banner').getByText('演示项目中文站').first()).toBeVisible();
     await expect(page.getByRole('banner').getByText(brand)).toHaveCount(0);
+    // 提示条同样不得出现:令牌未通过校验,提示「预览模式」会误导管理员。
+    await expect(page.getByText('预览 · Preview')).toBeHidden();
 
     // 后台预览令牌接口本身也要求登录。
     const anon = await request.post(`${ADMIN_BASE_URL}/api/preview-token`, { data: { siteId } });

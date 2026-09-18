@@ -16,21 +16,27 @@ import type { ResolvedSite } from '@cncopy/site-config';
 const PREVIEW_HEADER = 'x-cncopy-preview';
 
 /**
- * 是否为预览请求:middleware 透传的 `x-cncopy-preview` 请求头存在即视为预览态。
+ * 预览站点解析:HMAC 校验通过且站点存在时返回站点,否则 null。
  *
- * 仅做「是否存在」判断,不做密码学校验;供 SiteShell 渲染「预览模式」提示条
- * 与退出入口使用。真正的 HMAC 校验与站点解析仍由 resolvePreviewSite 完成。
+ * 未带令牌、签名不合法、已过期或站点不存在均返回 null。站点解析结果另有 15s TTL
+ * 缓存(见 @cncopy/site-resolver),故一处请求内多处调用不会重复查库。
  */
-export async function isPreviewRequest(): Promise<boolean> {
-  const h = await headers();
-  return h.get(PREVIEW_HEADER) != null;
-}
-
-async function resolvePreviewOrNull(): Promise<ResolvedSite | null> {
+const resolvePreviewOrNull = async (): Promise<ResolvedSite | null> => {
   const h = await headers();
   const token = h.get(PREVIEW_HEADER);
   if (!token) return null;
   return resolvePreviewSite(token);
+};
+
+/**
+ * 是否为预览请求:仅当请求头携带的令牌**校验通过**且站点可解析时才为真。
+ *
+ * 不能只判断「请求头是否存在」——伪造 / 过期令牌不会切换站点(站点解析会回落
+ * Host),但提示条仍会显示,误导管理员以为自己看到的是预览内容。这里复用与站点
+ * 解析同一套校验(HMAC 签名 + 过期时间 + 站点存在),保证提示条与真实生效状态一致。
+ */
+export async function isPreviewRequest(): Promise<boolean> {
+  return (await resolvePreviewOrNull()) != null;
 }
 
 export async function requirePrimarySite(): Promise<ResolvedSite> {
