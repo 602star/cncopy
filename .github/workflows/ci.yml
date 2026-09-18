@@ -21,6 +21,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Verify contract codegen up to date
         run: node scripts/codegen-contracts.mjs && git diff --exit-code -- packages/shared/src/contracts.generated.ts apps/download-gateway/internal/contract/enums.generated.go
+      - name: Verify dependency graph up to date
+        run: node scripts/dependency-graph.mjs && git diff --exit-code -- docs/DEPENDENCY_GRAPH.md
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Contract golden (TS, packages/shared ↔ contracts/*.json)

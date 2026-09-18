@@ -73,8 +73,9 @@ apps/download-gateway（Go）只读控制库，契约常量经 contracts/ codege
 
 - **单元/组件**：各包 `node --import tsx --test`；`apps/web` 用 `vitest run`（根级 `vitest.config.ts`）。
 - **覆盖率**：`pnpm --filter <pkg> test:coverage`；`apps/web` 用 `pnpm --filter @cncopy/web test:coverage`（v8 provider）。
-  - `apps/web` 已设门槛（`vitest.config.ts` 的 `coverage.thresholds`，棘轮基线，低于即 CI 失败）。
-    该基线取实测值略留余量；补了 `apps/web/lib`、`apps/web/components` 的单测后应同步上调。
+  - `apps/web` 已设门槛（`vitest.config.ts` 的 `coverage.thresholds`，低于即 CI 失败），分两层：
+    全局兜底（防整体大幅回退）+ 分目录门槛（`apps/web/lib/**`、`apps/web/components/**`，
+    单测真正能覆盖的面）。基线取实测值略留余量，补了对应目录的单测后应同步上调。
   - 其余包（node 原生 `--experimental-test-coverage`）目前**只采集不设门槛**：原生门槛参数
     `--test-coverage-lines/branches/functions` 需 Node ≥ 22.8，本地 Node 20 无法取得同口径基线。
     需要收紧时，用 CI（Node 24）一次运行的实测值给对应 `test:coverage` 脚本加参数。

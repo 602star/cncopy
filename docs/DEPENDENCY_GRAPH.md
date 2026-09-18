@@ -5,11 +5,12 @@
 
 | 包 | 依赖的内部包 |
 |---:|---|
-| @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-resolver, @cncopy/ui |
+| @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/observability, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-resolver, @cncopy/ui |
 | @cncopy/config | — |
 | @cncopy/db | @cncopy/shared |
 | @cncopy/github-sync | @cncopy/db, @cncopy/shared |
-| @cncopy/maintenance | @cncopy/db, @cncopy/shared |
+| @cncopy/maintenance | @cncopy/db, @cncopy/services, @cncopy/shared |
+| @cncopy/observability | @cncopy/db, @cncopy/shared |
 | @cncopy/seo | — |
 | @cncopy/seo-submit | @cncopy/db, @cncopy/seo, @cncopy/shared |
 | @cncopy/services | @cncopy/db, @cncopy/shared |
@@ -18,15 +19,15 @@
 | @cncopy/site-config | @cncopy/shared |
 | @cncopy/site-resolver | @cncopy/db, @cncopy/shared, @cncopy/site-config |
 | @cncopy/ui | @cncopy/shared |
-| @cncopy/web | @cncopy/config, @cncopy/db, @cncopy/seo, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-config, @cncopy/site-resolver, @cncopy/ui |
+| @cncopy/web | @cncopy/config, @cncopy/db, @cncopy/observability, @cncopy/seo, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-config, @cncopy/site-resolver, @cncopy/ui |
 
 ## 反向依赖检查
 
 **叶子包（不依赖任何内部包）**：@cncopy/config、@cncopy/seo、@cncopy/shared。
 
-**`@cncopy/shared` 消费者**：@cncopy/admin、@cncopy/db、@cncopy/github-sync、@cncopy/maintenance、@cncopy/seo-submit、@cncopy/services、@cncopy/site-bundle、@cncopy/site-config、@cncopy/site-resolver、@cncopy/ui、@cncopy/web。
+**`@cncopy/shared` 消费者**：@cncopy/admin、@cncopy/db、@cncopy/github-sync、@cncopy/maintenance、@cncopy/observability、@cncopy/seo-submit、@cncopy/services、@cncopy/site-bundle、@cncopy/site-config、@cncopy/site-resolver、@cncopy/ui、@cncopy/web。
 
 **`@cncopy/seo` 消费者**：@cncopy/seo-submit、@cncopy/web。
 
-**`@cncopy/db` 消费者**：@cncopy/admin、@cncopy/github-sync、@cncopy/maintenance、@cncopy/seo-submit、@cncopy/services、@cncopy/site-bundle、@cncopy/site-resolver、@cncopy/web。
+**`@cncopy/db` 消费者**：@cncopy/admin、@cncopy/github-sync、@cncopy/maintenance、@cncopy/observability、@cncopy/seo-submit、@cncopy/services、@cncopy/site-bundle、@cncopy/site-resolver、@cncopy/web。
 

@@ -3,20 +3,25 @@
 > 按时间倒序，主题分组。完整提交历史见 `git log`。
 > 版本沿用 `package.json` 的 `0.1.0`（V1 阶段未做语义化发版）。
 
+## 2026-09-18
+
+- **fix(admin)**：统计页「曝光」恒为 0。`/api/stats` 原先取 `adMap['view']`，但广告事件只写入 `rendered` / `viewable` / `click` 三种类型，`view` 永远匹配不到，故「曝光」恒为 0（CTR 也因分母恒为 0 而从不显示）。现改为取 `rendered`：语义上「曝光（impression）」即广告被渲染出来，与 Dashboard「广告展示」既有口径（`apps/admin/app/api/dashboard/route.ts` 取 `rendered`）一致。E2E `ads-flow` 补断言 `views == rendered`，防止再次回归。
+- **fix(web)**：无效预览令牌仍显示「预览 · Preview」提示条。`isPreviewRequest()` 原先只判断 `x-cncopy-preview` 请求头是否存在、不做签名校验，故伪造 / 过期令牌虽不切换站点（仍回落 Host 解析），提示条却会误导管理员以为看到的是预览内容。现改为复用与站点解析同一套校验（HMAC 签名 + 过期时间 + 站点存在），提示条与真实生效状态一致。E2E `preview-flow` 补断言：伪造令牌下站点与提示条均不切换。
+- **fix(db)**：去掉 `login-logs.ts` 未使用的 `like` 导入（仓库唯一一条 lint warning；模糊查询实际走 `sql` 模板）。
+- **test(e2e)**：`backup-flow` 的表格行数断言改为 `expect.poll` 轮询，消除脏库重跑时「备份列表首行已可见但后续行仍在插入」导致 `rows.count()` 拿到中间值的竞态（与业务改动无关的既有偶发）。
+- **test(e2e)**：补齐四个此前缺失的回归面（共 11 条用例），均在本地（Windows + 全新 `migrate`/`seed` 库、web/admin/gateway 三进程）跑通：
+  - `ads-flow.spec.ts`：后台建活动 + 挂广告位 → 前台下载页真实渲染（含「广告」合规标识）→ 点击走 `/go/ad` 记录并 302 → viewable 上报 → 统计接口读到 `rendered/click/viewable`（含 1s 批量 flush 的轮询等待）。用例幂等：同名活动/同广告位复用，避免重复运行产生同优先级候选导致加权轮播断言抖动。
+  - `stats-flow.spec.ts`：统计页 KPI 与分布区块渲染、导出 CSV（`stats-YYYY-MM-DD.csv`，UTF-8 BOM + 指标行）、`/api/stats` 聚合字段结构。
+  - `preview-flow.spec.ts`：未上线（DRAFT）站点按 Host 访问 404 → 后台签发预览令牌 → 前台按 siteId 渲染且跨页保持预览态 → 退出预览回落正式站 → 伪造令牌不切换站点 → 未登录不得签发令牌。
+  - `site-bundle-flow.spec.ts`：导出站点定义包 → 改写成新站导入即建站（新站默认 DRAFT）→ 重复导入冲突 409 且不重复建站 → `onConflict=update` 覆盖 → 再导出内容往返一致；未登录不得导出。
+- **test(web)**：`apps/web` 覆盖率门槛由「全局单层、基线 9%」改为**全局兜底 + 分目录门槛**。此前全局 9% 被 `web/app` 下的 SSR 页面与 route handler（由 E2E 覆盖，单测覆盖不到）稀释，等于没有约束。现按 `apps/web/lib/**`（单测真正覆盖的核心逻辑层）与 `apps/web/components/**` 分别设门槛，并补 13 条单测（`lib/format.test.ts`、`lib/observe.test.ts`）抬升基线：lib 由 18.89% → 23.45%，全局 lines 由 9.34% → 10.3%。已反向验证门槛有效（抬到 99% 时 `vitest` 退出码 1）。
+  其余包（Node 原生覆盖率）仍只采集不设门槛：门槛参数需 Node ≥ 22.8，本地 Node 20 取不到同口径基线，已在 CI 与 `DEVELOPMENT.md` 标注收紧方式。
+- **chore**：`next-env.d.ts` 不再纳入版本控制。Next 16 下 `next dev` 写 `.next/dev/types/*`、`next build` 写 `.next/types/*`，跟踪它会随「跑过 dev 或 build」持续产生噪音 diff（历史提交中反复回退的即此项）；首次 dev/build 会自动重建，缺失时 `tsc --noEmit` 仍校验通过（已用「两个应用均无该文件」实测）。
+- **chore(ci)**：忽略 E2E 站点定义包用例写出的 `content/sites/e2e-bundle-*/` 内容目录，避免套件跑完留下未跟踪文件。
+- **docs**：重新生成 `docs/DEPENDENCY_GRAPH.md`，补齐此前遗漏的 `@cncopy/observability` 包，并同步 `admin` / `maintenance` / `web` 的依赖行（该文件此前无 CI 校验，已随代码演进而漂移）。
+
 ## 2026-09-12
 
-- **fix(admin)**：统计页「曝光」恒为 0。`/api/stats` 取的是 `adMap['view']`，而广告事件只写入 `rendered` / `viewable` / `click` 三种类型，`view` 永远匹配不到。现改为取 `rendered`：语义上「曝光（impression）」即广告被渲染出来，与 Dashboard「广告展示」既有口径（`dashboard/route.ts` 取 `rendered`）一致。顺带该值参与 CTR 计算，此前 CTR 因分母恒为 0 而从不显示。
-- **fix(web)**：无效预览令牌仍显示「预览 · Preview」提示条。`isPreviewRequest()` 原先只判断请求头是否存在、不做签名校验，故伪造 / 过期令牌虽不切换站点（仍回落 Host 解析），提示条却会误导管理员以为看到的是预览内容。现改为复用与站点解析同一套校验（HMAC 签名 + 过期时间 + 站点存在），提示条与真实生效状态一致。
-- **test(e2e)**：`backup-flow` 的表格行数断言改为轮询，消除脏库重跑时「首行已可见但 `count()` 仍为中间值」的竞态（与业务改动无关的既有偶发）。
-- **test**：E2E 套件补齐四个此前缺失的回归面（共 11 条用例），均已在本地（Windows + 全新 `migrate`/`seed` 库、web/admin/gateway 三进程）跑通：
-  - `e2e/ads-flow.spec.ts`：后台建活动 + 挂广告位 → 前台下载页真实渲染（含「广告」合规标识）→ 点击走 `/go/ad` 记录并 302 → viewable 上报 → 统计接口读到 `rendered/click/viewable` 事件（含 1s 批量 flush 的轮询等待）。用例幂等：同名活动/同广告位复用，避免重复运行产生同优先级候选导致加权轮播断言抖动。
-  - `e2e/stats-flow.spec.ts`：统计页 KPI 与分布区块渲染、导出 CSV（`stats-YYYY-MM-DD.csv`，UTF-8 BOM + 指标行）、`/api/stats` 聚合字段结构。
-  - `e2e/preview-flow.spec.ts`：未上线（DRAFT）站点按 Host 访问 404 → 后台签发预览令牌 → 前台按 siteId 渲染且跨页保持预览态 → 退出预览回落正式站 → 伪造令牌不切换站点 → 未登录不得签发令牌。
-  - `e2e/site-bundle-flow.spec.ts`：导出站点定义包 → 改写成新站导入即建站（新站默认 DRAFT）→ 重复导入冲突 409 且不重复建站 → `onConflict=update` 覆盖 → 再导出内容往返一致；未登录不得导出。
-- **test**：`apps/web` 覆盖率由「只采集」改为**设门槛**（`vitest.config.ts` 的 `coverage.thresholds`，棘轮基线取实测值略留余量），CI 该步骤去掉 `|| true`，低于基线即失败（本地已验证：门槛抬到 99% 会真实报错并退出 1）。其余包（Node 原生覆盖率）仍只采集：门槛参数需 Node ≥ 22.8，本地 Node 20 取不到同口径基线，已在 CI 与开发文档中标注收紧方式。
-- **chore**：`next-env.d.ts` 不再纳入版本控制。Next 16 下 `next dev` 写 `.next/dev/types/*`、`next build` 写 `.next/types/*`，跟踪它会随「跑过 dev 或 build」持续产生噪音 diff（历史提交中反复回退的即此项）；首次 dev/build 会自动重建，缺失时 `tsc --noEmit` 仍校验通过（已用「两个应用均无该文件」实测）。
-- **fix(db)**：去掉 `login-logs.ts` 未使用的 `like` 导入（唯一一条 lint warning；模糊查询实际走 `sql` 模板）。
-- **chore(ci)**：忽略 E2E 站点定义包用例写出的 `content/sites/e2e-bundle-*/` 内容目录，避免套件跑完留下未跟踪文件。
 - **observability / admin**：后台现在能直接看到 **web / admin 自身进程的占用**（CPU / 内存 RSS / V8 堆 / 事件循环延迟 / 运行时长），「可观测性」页与控制台各新增一块展示。
   web 与 admin 是独立 Node 进程，prom-client registry 天生隔离，admin 页面读不到 web 的进程指标；因此照搬网关节点的「同机直写」—— 每个服务把自身占用写进新表 `service_metrics`（每服务只保留最新一行，当前水位而非时间序列），admin 统一读取。
   进程内每 5s 采样一次（仅内存读取）并以同一节奏写入，页面数据最多滞后 5 秒；首发前会跳过无采样窗口的首个样本，避免页面先显示一行「—」。
