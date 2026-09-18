@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, like, lte, sql, loginLogs } from './index';
+import { and, count, desc, eq, gte, lte, sql, loginLogs } from './index';
 import type { Db } from './client';
 
 /**
