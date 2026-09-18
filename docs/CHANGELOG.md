@@ -5,6 +5,7 @@
 
 ## 2026-09-12
 
+- **test**：`apps/web` 覆盖率由「只采集」改为**设门槛**（`vitest.config.ts` 的 `coverage.thresholds`，棘轮基线取实测值略留余量），CI 该步骤去掉 `|| true`，低于基线即失败（本地已验证：门槛抬到 99% 会真实报错并退出 1）。其余包（Node 原生覆盖率）仍只采集：门槛参数需 Node ≥ 22.8，本地 Node 20 取不到同口径基线，已在 CI 与开发文档中标注收紧方式。
 - **test**：E2E 套件补齐四个此前缺失的回归面（共 11 条用例），均已在本地（Windows + 全新 `migrate`/`seed` 库、web/admin/gateway 三进程）跑通：
   - `e2e/ads-flow.spec.ts`：后台建活动 + 挂广告位 → 前台下载页真实渲染（含「广告」合规标识）→ 点击走 `/go/ad` 记录并 302 → viewable 上报 → 统计接口读到 `rendered/click/viewable` 事件（含 1s 批量 flush 的轮询等待）。用例幂等：同名活动/同广告位复用，避免重复运行产生同优先级候选导致加权轮播断言抖动。
   - `e2e/stats-flow.spec.ts`：统计页 KPI 与分布区块渲染、导出 CSV（`stats-YYYY-MM-DD.csv`，UTF-8 BOM + 指标行）、`/api/stats` 聚合字段结构。

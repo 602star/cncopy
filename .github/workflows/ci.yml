@@ -97,7 +97,7 @@ jobs:
           SESSION_SECRET: smoke-secret
 
   coverage-js:
-    name: JS coverage baseline (Node 24 native)
+    name: JS coverage (web gated)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -109,9 +109,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # 覆盖率基线（不设门槛）：用 Node 24 原生 --experimental-test-coverage。
-      # 各包 test:coverage 已内置该 flag（本地 Node 20 不支持，仅 CI 采集）。
-      - name: Coverage (packages / admin / workers)
+      # 各包（node 原生 --experimental-test-coverage）目前只采集、不设门槛：
+      # 门槛参数 --test-coverage-lines/branches/functions 需 Node >= 22.8，
+      # 本地 Node 20 取不到同口径基线，故先保留 `|| true` 避免误红；
+      # 需要收紧时，用本 job 一次运行的实测值给对应 test:coverage 加参数并去掉 `|| true`。
+      # （各包 test:coverage 已内置 --experimental-test-coverage 该 flag。）
+      - name: Coverage (packages / admin / workers, collect only)
         run: |
           for pkg in @cncopy/shared @cncopy/db @cncopy/services @cncopy/seo @cncopy/observability @cncopy/site-bundle @cncopy/admin @cncopy/github-sync @cncopy/maintenance @cncopy/seo-submit; do
             echo "== $pkg =="
@@ -120,8 +123,9 @@ jobs:
       # apps/web 用 vitest 体系，覆盖走 @vitest/coverage-v8（与 node 原生不同，
       # 故在循环外单独执行）。provider 为仓库根 devDependency，pnpm 严格隔离下
       # 从 web cwd 运行 vitest 才能解析到它。
-      - name: Coverage (web, vitest/v8)
-        run: pnpm --filter @cncopy/web test:coverage || true
+      # 不加 `|| true`：vitest.config.ts 已配 coverage.thresholds，低于即失败（真实门槛）。
+      - name: Coverage (web, vitest/v8, thresholds enforced)
+        run: pnpm --filter @cncopy/web test:coverage
 
   e2e:
     name: E2E (Playwright)

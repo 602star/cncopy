@@ -24,14 +24,26 @@ export default defineConfig({
     setupFiles: [here('./vitest.setup.ts')],
     include: [here('./apps/web/**/*.test.{ts,tsx}')],
     exclude: ['**/node_modules/**', '**/.next/**', '**/dist/**'],
-    // 覆盖率基线（不设门槛）：apps/web 用户端源码纳入统计。
+    // 覆盖率基线（含门槛）：apps/web 用户端源码纳入统计。
     // provider=v8 需要 devDependency @vitest/coverage-v8（提升到仓库根，
     // pnpm 严格隔离下从 web cwd 运行 vitest 才能解析到该 provider）。
     // include/exclude 用相对仓库根的 glob（根由 test.root 锚定到仓库根）。
+    //
+    // thresholds = 棘轮基线：取 2026-09-12 实测值（lines/statements 9.34%、
+    // functions 40.83%、branches 55.12%）略留余量后固定，低于即失败，
+    // 防止「加了未覆盖的源码 / 删了测试」这类静默回退。新增测试后应同步上调。
+    // 现状说明：分母包含大量 SSR 页面与 route handler（由 E2E 覆盖，单测覆盖不到），
+    // 整体百分比天然偏低；要提升门槛应优先补 apps/web/lib 与 components 的单测。
     coverage: {
       provider: 'v8',
       reporter: ['text', 'text-summary'],
       include: ['apps/web/**/*.{ts,tsx}'],
+      thresholds: {
+        lines: 9,
+        statements: 9,
+        functions: 38,
+        branches: 52,
+      },
       exclude: [
         '**/node_modules/**',
         '**/.next/**',
