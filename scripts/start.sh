@@ -39,6 +39,9 @@ if [ ! -d node_modules ]; then
   pnpm install
 fi
 
+# ---- 检查当前 Node 版本对应的 SQLite 原生模块 ----
+node scripts/ensure-native.mjs
+
 # ---- 首次运行: 数据库迁移 + seed ----
 if [ ! -f data/cncopy.db ]; then
   info "First run — initializing database..."

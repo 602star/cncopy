@@ -22,7 +22,8 @@ function resolveContentRoot(): string {
     path.join(process.cwd(), '..', 'content', 'sites'),
   ];
   for (const c of candidates) {
-    if (existsSync(c)) return c;
+    // Runtime mount discovery; content is explicitly copied by prepare-standalone.
+    if (existsSync(/* turbopackIgnore: true */ c)) return c;
   }
   return path.join(process.cwd(), '..', '..', 'content', 'sites');
 }

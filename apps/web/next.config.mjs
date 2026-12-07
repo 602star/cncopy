@@ -1,8 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import { withSentryConfig } from '@sentry/nextjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // Trace workspace dependencies outside apps/<name>.
+  outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   transpilePackages: ['@cncopy/shared', '@cncopy/db', '@cncopy/ui'],
 };
 

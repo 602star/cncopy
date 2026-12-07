@@ -8,7 +8,7 @@
 #   docker compose --profile core up -d
 #   docker compose --profile core --profile download up -d
 #
-# 数据层为单文件 SQLite(/data/cncopy.db),以 bind mount ../../data:/data 共享;单节点部署。
+# 数据层为单文件 SQLite(/data/cncopy.db),以 bind mount ${CNCOPY_DATA_DIR:-../../data}:/data 共享;单节点部署。
 # migrate 为一次性服务:已有 migration 时幂等跳过;新增 migration 后需
 #   docker compose up --force-recreate migrate  再拉起服务。
 # 各服务 env_file 可选加载仓库根 .env(不存在时跳过),DATABASE_URL 有容器内默认值。
@@ -24,8 +24,10 @@ services:
         required: false
     environment:
       DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
     volumes:
-      - ../../data:/data
+      - ${CNCOPY_DATA_DIR:-../../data}:/data
+      - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content
 
   # 平台级维护 Worker：常驻循环，定期清理过期数据 / 轮转审计日志 / 自动备份。
   # 与 web/admin 共享同一 SQLite（root 写入，同 migrate 权限模型）。
@@ -39,11 +41,13 @@ services:
         required: false
     environment:
       DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
       # 覆盖 Dockerfile 默认值（两种方式均可，此处显式声明便于集中调整）。
       MAINTENANCE_INTERVAL_MS: "300000"
     user: "0:0"
     volumes:
-      - ../../data:/data
+      - ${CNCOPY_DATA_DIR:-../../data}:/data
+      - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -58,10 +62,12 @@ services:
         required: false
     environment:
       DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
     # 覆盖 Dockerfile 的 nextjs(uid 1001)为 root,便于与 migrate(root)共享 SQLite 文件写入。
     user: "0:0"
     volumes:
-      - ../../data:/data
+      - ${CNCOPY_DATA_DIR:-../../data}:/data
+      - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content:ro
     ports:
       - "3000:3000"
     depends_on:
@@ -78,10 +84,12 @@ services:
         required: false
     environment:
       DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
     # 覆盖 Dockerfile 的 nextjs(uid 1001)为 root,便于与 migrate(root)共享 SQLite 文件写入。
     user: "0:0"
     volumes:
-      - ../../data:/data
+      - ${CNCOPY_DATA_DIR:-../../data}:/data
+      - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content
     ports:
       - "3001:3001"
     depends_on:
@@ -100,6 +108,7 @@ services:
       GATEWAY_PORT: "8080"
       # 共享 core profile 的 SQLite 控制库(repo 只读 _query_only=1 + 事件连接读写)。
       GATEWAY_DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
       # 本地开发默认值;生产必须替换为强随机值(与 web 共用同一签名密钥)。
       TICKET_SIGNING_SECRET: dev-ticket-signing-secret
       TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
@@ -110,7 +119,7 @@ services:
       GEOIP_CITY_DB: /data/GeoLite2-City.mmdb
       GEOIP_ASN_DB: /data/GeoLite2-ASN.mmdb
     volumes:
-      - ../../data:/data
+      - ${CNCOPY_DATA_DIR:-../../data}:/data
       - gateway-cache:/var/cache/release-gateway
     ports:
       - "8080:8080"

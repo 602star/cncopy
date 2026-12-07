@@ -7,6 +7,8 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages ./packages
+COPY workers ./workers
+COPY content ./content
 COPY apps ./apps
 RUN pnpm install --frozen-lockfile
 

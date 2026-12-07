@@ -7,6 +7,7 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages ./packages
+COPY workers ./workers
 COPY apps/web ./apps/web
 COPY apps/admin ./apps/admin
 RUN pnpm install --frozen-lockfile
@@ -15,19 +16,24 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/packages ./packages
+COPY --from=deps /app/workers ./workers
 COPY --from=deps /app/apps ./apps
 COPY package.json pnpm-workspace.yaml turbo.json tsconfig.base.json ./
-RUN pnpm --filter @cncopy/web build
+COPY content ./content
+COPY scripts/prepare-standalone.mjs ./scripts/prepare-standalone.mjs
+RUN pnpm --filter @cncopy/web build \
+  && node scripts/prepare-standalone.mjs web
 
 # --- runner: standalone output ---
 FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+ENV DATABASE_URL=file:/data/cncopy.db
+ENV UPLOAD_ROOT=/data/uploads
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
-COPY --from=build /app/apps/web/public ./apps/web/public
 COPY --from=build /app/apps/web/.next/standalone ./
-COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
+RUN mkdir -p /data/uploads && chown -R nextjs:nodejs /data /app/content
 USER nextjs
 EXPOSE 3000
 ENV PORT=3000

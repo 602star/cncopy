@@ -12,13 +12,14 @@
     }
   },
   "scripts": {
-    "dev": "turbo dev",
+    "dev": "node scripts/ensure-native.mjs && turbo dev",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "test": "turbo test",
     "e2e": "playwright test",
     "e2e:install": "playwright install --with-deps chromium",
+    "verify:standalone": "pnpm --filter @cncopy/web build && pnpm --filter @cncopy/admin build && node scripts/smoke-standalone.mjs",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "codegen:contracts": "node scripts/codegen-contracts.mjs",
     "site:export": "pnpm --filter @cncopy/site-bundle site:export --",

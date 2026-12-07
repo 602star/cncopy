@@ -76,6 +76,10 @@ pnpm --filter @cncopy/db seed
 pnpm dev
 ```
 
+`pnpm dev` 和一键启动脚本会实际打开内存 SQLite 检查原生模块。切换 Node.js
+版本导致 `NODE_MODULE_VERSION` 不匹配时，会自动执行 `pnpm -r rebuild better-sqlite3`
+并重新检查；修复失败会显示错误并停止启动。
+
 启动后健康检查:
 
 - Web:`GET http://localhost:3000/api/health`
@@ -144,14 +148,32 @@ bash deploy/scripts/stop-services.sh     # 停止
 
 ```bash
 # 核心服务 (migrate + web + admin + maintenance)
-docker compose --profile core up -d
+docker compose -f deploy/docker-compose/compose.yml --profile core up -d --build
 
 # 含下载网关
-docker compose --profile core --profile download up -d
+docker compose -f deploy/docker-compose/compose.yml --profile core --profile download up -d --build
 ```
 
 `core` profile 内置 `maintenance` 维护 Worker（常驻循环，默认每 5 分钟一轮），
 负责过期数据清理、审计日志轮转、过期兑换码禁用、定时备份等后台任务，无需单独启动。
+
+Docker 中数据库固定为 `/data/cncopy.db`，Admin 上传和 Gateway 读取均使用
+`/data/uploads`，对应宿主机仓库的 `data/`。站点内容共享挂载到 `/app/content`，
+对应仓库的 `content/`；Web 只读，Admin 写入的文件副本在容器重建后仍保留。
+可通过 `CNCOPY_DATA_DIR`、`CNCOPY_CONTENT_DIR` 指定宿主机绝对目录；自定义内容目录
+首次使用前需复制仓库 `content/` 的内容。直接运行镜像时，内置内容仍可用。
+
+Web/Admin 镜像使用完整 monorepo 依赖构建，并通过
+`scripts/prepare-standalone.mjs` 组装独立运行目录：包括 `server.js`、追踪依赖、
+`public`、`.next/static`、站点内容和仓库根标记。构建会检查 SQLite 原生模块、
+后台 GeoIP 数据及邮件运行文件是否存在。
+
+验证方式：
+
+- `pnpm verify:standalone`：构建两应用，在源码目录外使用临时数据库验证独立运行、登录、内容和静态资源。
+- `bash deploy/scripts/smoke-docker.sh`：Linux 上构建全部镜像，以临时数据验证迁移、上传目录互通、内容持久化及容器重建；需要 Docker Compose、Node.js 24 和空闲的 3000/3001/8080 端口。
+
+上述两项已接入 CI。Docker 冒烟脚本保留临时目录用于排错，不使用工作数据库。
 
 ## 环境变量
 

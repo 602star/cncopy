@@ -47,6 +47,13 @@ if not exist node_modules (
     )
 )
 
+rem ---- verify native SQLite binding before migration ----
+node scripts/ensure-native.mjs
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
+
 rem ---- first run: migrate + seed ----
 if not exist data\cncopy.db (
     echo  [INIT] first run, running db migration ...
@@ -58,6 +65,10 @@ if not exist data\cncopy.db (
     )
     echo  [INIT] seeding demo data ...
     call pnpm --filter @cncopy/db seed
+    if errorlevel 1 (
+        pause
+        exit /b 1
+    )
 )
 
 rem ---- build Go gateway (每次都重新编译;Go 增量缓存下通常 1-2 秒) ----

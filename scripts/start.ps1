@@ -31,12 +31,12 @@ foreach ($port in @(3000, 3001, 8080)) {
     $conn = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
     if ($conn) {
         $pids = $conn.OwningProcess | Sort-Object -Unique
-        foreach ($pid in $pids) {
+        foreach ($listenerProcessId in $pids) {
             try {
-                Stop-Process -Id $pid -Force -ErrorAction Stop
-                Write-Host "    Killed leftover PID $pid on port $port"
+                Stop-Process -Id $listenerProcessId -Force -ErrorAction Stop
+                Write-Host "    Killed leftover PID $listenerProcessId on port $port"
             } catch {
-                Write-Host "    Could not kill PID $pid on port $port (may need admin)"
+                Write-Host "    Could not kill PID $listenerProcessId on port $port (may need admin)"
             }
         }
     }
@@ -61,6 +61,10 @@ if (-not (Test-Path "node_modules")) {
     }
 }
 
+# Check native dependencies before migration as well as service startup.
+node scripts/ensure-native.mjs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 # ---- First run: migrate + seed ----
 if (-not (Test-Path "data\cncopy.db")) {
     Write-Host " [INIT] First run, running database migration..." -ForegroundColor Yellow
@@ -78,6 +82,7 @@ if (-not (Test-Path "data\cncopy.db")) {
     
     Write-Host " [INIT] Seeding demo data..." -ForegroundColor Yellow
     pnpm --filter @cncopy/db seed
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 # ---- Build Go gateway (每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
@@ -122,6 +127,7 @@ $turboJob = Start-Job -ScriptBlock {
     Set-Location -LiteralPath $repoRoot
     $env:DATABASE_URL = "file:./data/cncopy.db"
     pnpm dev 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "pnpm dev exited with code $LASTEXITCODE" }
 } -ArgumentList $RepoRoot
 
 # Start Go gateway
@@ -141,6 +147,7 @@ $env:TICKET_SIGNING_SECRET = (($secretLine -replace '^\s*TICKET_SIGNING_SECRET\s
         $env:GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS = "true"
         New-Item -ItemType Directory -Force -Path $env:CACHE_ROOT | Out-Null
         .\apps\download-gateway\bin\gateway.exe 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "Gateway exited with code $LASTEXITCODE" }
     } -ArgumentList $RepoRoot
 }
 
@@ -149,10 +156,16 @@ Write-Host " Press Ctrl+C to stop all services..." -ForegroundColor Yellow
 # Wait for user to press Ctrl+C
 try {
     while ($true) {
-        Receive-Job -Job $turboJob -ErrorAction SilentlyContinue | Out-Null
-        if ($turboJob.State -eq "Failed") {
-            Write-Host " [ERROR] Turbo dev failed!" -ForegroundColor Red
-            Receive-Job -Job $turboJob | Write-Host -ForegroundColor Red
+        Receive-Job -Job $turboJob -ErrorAction Continue | Write-Host
+        if ($GatewayBuilt) {
+            Receive-Job -Job $gwJob -ErrorAction Continue | Write-Host
+        }
+        if ($turboJob.State -in @("Failed", "Completed", "Stopped")) {
+            Write-Host " [ERROR] Web/admin stopped. See startup output above." -ForegroundColor Red
+            break
+        }
+        if ($GatewayBuilt -and $gwJob.State -in @("Failed", "Completed", "Stopped")) {
+            Write-Host " [ERROR] Gateway stopped. See startup output above." -ForegroundColor Red
             break
         }
         Start-Sleep -Seconds 2

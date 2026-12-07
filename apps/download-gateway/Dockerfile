@@ -16,7 +16,6 @@ RUN apk add --no-cache ca-certificates
 WORKDIR /app
 COPY --from=build /out/gateway ./
 # 手动上传资产根目录(默认 ./data/uploads,须与 SQLite 控制库同机;部署时挂载持久卷)
-ENV UPLOAD_ROOT=/app/data/uploads
-VOLUME ["/app/data/uploads"]
+ENV UPLOAD_ROOT=/data/uploads
 EXPOSE 8080
 ENTRYPOINT ["/app/gateway"]

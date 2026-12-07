@@ -187,7 +187,8 @@ export function reportDbSize(service: string, mainPath: string): void {
   ];
   for (const [tag, p] of files) {
     try {
-      const st = statSync(p);
+      // Runtime database files are mounted data, never deployment assets.
+      const st = statSync(/* turbopackIgnore: true */ p);
       if (st.isFile()) dbSizeBytes.set({ service, file: tag }, st.size);
     } catch {
       dbSizeBytes.set({ service, file: tag }, 0);
