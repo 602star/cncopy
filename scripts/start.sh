@@ -100,7 +100,7 @@ if [ "$GATEWAY_BUILT" = true ]; then
   export GATEWAY_PORT="${GATEWAY_PORT:-8080}"
   export GATEWAY_DATABASE_URL="${GATEWAY_DATABASE_URL:-file:./data/cncopy.db}"
 TICKET_SIGNING_SECRET_FROM_ENV="$(awk -F= '/^[[:space:]]*TICKET_SIGNING_SECRET[[:space:]]*=/{sub(/[[:space:]]*#.*/,"",$2); gsub(/[[:space:]]/,"",$2); print $2; exit}' .env)"
-export TICKET_SIGNING_SECRET="${TICKET_SIGNING_SECRET_FROM_ENV:-$TICKET_SIGNING_SECRET}"
+export TICKET_SIGNING_SECRET="${TICKET_SIGNING_SECRET_FROM_ENV:-${TICKET_SIGNING_SECRET:-}}"
   export CACHE_ROOT="${CACHE_ROOT:-/tmp/gateway-cache}"
   export CACHE_META_DB="${CACHE_META_DB:-/tmp/gateway-cache/cache.db}"
   export TRUSTED_GITHUB_HOSTS="${TRUSTED_GITHUB_HOSTS:-github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com}"
