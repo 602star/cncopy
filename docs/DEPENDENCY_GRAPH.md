@@ -8,7 +8,7 @@
 | @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/observability, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-resolver, @cncopy/ui |
 | @cncopy/config | — |
 | @cncopy/db | @cncopy/shared |
-| @cncopy/github-sync | @cncopy/db, @cncopy/shared |
+| @cncopy/github-sync | @cncopy/db, @cncopy/seo-submit, @cncopy/shared |
 | @cncopy/maintenance | @cncopy/db, @cncopy/services, @cncopy/shared |
 | @cncopy/observability | @cncopy/db, @cncopy/shared |
 | @cncopy/seo | — |

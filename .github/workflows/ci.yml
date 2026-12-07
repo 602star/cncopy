@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
 
 jobs:
@@ -32,7 +32,22 @@ jobs:
       - run: pnpm --filter @cncopy/services verify:m6
       - run: pnpm --filter @cncopy/services verify:m9
       - run: pnpm --filter @cncopy/db verify:backup
+      - run: pnpm --filter @cncopy/site-bundle verify:site-bundle
       - run: pnpm build
+      - name: Verify isolated standalone artifacts
+        run: node scripts/smoke-standalone.mjs
+
+  docker:
+    name: Docker images and persistent directories
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build images and verify shared data, content and uploads
+        run: bash deploy/scripts/smoke-docker.sh
 
   go:
     name: Go (test / vet / build)

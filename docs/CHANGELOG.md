@@ -3,6 +3,12 @@
 > 按时间倒序，主题分组。完整提交历史见 `git log`。
 > 版本沿用 `package.json` 的 `0.1.0`（V1 阶段未做语义化发版）。
 
+## 2026-12-07
+
+- **feat(seo-submit / github-sync)**：打通 Release 同步后的自动 SEO 推送。将 `workers/seo-submit` 执行逻辑抽离为 `runner.ts`（`submitProjectReleases` / `submitAllActiveSites`，按 `published_at` 倒序取最新 10 条公开 Release），并在 `syncProject` 有新增/更新写入时 best-effort 调用 `submitProjectReleases`（未配置 `INDEXNOW_KEY` 时静默跳过），自动同步与后台手动同步均生效；补齐 3 条 runner 单元测试，并更新 `docs/DEPENDENCY_GRAPH.md`。
+- **ci**：补齐 `master` 分支触发；接入 `@cncopy/site-bundle` 的 `verify:site-bundle` 验收、standalone 独立产物冒烟测试（`smoke-standalone.mjs`）以及 Docker 镜像与持久化目录冒烟测试（`deploy/scripts/smoke-docker.sh`）。
+- **build / deploy**：完善 Web/Admin standalone 独立产物组装（`scripts/prepare-standalone.mjs`）、原生模块自检与自动重编（`scripts/ensure-native.mjs`）及 Docker Compose 持久化目录映射（`/data`、`/app/content`、`/data/uploads`）。
+
 ## 2026-09-18
 
 - **fix(admin)**：统计页「曝光」恒为 0。`/api/stats` 原先取 `adMap['view']`，但广告事件只写入 `rendered` / `viewable` / `click` 三种类型，`view` 永远匹配不到，故「曝光」恒为 0（CTR 也因分母恒为 0 而从不显示）。现改为取 `rendered`：语义上「曝光（impression）」即广告被渲染出来，与 Dashboard「广告展示」既有口径（`apps/admin/app/api/dashboard/route.ts` 取 `rendered`）一致。E2E `ads-flow` 补断言 `views == rendered`，防止再次回归。

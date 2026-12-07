@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",
+    "@cncopy/seo-submit": "workspace:*",
     "@cncopy/shared": "workspace:*",
     "zod": "^4.4.3"
   },

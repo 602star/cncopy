@@ -13,6 +13,7 @@ import {
 } from '@cncopy/db';
 import type { Db } from '@cncopy/db';
 import { isDownloadableAsset } from '@cncopy/shared/asset-classifier';
+import { submitProjectReleases } from '@cncopy/seo-submit';
 import { computeReleaseStatus, planSync } from './plan';
 import { listReleases } from './github';
 
@@ -346,6 +347,15 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
         github_last_modified: outcome.lastModified,
       })
       .where(eq(projects.id, project.id));
+
+    // 4) 有新增/更新写入时，best-effort 推送最新 Release URL 到 IndexNow（未配 INDEXNOW_KEY 时静默跳过）。
+    if (writes > 0) {
+      try {
+        await submitProjectReleases(db, project.id);
+      } catch {
+        // best-effort：SEO 推送失败不影响主同步结果
+      }
+    }
 
     return {
       kind: 'ok',
