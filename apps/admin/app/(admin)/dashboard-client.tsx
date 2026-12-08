@@ -17,6 +17,7 @@ interface SiteHealth {
   status: string; project_name: string | null; project_status: string | null;
   last_sync_at: string | null; sync_status: string | null; consecutive_failures: number;
   last_error: string | null; release_count: number; sync_ok: boolean; has_releases: boolean;
+  issues?: Array<{ label: string; href: string }>;
 }
 
 interface SyncError {
@@ -180,7 +181,36 @@ export function DashboardClient() {
     { key: 'release_count', header: 'Release', render: (s) => <Badge variant={s.has_releases ? 'success' : 'default'}>{s.has_releases ? String(s.release_count) : '无'}</Badge> },
     { key: 'sync', header: '同步', render: (s) => <Badge dot variant={s.sync_ok ? 'success' : 'danger'}>{s.sync_status === 'error' ? '异常' : s.last_sync_at ? formatTime(s.last_sync_at) : '未同步'}</Badge> },
     { key: 'status', header: '状态', render: (s) => <Badge variant={s.status === 'ACTIVE' ? 'success' : s.status === 'DRAFT' ? 'warning' : 'danger'}>{s.status}</Badge> },
-    { key: 'health', header: '健康', render: (s) => s.status === 'DRAFT' ? <span className="text-xs text-[var(--color-muted-foreground)]">未上线</span> : s.sync_ok && s.has_releases ? <span className="inline-flex items-center gap-1 text-xs text-[var(--color-success)]"><CheckCircleIcon className="h-3.5 w-3.5" />正常</span> : <span className="inline-flex items-center gap-1 text-xs text-[var(--color-warning)]"><AlertIcon className="h-3.5 w-3.5" />注意</span> },
+    {
+      key: 'health',
+      header: '健康巡检',
+      render: (s) => {
+        const issues = s.issues ?? [];
+        if (issues.length === 0) {
+          return s.status === 'DRAFT' ? (
+            <span className="text-xs text-[var(--color-muted-foreground)]">未上线</span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--color-success)]">
+              <CheckCircleIcon className="h-3.5 w-3.5" />正常
+            </span>
+          );
+        }
+        return (
+          <div className="flex flex-wrap gap-1">
+            {issues.map((item) => (
+              <a
+                key={item.label}
+                href={item.href}
+                className="inline-flex items-center gap-0.5 rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-warning-soft-foreground)] no-underline hover:underline"
+              >
+                <AlertIcon className="h-3 w-3 shrink-0" />
+                {item.label}
+              </a>
+            ))}
+          </div>
+        );
+      },
+    },
   ];
 
   const nodeColumns: Column<NodeStatus>[] = [

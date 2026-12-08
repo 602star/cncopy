@@ -1,0 +1,176 @@
+'use client';
+
+import { useState } from 'react';
+import { Badge, Button, Card, Table, showToast, type Column } from '@cncopy/ui';
+import { apiGet, apiPost, useApi } from '@/lib/api-client';
+import { PageHeader } from '../_components/PageHeader';
+import { ErrorState } from '../_components/ErrorState';
+
+interface SeoSiteRow {
+  id: number;
+  domain: string;
+  name_zh: string | null;
+  project_id: number;
+  status: string;
+}
+
+interface SeoLogRow {
+  id: number;
+  level: string;
+  message: string;
+  context: Record<string, unknown> | null;
+  created_at: string | null;
+}
+
+interface SeoSubmitOverview {
+  indexNowConfigured: boolean;
+  sites: SeoSiteRow[];
+  logs: SeoLogRow[];
+}
+
+export default function SeoPanelPage() {
+  const { data, loading, error, reload } = useApi<SeoSubmitOverview>(
+    () => apiGet('/api/seo-submit', { toast: false }),
+    [],
+  );
+  const [pushingId, setPushingId] = useState<number | 'all' | null>(null);
+
+  async function triggerPush(siteId?: number) {
+    setPushingId(siteId ?? 'all');
+    try {
+      const res = await apiPost<{ sites: number; submitted: number; errored: number }>(
+        '/api/seo-submit',
+        siteId ? { siteId } : {},
+      );
+      if (res.errored > 0) {
+        showToast(`推送完成：${res.sites} 站共 ${res.submitted} 条成功，${res.errored} 站失败`, 'error');
+      } else {
+        showToast(`推送成功：${res.sites} 站共提交 ${res.submitted} 条 URL`, 'success');
+      }
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理
+    } finally {
+      setPushingId(null);
+    }
+  }
+
+  const siteColumns: Column<SeoSiteRow>[] = [
+    {
+      key: 'domain',
+      header: '站点',
+      render: (s) => (
+        <div>
+          <p className="font-medium text-[var(--color-foreground)]">{s.name_zh ?? s.domain}</p>
+          <p className="font-data text-xs text-[var(--color-muted-foreground)]">{s.domain}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'endpoints',
+      header: 'SEO 入口',
+      render: (s) => (
+        <div className="flex flex-wrap gap-2 text-xs">
+          <a href={`https://${s.domain}/sitemap.xml`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">sitemap.xml</a>
+          <a href={`https://${s.domain}/robots.txt`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">robots.txt</a>
+          <a href={`https://${s.domain}/llms.txt`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">llms.txt</a>
+        </div>
+      ),
+    },
+    {
+      key: 'action',
+      header: '操作',
+      render: (s) => (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!data?.indexNowConfigured}
+          loading={pushingId === s.id}
+          onClick={() => void triggerPush(s.id)}
+        >
+          补推 IndexNow
+        </Button>
+      ),
+    },
+  ];
+
+  const logColumns: Column<SeoLogRow>[] = [
+    {
+      key: 'created_at',
+      header: '时间',
+      render: (l) => (
+        <span className="font-data text-xs text-[var(--color-muted-foreground)]">
+          {l.created_at ? new Date(l.created_at).toLocaleString('zh-CN') : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'level',
+      header: '级别',
+      render: (l) => (
+        <Badge variant={l.level === 'error' ? 'danger' : l.level === 'warn' ? 'warning' : 'success'}>
+          {l.level}
+        </Badge>
+      ),
+    },
+    {
+      key: 'message',
+      header: '摘要',
+      render: (l) => <span className="text-sm text-[var(--color-foreground)]">{l.message}</span>,
+    },
+  ];
+
+  return (
+    <div className="animate-fade-in space-y-6">
+      <PageHeader
+        title="SEO 索引推送"
+        description="管理 IndexNow 主动推送状态、一键手动补推与最近推送历史"
+        actions={
+          <Button
+            disabled={!data?.indexNowConfigured}
+            loading={pushingId === 'all'}
+            onClick={() => void triggerPush()}
+          >
+            全站一键补推
+          </Button>
+        }
+      />
+
+      {error ? (
+        <ErrorState message={error} onRetry={() => void reload()} />
+      ) : (
+        <>
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium text-[var(--color-foreground)]">IndexNow 推送通道</p>
+                <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
+                  {data?.indexNowConfigured
+                    ? '已配置 INDEXNOW_KEY：GitHub Release 同步更新时自动推送，也可在此手动全站/单站补推。'
+                    : '未配置环境变量 INDEXNOW_KEY。请在部署环境配置 INDEXNOW_KEY 后重启服务即可启用。'}
+                </p>
+              </div>
+              <Badge variant={data?.indexNowConfigured ? 'success' : 'warning'}>
+                {data?.indexNowConfigured ? '已启用' : '未配置'}
+              </Badge>
+            </div>
+          </Card>
+
+          <Card>
+            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">
+              活跃站点（{data?.sites.length ?? 0}）
+            </h2>
+            <Table columns={siteColumns} data={data?.sites ?? []} loading={loading} rowKey={(s) => String(s.id)} />
+          </Card>
+
+          <Card>
+            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">
+              最近推送历史（最新 30 条）
+            </h2>
+            <Table columns={logColumns} data={data?.logs ?? []} loading={loading} rowKey={(l) => String(l.id)} />
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}

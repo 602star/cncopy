@@ -18,6 +18,7 @@ import {
   WrenchIcon,
   SlidersIcon,
   PulseIcon,
+  SearchIcon,
 } from './_components/icons';
 
 export type NavIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -47,6 +48,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/hosts', label: '域名', icon: LinkIcon },
       { href: '/releases', label: '发布', icon: RocketIcon },
       { href: '/sync', label: '同步', icon: RefreshIcon },
+      { href: '/seo', label: 'SEO 推送', icon: SearchIcon },
     ],
   },
   {

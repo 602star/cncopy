@@ -42,13 +42,15 @@ export async function GET(request: Request): Promise<NextResponse> {
     db.select({ n: count() }).from(releases).then((r) => r[0]?.n ?? 0),
   ]);
 
-  // ── 站点健康概览(per site) ──
+  // ── 站点健康概览(per site，含待办巡检项) ──
   const siteRows = await db
     .select({
       id: sites.id,
       domain: sites.domain,
       name_zh: sites.name_zh,
       brand_name: sites.brand_name,
+      logo_url: sites.logo_url,
+      seo_json: sites.seo_json,
       status: sites.status,
       project_id: projects.id,
       project_name: projects.name,
@@ -57,6 +59,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       sync_status: projects.sync_status,
       consecutive_failures: projects.consecutive_failures,
       last_error: projects.last_error,
+      authorization_expires_at: projects.authorization_expires_at,
       release_count: count(releases.id),
     })
     .from(sites)
@@ -65,11 +68,62 @@ export async function GET(request: Request): Promise<NextResponse> {
     .groupBy(sites.id)
     .orderBy(sites.id);
 
-  const siteHealth = siteRows.map((r) => ({
-    ...r,
-    sync_ok: r.sync_status !== 'error' && (r.consecutive_failures ?? 0) === 0,
-    has_releases: (r.release_count ?? 0) > 0,
-  }));
+  // 查询已配置就绪网盘的项目集合
+  const readyPanProjects = new Set(
+    (
+      await db
+        .select({ project_id: assetDistributions.project_id })
+        .from(assetDistributions)
+        .where(
+          and(
+            eq(assetDistributions.type, 'PAN'),
+            or(eq(assetDistributions.status, 'READY'), eq(assetDistributions.status, 'AUTH_REQUIRED')),
+          ),
+        )
+    )
+      .map((r) => r.project_id)
+      .filter((id): id is number => typeof id === 'number'),
+  );
+
+  const nowMs = Date.now();
+  const STALE_SYNC_MS = 48 * 3600 * 1000;
+  const AUTH_WARN_MS = 30 * 86400 * 1000;
+
+  const siteHealth = siteRows.map((r) => {
+    const sync_ok = r.sync_status !== 'error' && (r.consecutive_failures ?? 0) === 0;
+    const has_releases = (r.release_count ?? 0) > 0;
+    const issues: Array<{ label: string; href: string }> = [];
+
+    if (!sync_ok) {
+      issues.push({ label: '同步异常', href: '/sync' });
+    } else if (r.last_sync_at && nowMs - r.last_sync_at.getTime() > STALE_SYNC_MS) {
+      issues.push({ label: '超 48h 未同步', href: '/sync' });
+    }
+    if (!has_releases) {
+      issues.push({ label: '暂无发布', href: '/releases' });
+    }
+    if (r.project_id && !readyPanProjects.has(r.project_id)) {
+      issues.push({ label: '缺网盘链接', href: '/pan' });
+    }
+    if (r.authorization_expires_at) {
+      const rem = r.authorization_expires_at.getTime() - nowMs;
+      if (rem <= 0) issues.push({ label: '授权已过期', href: '/projects' });
+      else if (rem <= AUTH_WARN_MS) issues.push({ label: '授权将到期', href: '/projects' });
+    }
+    const seoObj = (r.seo_json ?? {}) as Record<string, unknown>;
+    const hasDesc = typeof seoObj.description === 'string' && seoObj.description.trim().length > 0;
+    const hasLogo = Boolean(r.logo_url || seoObj.logo);
+    if (!hasDesc || !hasLogo) {
+      issues.push({ label: 'SEO/Logo 待补全', href: '/sites' });
+    }
+
+    return {
+      ...r,
+      sync_ok,
+      has_releases,
+      issues,
+    };
+  });
 
   // ── 待办列表 ──
   const [pendingPan, syncErrors, disabledSites] = await Promise.all([

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, Button, ConfirmDialog, EmptyState, Pagination, Table, showToast, type Column } from '@cncopy/ui';
+import { Badge, Button, ConfirmDialog, EmptyState, Input, Modal, Pagination, Table, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPatch, apiPost, useApi, messageForError } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { SearchInput } from '../_components/SearchInput';
@@ -48,6 +48,39 @@ export default function SitesPage() {
   const [healthLoading, setHealthLoading] = useState(false);
 
   const [showImport, setShowImport] = useState(false);
+  const [cloneSource, setCloneSource] = useState<Site | null>(null);
+  const [cloneDomain, setCloneDomain] = useState('');
+  const [cloneName, setCloneName] = useState('');
+  const [cloneSlug, setCloneSlug] = useState('');
+  const [cloning, setCloning] = useState(false);
+
+  async function submitClone() {
+    if (!cloneSource || !cloneDomain.trim()) {
+      showToast('请输入新站点域名', 'error');
+      return;
+    }
+    setCloning(true);
+    try {
+      const res = await apiPost<{ site: { domain: string }; clonedPlacements: number }>(
+        `/api/sites/${cloneSource.id}/clone`,
+        {
+          domain: cloneDomain.trim(),
+          name_zh: cloneName.trim() || undefined,
+          slug: cloneSlug.trim() || undefined,
+        },
+      );
+      showToast(`已克隆创建 ${res.site.domain}（含 ${res.clonedPlacements} 条广告位配置）`, 'success');
+      setCloneSource(null);
+      setCloneDomain('');
+      setCloneName('');
+      setCloneSlug('');
+      void reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理
+    } finally {
+      setCloning(false);
+    }
+  }
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
@@ -290,6 +323,18 @@ export default function SitesPage() {
           <Button size="sm" variant="secondary" onClick={() => setThemeEditor({ site: s, theme: { ...DEFAULT_THEME, ...(s.theme_json ?? {}) } })}>主题</Button>
           <Button size="sm" variant="secondary" onClick={() => openSeoEditor(s)}>SEO</Button>
           <Button size="sm" variant="secondary" onClick={() => runHealthCheck(s)}>健康检查</Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setCloneSource(s);
+              setCloneDomain('');
+              setCloneName(`${s.name_zh ?? s.domain}（新站）`);
+              setCloneSlug('');
+            }}
+          >
+            克隆
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => void downloadSite(s)}>导出</Button>
           <Button size="sm" variant={s.status === 'ACTIVE' ? 'outline' : 'secondary'} onClick={() => setDisableTarget(s)}>
             {s.status === 'ACTIVE' ? '停用' : '启用'}
@@ -343,6 +388,42 @@ export default function SitesPage() {
         onClose={() => setShowWizard(false)}
         onCreated={() => void reload()}
       />
+
+      <Modal
+        open={!!cloneSource}
+        onClose={() => setCloneSource(null)}
+        title={`一键克隆站点（源站：${cloneSource?.domain ?? ''}）`}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setCloneSource(null)}>取消</Button>
+            <Button loading={cloning} onClick={() => void submitClone()}>确认克隆</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            将复制源站的主题色板、SEO 配置、Umami 配置与广告位结构，新站点默认以 DRAFT 状态创建。
+          </p>
+          <Input
+            label="新站点主域名 *"
+            value={cloneDomain}
+            onChange={(e) => setCloneDomain(e.target.value)}
+            placeholder="new-app.example.cn"
+          />
+          <Input
+            label="中文名称"
+            value={cloneName}
+            onChange={(e) => setCloneName(e.target.value)}
+            placeholder="新软件中文站"
+          />
+          <Input
+            label="Slug（可选，默认按域名生成）"
+            value={cloneSlug}
+            onChange={(e) => setCloneSlug(e.target.value)}
+            placeholder="new-app"
+          />
+        </div>
+      </Modal>
 
       <ThemeEditorModal
         editor={themeEditor}
