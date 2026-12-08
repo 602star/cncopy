@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Card, Button, Input, Skeleton, Tabs, Select, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
+import { MarkdownEditor } from '@/components/MarkdownEditor';
 
 interface Site {
   id: number; domain: string; slug: string | null; name_zh: string | null; status: string;
@@ -535,13 +536,13 @@ export default function ContentPage() {
                       />
                       <Input value={a.publishedAt} onChange={(e) => updateArticle(i, 'publishedAt', e.target.value)} placeholder="发布日期（YYYY-MM-DD，可空）" />
                       <div>
-                        <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">正文（Markdown）</label>
-                        <textarea
+                        <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">正文（Markdown 双栏实时预览）</label>
+                        <MarkdownEditor
                           value={a.body}
-                          onChange={(e) => updateArticle(i, 'body', e.target.value)}
+                          onChange={(next) => updateArticle(i, 'body', next)}
+                          onSaveShortcut={() => void saveContent()}
                           rows={10}
                           placeholder="Markdown 正文"
-                          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-card-background)] px-3 py-2 text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
                         />
                       </div>
                     </div>

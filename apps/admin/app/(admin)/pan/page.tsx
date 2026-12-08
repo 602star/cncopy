@@ -73,6 +73,33 @@ export default function PanPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Distribution | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkResults, setCheckResults] = useState<Record<number, { ok: boolean; reason: string }>>({});
+
+  async function runLinkCheck() {
+    setChecking(true);
+    try {
+      const res = await apiPost<{
+        checked: number;
+        invalidCount: number;
+        results: Array<{ id: number; ok: boolean; reason: string }>;
+      }>('/api/pan-distributions/check', { markInvalid: false });
+      const map: Record<number, { ok: boolean; reason: string }> = {};
+      for (const r of res.results) {
+        map[r.id] = { ok: r.ok, reason: r.reason };
+      }
+      setCheckResults(map);
+      if (res.invalidCount > 0) {
+        showToast(`检测完成：共 ${res.checked} 条，发现 ${res.invalidCount} 条疑似失效`, 'error');
+      } else {
+        showToast(`检测完成：${res.checked} 条网盘链接均正常`, 'success');
+      }
+    } catch {
+      // 错误 toast 已由 api-client 统一处理
+    } finally {
+      setChecking(false);
+    }
+  }
 
   const tabDists = (() => {
     switch (tab) {
@@ -199,7 +226,28 @@ export default function PanPage() {
     { key: 'provider', header: '网盘', sortable: true, render: (d) => <span className="text-[var(--color-muted-foreground)]">{PAN_PROVIDER_LABELS[d.provider as PanProvider] ?? d.provider ?? '—'}</span> },
     { key: 'url', header: '链接', render: (d) => d.url ? <a href={d.url} target="_blank" rel="noopener noreferrer" className="max-w-[200px] truncate text-[var(--color-primary)] hover:underline">{d.url.length > 40 ? d.url.slice(0, 40) + '...' : d.url}</a> : <span className="text-[var(--color-muted-foreground)]">—</span> },
     { key: 'access_code', header: '提取码', render: (d) => d.access_code ? <code className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{d.access_code}</code> : <span className="text-[var(--color-muted-foreground)]">—</span> },
-    { key: 'status', header: '状态', sortable: true, render: (d) => <Badge variant={d.status === 'READY' ? 'success' : d.status === 'PENDING' ? 'warning' : d.status === 'AUTH_REQUIRED' ? 'info' : 'danger'}>{statusLabel[d.status] ?? d.status}</Badge> },
+    {
+      key: 'status',
+      header: '状态',
+      sortable: true,
+      render: (d) => {
+        const probe = checkResults[d.id];
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={d.status === 'READY' ? 'success' : d.status === 'PENDING' ? 'warning' : d.status === 'AUTH_REQUIRED' ? 'info' : 'danger'}>
+              {statusLabel[d.status] ?? d.status}
+            </Badge>
+            {probe ? (
+              <span title={probe.reason}>
+                <Badge variant={probe.ok ? 'success' : 'danger'}>
+                  {probe.ok ? '探测存活' : `疑似失效: ${probe.reason.slice(0, 14)}`}
+                </Badge>
+              </span>
+            ) : null}
+          </div>
+        );
+      },
+    },
     { key: 'actions', header: '操作', render: (d) => <div className="flex items-center gap-2"><Button size="sm" variant={d.status === 'PENDING' ? 'primary' : 'secondary'} onClick={() => startEdit(d)}>{d.status === 'PENDING' ? '填链接' : '编辑'}</Button><Button size="sm" variant="ghost" className="text-[var(--color-danger)] hover:text-[var(--color-danger)]" onClick={() => setDeleteTarget(d)}>删除</Button></div> },
   ];
 
@@ -211,6 +259,9 @@ export default function PanPage() {
         actions={
           <>
             <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目 / 网盘" />
+            <Button variant="secondary" loading={checking} onClick={() => void runLinkCheck()}>
+              检测链接存活
+            </Button>
             <Button onClick={openCreate}>新增网盘</Button>
           </>
         }
