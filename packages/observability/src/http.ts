@@ -69,10 +69,20 @@ export function observeSearchCache(service: string, outcome: 'hit' | 'miss'): vo
   searchCacheTotal.inc({ service, outcome });
 }
 
-/** 路由标签：把动态路径段归一化，避免标签基数爆炸（/api/releases/123 → /api/releases/:id）。 */
+/** 路由标签：把动态路径段（数字 ID / UUID / 令牌 / 版本号 / 文章 slug）归一化，防止扫描器或长尾路由导致 Prometheus 基数爆炸。 */
 export function normalizeRoute(path: string): string {
-  const clean = path.split('?')[0] ?? path;
-  return clean.replace(/\/\d+/g, '/:id');
+  const clean = (path.split('?')[0] ?? path)
+    .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/:uuid')
+    .replace(/\/[0-9a-f]{16,}(?=\/|$)/gi, '/:hex')
+    .replace(/\/\d+(?=\/|$)/g, '/:id')
+    .replace(/^(\/releases)\/[^/]+/, '$1/:tag')
+    .replace(/^(\/guides)\/[^/]+/, '$1/:slug')
+    .replace(/^(\/d)\/[^/]+/, '$1/:ticket');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length > 4) {
+    return `/${parts.slice(0, 4).join('/')}/...`;
+  }
+  return clean || '/';
 }
 
 /** 观测一次完成的请求。 */

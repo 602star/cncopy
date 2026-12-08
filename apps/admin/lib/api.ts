@@ -174,12 +174,14 @@ export function defineIdApi<TBody = undefined>(opts: {
     request: Request,
     context: { params: Promise<{ id: string }> },
   ): Promise<NextResponse> => {
-    const { id } = await context.params;
-    const numericId = Number(id);
-    if (!Number.isInteger(numericId) || (opts.positive && numericId <= 0)) {
-      return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
-    }
     const route = new URL(request.url).pathname;
-    return runAuthenticated(request, route, opts.body, (ctx, body) => opts.handler(ctx, numericId, body));
+    return runAuthenticated(request, route, opts.body, async (ctx, body) => {
+      const { id } = await context.params;
+      const numericId = Number(id);
+      if (!Number.isInteger(numericId) || (opts.positive && numericId <= 0)) {
+        return { kind: 'error', status: 400, error: 'invalid_id' };
+      }
+      return opts.handler(ctx, numericId, body);
+    });
   };
 }

@@ -23,7 +23,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=REPO_ROOT_PLACEHOLDER/data
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data REPO_ROOT_PLACEHOLDER/content
 ReadOnlyPaths=REPO_ROOT_PLACEHOLDER
 
 [Install]

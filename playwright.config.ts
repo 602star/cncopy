@@ -21,7 +21,7 @@ export default defineConfig({
   fullyParallel: false,
   retries: isCI ? 1 : 0,
   workers: 1,
-  reporter: isCI ? [['github'], ['list']] : [['list']],
+  reporter: isCI ? [['github'], ['list'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: process.env.E2E_WEB_BASE_URL ?? 'http://127.0.0.1:3000',
     trace: 'retain-on-failure',

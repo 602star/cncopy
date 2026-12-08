@@ -5,6 +5,10 @@ on:
     branches: [main, master]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   js:
     name: JS (lint / typecheck / test / build)
@@ -133,7 +137,7 @@ jobs:
       # （各包 test:coverage 已内置 --experimental-test-coverage 该 flag。）
       - name: Coverage (packages / admin / workers, collect only)
         run: |
-          for pkg in @cncopy/shared @cncopy/db @cncopy/services @cncopy/seo @cncopy/observability @cncopy/site-bundle @cncopy/admin @cncopy/github-sync @cncopy/maintenance @cncopy/seo-submit; do
+          for pkg in @cncopy/shared @cncopy/db @cncopy/services @cncopy/seo @cncopy/observability @cncopy/site-bundle @cncopy/updater @cncopy/admin @cncopy/github-sync @cncopy/maintenance @cncopy/seo-submit; do
             echo "== $pkg =="
             pnpm --filter "$pkg" test:coverage || true
           done
