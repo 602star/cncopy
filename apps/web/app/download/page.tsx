@@ -85,7 +85,7 @@ export default async function DownloadPage() {
       ) : null}
 
       {/* 网盘下载(项目级渠道,固定陈列) */}
-      <section className="mt-8">
+      <section id="pan-downloads" className="mt-8 scroll-mt-20">
         <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">网盘下载</h2>
         {panDists.length > 0 ? (
           <div className="flex flex-wrap gap-2">

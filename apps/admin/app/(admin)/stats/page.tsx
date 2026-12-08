@@ -32,12 +32,24 @@ interface CityRow { city: string | null; count: number; }
 interface AsnOrgRow { asn_org: string | null; count: number; }
 interface ReferrerRow { referrer: string | null; count: number; }
 
+interface RedeemChannelRow {
+  channel: string;
+  totalCodes: number;
+  redeemedCodes: number;
+  totalUses: number;
+  redeemRate: number;
+  bytesSent: number;
+  avgBytesPerRedeemed: number;
+}
+
 interface StatsData {
   downloads: { total: number; completed: number; bytesSent: number; originBytes: number; cacheHitBytes: number; uniqueVisitors: number };
   trend: TrendRow[];
   outcomes: OutcomeRow[];
   resume: { total: number; resumed: number };
   redeem: { total: number; viaCode: number };
+  redeemChannels?: RedeemChannelRow[];
+  freeDirect?: { grants: number; uniqueVisitors: number };
   deviceTypes: DeviceRow[];
   countries: CountryRow[];
   cities: CityRow[];
@@ -649,6 +661,68 @@ export default function StatsPage() {
                   CTR：{((data.ads.clicks / data.ads.views) * 100).toFixed(2)}%
                 </p>
               )}
+            </Card>
+
+            {/* 兑换码渠道 ROI */}
+            <Card>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">兑换码渠道 ROI</h2>
+              {!data.redeemChannels || data.redeemChannels.length === 0 ? (
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无兑换码批次数据</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--color-border)] text-[var(--color-muted-foreground)]">
+                        <th className="py-1.5 pr-2 font-medium">渠道</th>
+                        <th className="py-1.5 px-2 font-medium">已核销/总数</th>
+                        <th className="py-1.5 px-2 font-medium">核销率</th>
+                        <th className="py-1.5 pl-2 text-right font-medium">单码均流量</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.redeemChannels.map((c) => (
+                        <tr key={c.channel} className="border-b border-[var(--color-border)] last:border-b-0">
+                          <td className="py-1.5 pr-2 font-medium text-[var(--color-foreground)]">{c.channel}</td>
+                          <td className="py-1.5 px-2 text-[var(--color-muted-foreground)]">{c.redeemedCodes}/{c.totalCodes}</td>
+                          <td className="py-1.5 px-2">
+                            <Badge variant={c.redeemRate >= 0.5 ? 'success' : 'info'}>
+                              {(c.redeemRate * 100).toFixed(1)}%
+                            </Badge>
+                          </td>
+                          <td className="py-1.5 pl-2 text-right text-[var(--color-muted-foreground)]">
+                            {formatBytes(c.avgBytesPerRedeemed)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+
+            {/* 免费高速直链与转化漏斗 */}
+            <Card>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">免费直链体验与转化</h2>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">免费直链领取</p>
+                  <p className="text-xl font-bold text-[var(--color-foreground)]">{data.freeDirect?.grants ?? 0}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">独立体验访客</p>
+                  <p className="text-xl font-bold text-[var(--color-foreground)]">{data.freeDirect?.uniqueVisitors ?? 0}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">兑换码下载会话</p>
+                  <p className="text-xl font-bold text-[var(--color-foreground)]">{data.redeem.viaCode}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">网盘分流点击</p>
+                  <p className="text-xl font-bold text-[var(--color-foreground)]">
+                    {data.redirectChannels.filter((c) => c.channel === 'pan' || c.channel.startsWith('pan:')).reduce((s, c) => s + c.count, 0)}
+                  </p>
+                </div>
+              </div>
             </Card>
           </div>
         </>

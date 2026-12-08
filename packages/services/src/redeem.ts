@@ -244,3 +244,71 @@ export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
   });
 }
 
+export interface InspectRedeemInput {
+  db: Db;
+  siteId: number;
+  normalizedCode: string;
+  codePepper: string;
+  now?: Date;
+}
+
+export type InspectRedeemOutcome =
+  | {
+      kind: 'ok';
+      codePrefix: string;
+      enabled: boolean;
+      inWindow: boolean;
+      validFrom: Date | null;
+      expiresAt: Date | null;
+      usedCount: number;
+      maxUses: number | null;
+      /** null 表示不限次 */
+      remainingUses: number | null;
+      scopeType: RedeemScopeType;
+    }
+  | { kind: 'not_found' };
+
+/**
+ * 只读查询兑换码状态（剩余次数 / 有效期 / 启用状态），绝不消耗使用次数。
+ * 严格限定当前站点 site_id，防止跨站探测。
+ */
+export function inspectRedeemCode(input: InspectRedeemInput): InspectRedeemOutcome {
+  const { db, siteId, normalizedCode, codePepper } = input;
+  const now = input.now ?? new Date();
+  const codeHash = hashCode(codePepper, normalizedCode);
+
+  const row = db
+    .select({
+      code_prefix: redeemCodes.code_prefix,
+      enabled: redeemCodes.enabled,
+      valid_from: redeemCodes.valid_from,
+      expires_at: redeemCodes.expires_at,
+      used_count: redeemCodes.used_count,
+      max_uses: redeemCodes.max_uses,
+      scope_type: redeemCodes.scope_type,
+    })
+    .from(redeemCodes)
+    .where(and(eq(redeemCodes.code_hash, codeHash), eq(redeemCodes.site_id, siteId)))
+    .limit(1)
+    .get();
+
+  if (!row) return { kind: 'not_found' };
+
+  const inWindow = isCodeInValidityWindow(row, now);
+  const remainingUses =
+    row.max_uses === null ? null : Math.max(0, row.max_uses - row.used_count);
+
+  return {
+    kind: 'ok',
+    codePrefix: row.code_prefix,
+    enabled: row.enabled,
+    inWindow,
+    validFrom: row.valid_from,
+    expiresAt: row.expires_at,
+    usedCount: row.used_count,
+    maxUses: row.max_uses,
+    remainingUses,
+    scopeType: row.scope_type,
+  };
+}
+

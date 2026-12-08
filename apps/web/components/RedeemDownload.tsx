@@ -237,10 +237,12 @@ export default function RedeemDownload({
           const days = typeof data?.window_days === 'number' ? data.window_days : (freeDirect?.windowDays ?? 7);
           const lim = typeof data?.limit === 'number' ? data.limit : (freeDirect?.maxUses ?? 1);
           const nextStr = typeof data?.next_available_at === 'string' ? formatUnlockTime(data.next_available_at) : '';
+          setFreeExhaustedNext(nextStr || `${formatWindowLabel(days)}后`);
           setError(
-            `${formatWindowLabel(days)}免费额度已用完（限 ${lim} 次）${nextStr ? `，下次恢复：${nextStr}` : ''}；可输入兑换码继续使用。`,
+            `${formatWindowLabel(days)}免费额度已用完（限 ${lim} 次）${nextStr ? `，下次恢复：${nextStr}` : ''}`,
           );
         } else if (errCode === 'FREE_DIRECT_FILE_TOO_LARGE' && typeof data?.max_file_mb === 'number') {
+          setFreeExhaustedNext('仅限小文件免费试用');
           setError(`该文件超过免费直链限制（最大 ${data.max_file_mb} MB），请使用兑换码或官方/网盘渠道`);
         } else {
           setError(ERROR_MESSAGES[errCode] ?? '领取失败,请稍后再试');
@@ -250,6 +252,46 @@ export default function RedeemDownload({
       setError('网络错误,请稍后再试');
     } finally {
       setFreeLoading(false);
+    }
+  }
+
+  const [freeExhaustedNext, setFreeExhaustedNext] = useState<string | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+  const [inspectInfo, setInspectInfo] = useState<string | null>(null);
+
+  async function inspectCode() {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      setError('请先输入兑换码再查余量');
+      return;
+    }
+    setInspectLoading(true);
+    setError(null);
+    setInspectInfo(null);
+    try {
+      const res = await fetch('/api/redeem/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: trimmed }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        const remain =
+          data.remaining_uses === null ? '不限次' : `剩余 ${data.remaining_uses}/${data.max_uses} 次`;
+        const exp = data.expires_at ? ` · 有效期至 ${String(data.expires_at).slice(0, 10)}` : ' · 永久有效';
+        const statusText = !data.enabled ? '（已禁用）' : !data.in_window ? '（不在有效期内）' : '（可用）';
+        setInspectInfo(`兑换码 ${data.code_prefix}…：${remain}${exp} ${statusText}`);
+      } else if (res.status === 404) {
+        setError('未找到该兑换码，请检查输入是否正确');
+      } else if (res.status === 429) {
+        setError('查询过于频繁，请稍后再试');
+      } else {
+        setError('兑换码格式不正确');
+      }
+    } catch {
+      setError('网络错误,请稍后再试');
+    } finally {
+      setInspectLoading(false);
     }
   }
 
@@ -389,16 +431,26 @@ export default function RedeemDownload({
           />
           <button
             type="submit"
-            disabled={loading || freeLoading || retryLeft != null}
+            disabled={loading || freeLoading || inspectLoading || retryLeft != null}
             className="inline-flex items-center whitespace-nowrap bg-[var(--color-foreground)] px-4 py-2 text-sm font-semibold text-[var(--color-background)] transition-colors hover:opacity-90 disabled:opacity-50"
           >
             {loading ? '兑换中…' : '兑换'}
           </button>
           <button
             type="button"
+            disabled={loading || freeLoading || inspectLoading}
+            onClick={() => void inspectCode()}
+            className="inline-flex items-center whitespace-nowrap border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:opacity-50"
+          >
+            {inspectLoading ? '查询中…' : '查余量'}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setOpen(false);
               setError(null);
+              setInspectInfo(null);
+              setFreeExhaustedNext(null);
               setCode('');
             }}
             className="border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
@@ -406,6 +458,40 @@ export default function RedeemDownload({
             取消
           </button>
         </div>
+        {inspectInfo ? (
+          <p className="border-l-2 border-[var(--color-primary)] bg-[var(--color-card-background)] px-2.5 py-1.5 text-xs text-[var(--color-foreground)]">
+            {inspectInfo}
+          </p>
+        ) : null}
+        {freeExhaustedNext ? (
+          <div className="border border-[var(--color-primary)] bg-[var(--color-primary)]/5 p-3 text-xs">
+            <p className="font-semibold text-[var(--color-foreground)]">
+              免费高速体验已达上限（{freeExhaustedNext}）
+            </p>
+            <p className="mt-1 text-[var(--color-muted-foreground)]">
+              你可以切换下方的网盘免费下载，或获取兑换码继续高速直链下载：
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {purchaseUrl ? (
+                <a
+                  href={purchaseUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center bg-[var(--color-primary)] px-3 py-1 font-semibold text-[var(--color-primary-foreground)] no-underline hover:opacity-90"
+                >
+                  购买兑换码继续高速 →
+                </a>
+              ) : null}
+              <a
+                href="#pan-downloads"
+                onClick={() => setOpen(false)}
+                className="inline-flex items-center border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1 font-medium text-[var(--color-foreground)] no-underline hover:border-[var(--color-foreground)]"
+              >
+                去网盘免费下载 ↓
+              </a>
+            </div>
+          </div>
+        ) : null}
         {error && (
           <p className="text-xs text-[var(--color-danger)]">
             {error}

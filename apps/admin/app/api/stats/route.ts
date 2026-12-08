@@ -1,4 +1,19 @@
-import { adEvents, and, count, desc, downloadEvents, downloadSessions, eq, gte, isNotNull, releaseAssets, sql } from '@cncopy/db';
+import {
+  adEvents,
+  and,
+  count,
+  desc,
+  downloadEvents,
+  downloadSessions,
+  eq,
+  freeQuotaGrants,
+  gte,
+  isNotNull,
+  redeemBatches,
+  redeemCodes,
+  releaseAssets,
+  sql,
+} from '@cncopy/db';
 import { defineApi, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
@@ -200,6 +215,60 @@ export const GET = defineApi({
       .orderBy(desc(sql`COUNT(*)`))
       .limit(10);
 
+    // 兑换码销售渠道 ROI（按 redeem_batches.sales_channel 聚合核销率与单码消耗流量）
+    const codeConds: unknown[] = [];
+    if (siteCond) codeConds.push(eq(redeemCodes.site_id, siteCond));
+    const redeemChannelsRaw = await db
+      .select({
+        channel: sql<string>`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`,
+        totalCodes: count(redeemCodes.id),
+        redeemedCodes: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.used_count} > 0 THEN 1 ELSE 0 END), 0)`,
+        totalUses: sql<number>`COALESCE(SUM(${redeemCodes.used_count}), 0)`,
+      })
+      .from(redeemCodes)
+      .leftJoin(redeemBatches, eq(redeemCodes.batch_id, redeemBatches.id))
+      .where(whereOf(codeConds))
+      .groupBy(sql`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`);
+
+    const channelBytesRows = await db
+      .select({
+        channel: sql<string>`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`,
+        bytesSent: sql<number>`COALESCE(SUM(${downloadSessions.bytes_sent}), 0)`,
+      })
+      .from(downloadSessions)
+      .innerJoin(redeemCodes, eq(downloadSessions.code_id, redeemCodes.id))
+      .leftJoin(redeemBatches, eq(redeemCodes.batch_id, redeemBatches.id))
+      .where(sessionWhere)
+      .groupBy(sql`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`);
+    const channelBytesMap = new Map(channelBytesRows.map((r) => [r.channel, Number(r.bytesSent) || 0]));
+
+    const redeemChannels = redeemChannelsRaw.map((r) => {
+      const totalCodes = Number(r.totalCodes) || 0;
+      const redeemedCodes = Number(r.redeemedCodes) || 0;
+      const bytesSent = channelBytesMap.get(r.channel) ?? 0;
+      return {
+        channel: r.channel,
+        totalCodes,
+        redeemedCodes,
+        totalUses: Number(r.totalUses) || 0,
+        redeemRate: totalCodes > 0 ? redeemedCodes / totalCodes : 0,
+        bytesSent,
+        avgBytesPerRedeemed: redeemedCodes > 0 ? Math.round(bytesSent / redeemedCodes) : 0,
+      };
+    });
+
+    // 访客免费高速直链转化概览
+    const grantConds: unknown[] = [];
+    if (siteCond) grantConds.push(eq(freeQuotaGrants.site_id, siteCond));
+    if (sinceDate) grantConds.push(gte(freeQuotaGrants.created_at, sinceDate));
+    const [freeGrantRow] = await db
+      .select({
+        grants: count(),
+        uniqueVisitors: sql<number>`COUNT(DISTINCT ${freeQuotaGrants.visitor_id_hash})`,
+      })
+      .from(freeQuotaGrants)
+      .where(whereOf(grantConds));
+
     return ok({
       downloads: {
         total: dlTotal?.count ?? 0,
@@ -212,6 +281,11 @@ export const GET = defineApi({
       outcomes,
       resume: { total: resumeRow?.total ?? 0, resumed: resumeRow?.resumed ?? 0 },
       redeem: { total: redeemRow?.total ?? 0, viaCode: redeemRow?.viaCode ?? 0 },
+      redeemChannels,
+      freeDirect: {
+        grants: freeGrantRow?.grants ?? 0,
+        uniqueVisitors: freeGrantRow?.uniqueVisitors ?? 0,
+      },
       deviceTypes,
       countries,
       cities,

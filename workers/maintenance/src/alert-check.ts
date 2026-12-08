@@ -11,7 +11,10 @@ import {
   obsAlertStates,
   or,
   projects,
+  redeemBatches,
+  redeemCodes,
   settings,
+  sql,
 } from '@cncopy/db';
 import type { createDb } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
@@ -170,6 +173,29 @@ export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' 
     }
     for (const [nodeId, ratio] of latestDisk) {
       if (ratio > 0.9) messages.push(`磁盘水位过高：节点 ${nodeId} 已用 ${(ratio * 100).toFixed(0)}%`);
+    }
+
+    // 4. 兑换码批次库存低水位提醒（批量 >= 10 枚且剩余可用码 < 10%）
+    const nowSec = Math.floor(Date.now() / 1000);
+    const batchStocks = await db
+      .select({
+        id: redeemBatches.id,
+        name: redeemBatches.name,
+        channel: redeemBatches.sales_channel,
+        quantity: redeemBatches.quantity,
+        available: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.enabled} = 1 AND (${redeemCodes.expires_at} IS NULL OR ${redeemCodes.expires_at} > ${nowSec}) AND (${redeemCodes.max_uses} IS NULL OR ${redeemCodes.used_count} < ${redeemCodes.max_uses}) THEN 1 ELSE 0 END), 0)`,
+      })
+      .from(redeemBatches)
+      .leftJoin(redeemCodes, eq(redeemCodes.batch_id, redeemBatches.id))
+      .groupBy(redeemBatches.id);
+    for (const b of batchStocks) {
+      if (b.quantity >= 10) {
+        const avail = Number(b.available) || 0;
+        if (avail / b.quantity < 0.1) {
+          const ch = b.channel ? `（渠道 ${b.channel}）` : '';
+          messages.push(`兑换码库存不足：批次「${b.name}」${ch}仅剩 ${avail}/${b.quantity} 枚，请及时补货`);
+        }
+      }
     }
 
     const existingState = await loadAlertState(db);
