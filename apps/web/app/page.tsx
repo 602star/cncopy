@@ -83,8 +83,10 @@ const FEATURE_ICONS: IconComponent[] = [
 
 export default async function Home() {
   const site = await requirePrimarySite();
-  const content = await loadSiteContent({ id: site.id, slug: site.slug });
-  const releases = await listPublicReleases(site.projectId);
+  const [content, releases] = await Promise.all([
+    loadSiteContent({ id: site.id, slug: site.slug }),
+    listPublicReleases(site.projectId),
+  ]);
   const latest = releases[0];
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
   const heroTitle = content.home.heroTitle || `${brand} 官方中文站`;

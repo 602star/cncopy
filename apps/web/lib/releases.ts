@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { and, asc, createDb, desc, eq, inArray, releaseAssets, releases } from '@cncopy/db';
 import { ReleaseStatus } from '@cncopy/shared';
 import { getPool } from './db';
@@ -17,7 +18,7 @@ export interface ReleaseListItem {
   prerelease: boolean;
 }
 
-export async function listPublicReleases(projectId: number): Promise<ReleaseListItem[]> {
+export const listPublicReleases = cache(async (projectId: number): Promise<ReleaseListItem[]> => {
   const db = createDb(getPool());
   return db
     .select({
@@ -36,7 +37,7 @@ export async function listPublicReleases(projectId: number): Promise<ReleaseList
       ),
     )
     .orderBy(desc(releases.published_at), desc(releases.id));
-}
+});
 
 /**
  * 批量读取某项目下全部公开版本（ACTIVE / PRERELEASE）的资产，一次联查返回。
@@ -51,7 +52,7 @@ export interface ProjectAssetRow {
   digest: string | null;
 }
 
-export async function listPublicAssetsByProject(projectId: number): Promise<ProjectAssetRow[]> {
+export const listPublicAssetsByProject = cache(async (projectId: number): Promise<ProjectAssetRow[]> => {
   const db = createDb(getPool());
   return db
     .select({
@@ -72,12 +73,12 @@ export async function listPublicAssetsByProject(projectId: number): Promise<Proj
       ),
     )
     .orderBy(asc(releaseAssets.name));
-}
+});
 
-export async function getPublicReleaseByTag(
+export const getPublicReleaseByTag = cache(async (
   projectId: number,
   tag: string,
-): Promise<{ release: typeof releases.$inferSelect; assets: Array<typeof releaseAssets.$inferSelect> } | null> {
+): Promise<{ release: typeof releases.$inferSelect; assets: Array<typeof releaseAssets.$inferSelect> } | null> => {
   const db = createDb(getPool());
   const found = await db
     .select()
@@ -102,4 +103,4 @@ export async function getPublicReleaseByTag(
     .orderBy(asc(releaseAssets.name));
 
   return { release, assets };
-}
+});

@@ -35,8 +35,8 @@ func (s *server) runMaintenance(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.cleanupInvalidObjects(ctx, objs)
-	s.evictByWatermark(ctx, objs)
+	remaining := s.cleanupInvalidObjects(ctx, objs)
+	s.evictByWatermark(ctx, remaining)
 	return nil
 }
 
@@ -71,12 +71,15 @@ func (s *server) cleanOrphanPartial() error {
 
 // cleanupInvalidObjects 单次遍历合并「过期删除」与「文件缺失 reconcile」:
 // 过期对象移除文件 + invalidate;READY 但文件缺失的对象 invalidate。
-func (s *server) cleanupInvalidObjects(ctx context.Context, objs []CacheObject) {
+// 返回仍有效的对象切片,避免 evictByWatermark 重复扣减已删除对象体积。
+func (s *server) cleanupInvalidObjects(ctx context.Context, objs []CacheObject) []CacheObject {
 	now := time.Now()
+	remaining := make([]CacheObject, 0, len(objs))
 	for _, o := range objs {
 		expired := now.After(o.ExpiresAt)
 		missing := o.Status == contract.CacheStatusReady && !fileExists(o.Path)
 		if !expired && !missing {
+			remaining = append(remaining, o)
 			continue
 		}
 		if expired {
@@ -90,6 +93,7 @@ func (s *server) cleanupInvalidObjects(ctx context.Context, objs []CacheObject) 
 			}
 		}
 	}
+	return remaining
 }
 
 // evictByWatermark 磁盘使用超过 high_watermark 时,按 LRU 淘汰到 low_watermark 以下。

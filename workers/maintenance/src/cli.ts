@@ -1,4 +1,4 @@
-import { createDb, createPool } from '@cncopy/db';
+import { createConnection, createDb } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
 import { runMaintenance, maintenanceIntervalMs } from './maintenance';
 
@@ -13,8 +13,8 @@ import { runMaintenance, maintenanceIntervalMs } from './maintenance';
 const logger = createLogger('maintenance-worker');
 
 async function runOnceCycle(): Promise<void> {
-  const pool = createPool();
-  const db = createDb(pool);
+  const conn = createConnection();
+  const db = createDb(conn);
   try {
     const report = await runMaintenance(db);
     logger.info('maintenance run-once completed', {
@@ -22,46 +22,60 @@ async function runOnceCycle(): Promise<void> {
       results: report.results.map((r) => ({ task: r.task, status: r.status })),
     });
   } finally {
-    pool.close();
+    conn.close();
   }
 }
 
 async function runLoop(): Promise<void> {
-  const pool = createPool();
-  const db = createDb(pool);
+  const conn = createConnection();
+  const db = createDb(conn);
   const interval = maintenanceIntervalMs();
   logger.info('maintenance worker started', { intervalMs: interval });
 
-  // 启动后立即执行一轮
-  try {
-    const report = await runMaintenance(db);
-    logger.info('initial maintenance cycle completed', {
-      durationMs: report.durationMs,
-      results: report.results.map((r) => ({ task: r.task, status: r.status })),
-    });
-  } catch (err) {
-    logger.error('initial maintenance cycle failed', { error: String(err) });
-  }
+  let inFlight: Promise<void> | null = null;
+  let stopping = false;
 
-  // 定时循环
-  const timer = setInterval(async () => {
-    try {
-      const report = await runMaintenance(db);
-      logger.info('maintenance cycle completed', {
-        durationMs: report.durationMs,
-        results: report.results.map((r) => ({ task: r.task, status: r.status })),
-      });
-    } catch (err) {
-      logger.error('maintenance cycle failed', { error: String(err) });
+  const runGuarded = (label: string): Promise<void> => {
+    if (inFlight || stopping) {
+      logger.warn('maintenance cycle skipped (previous cycle still running or stopping)', { label });
+      return Promise.resolve();
     }
+    inFlight = (async () => {
+      try {
+        const report = await runMaintenance(db);
+        logger.info(`${label} maintenance cycle completed`, {
+          durationMs: report.durationMs,
+          results: report.results.map((r) => ({ task: r.task, status: r.status })),
+        });
+      } catch (err) {
+        logger.error(`${label} maintenance cycle failed`, { error: String(err) });
+      } finally {
+        inFlight = null;
+      }
+    })();
+    return inFlight;
+  };
+
+  // 启动后立即执行一轮
+  await runGuarded('initial');
+
+  // 定时循环（带防重入保护）
+  const timer = setInterval(() => {
+    void runGuarded('scheduled');
   }, interval);
 
-  // 优雅退出
+  // 优雅退出：等待当前轮次完成后再关闭连接
   const cleanup = () => {
+    if (stopping) return;
+    stopping = true;
     clearInterval(timer);
-    pool.close();
-    logger.info('maintenance worker stopped');
-    process.exit(0);
+    Promise.resolve(inFlight)
+      .catch(() => {})
+      .finally(() => {
+        conn.close();
+        logger.info('maintenance worker stopped');
+        process.exit(0);
+      });
   };
   process.on('SIGTERM', cleanup);
   process.on('SIGINT', cleanup);

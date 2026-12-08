@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createDb, getSiteContentJson } from '@cncopy/db';
 import { readSiteContentFile, parseSiteContent, type SiteContent } from '@cncopy/site-bundle';
 import { getPool } from './db';
@@ -24,19 +25,23 @@ export type {
 } from '@cncopy/site-bundle';
 export { emptyContent } from '@cncopy/site-bundle';
 
-/** 读取某站点内容;DB 优先、文件系统回退,缺失时返回空内容。 */
-export async function loadSiteContent(site: {
-  id: number;
-  slug: string;
-}): Promise<SiteContent> {
+const loadSiteContentCached = cache(async (siteId: number, slug: string): Promise<SiteContent> => {
   try {
     const db = createDb(getPool());
-    const json = await getSiteContentJson(db, site.id);
+    const json = await getSiteContentJson(db, siteId);
     if (json !== null) {
       return parseSiteContent(JSON.parse(json));
     }
   } catch {
     // DB 读取失败（表未迁移 / 连接异常）时回退文件系统，保证站点仍可渲染。
   }
-  return readSiteContentFile(site.slug);
+  return readSiteContentFile(slug);
+});
+
+/** 读取某站点内容（同请求内按 (id, slug) React.cache 去重）;DB 优先、文件系统回退。 */
+export async function loadSiteContent(site: {
+  id: number;
+  slug: string;
+}): Promise<SiteContent> {
+  return loadSiteContentCached(site.id, site.slug);
 }

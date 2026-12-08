@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { obsJobHeartbeats } from './schema';
 
@@ -126,13 +126,6 @@ export async function recordJobFinish(
 ): Promise<void> {
   const now = new Date();
   try {
-    const existing = await db
-      .select({ failure_streak: obsJobHeartbeats.failure_streak })
-      .from(obsJobHeartbeats)
-      .where(eq(obsJobHeartbeats.job_key, jobKey))
-      .limit(1);
-    const prevStreak = existing[0]?.failure_streak ?? 0;
-
     await db
       .insert(obsJobHeartbeats)
       .values({
@@ -141,7 +134,7 @@ export async function recordJobFinish(
         last_finished_at: now,
         last_success_at: ok ? now : null,
         last_failure_at: ok ? null : now,
-        failure_streak: ok ? 0 : prevStreak + 1,
+        failure_streak: ok ? 0 : 1,
         last_duration_ms: Math.max(0, Math.round(durationMs)),
         last_error: ok ? null : (error ?? 'unknown error').slice(0, 500),
         updated_at: now,
@@ -162,7 +155,7 @@ export async function recordJobFinish(
               last_status: 'error',
               last_finished_at: now,
               last_failure_at: now,
-              failure_streak: prevStreak + 1,
+              failure_streak: sql`${obsJobHeartbeats.failure_streak} + 1`,
               last_duration_ms: Math.max(0, Math.round(durationMs)),
               last_error: (error ?? 'unknown error').slice(0, 500),
               updated_at: now,

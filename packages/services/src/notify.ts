@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { createLogger } from '@cncopy/shared';
-import { SETTINGS_KEYS, eq, settings } from '@cncopy/db';
+import { SETTINGS_KEYS, inArray, settings } from '@cncopy/db';
 import type { createDb } from '@cncopy/db';
 
 const logger = createLogger('notify');
@@ -105,6 +105,7 @@ export async function sendWebhook(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`webhook delivery failed: status ${res.status}`);
@@ -117,6 +118,9 @@ export async function sendEmail(cfg: EmailConfig, payload: AlertPayload): Promis
     host: cfg.host,
     port: cfg.port,
     secure: cfg.secure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: cfg.user ? { user: cfg.user, pass: cfg.pass } : undefined,
     tls: { rejectUnauthorized: cfg.rejectUnauthorized },
   });
@@ -127,14 +131,18 @@ export async function sendEmail(cfg: EmailConfig, payload: AlertPayload): Promis
     `<ul>${payload.messages.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`,
   ].join('');
 
-  await transporter.sendMail({
-    from: cfg.from,
-    to: cfg.to.join(', '),
-    subject: `[${payload.severity.toUpperCase()}] ${payload.summary}`,
-    text,
-    html,
-  });
-  logger.info('email delivered', { to: cfg.to.length });
+  try {
+    await transporter.sendMail({
+      from: cfg.from,
+      to: cfg.to.join(', '),
+      subject: `[${payload.severity.toUpperCase()}] ${payload.summary}`,
+      text,
+      html,
+    });
+    logger.info('email delivered', { to: cfg.to.length });
+  } finally {
+    transporter.close();
+  }
 }
 
 export async function sendBark(cfg: BarkConfig, payload: AlertPayload): Promise<void> {
@@ -151,6 +159,7 @@ export async function sendBark(cfg: BarkConfig, payload: AlertPayload): Promise<
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`bark delivery failed: status ${res.status}`);
@@ -228,19 +237,6 @@ export async function notifyAll(cfg: NotifyConfig, payload: AlertPayload): Promi
 
 type Db = ReturnType<typeof createDb>;
 
-async function readSetting(db: Db, key: string): Promise<string | null> {
-  try {
-    const rows = await db
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, key))
-      .limit(1);
-    return rows[0]?.value ?? null;
-  } catch {
-    return null; // settings 表不存在（测试内存库）
-  }
-}
-
 function isTruthy(v: string | null | undefined): boolean {
   return v === 'true' || v === '1' || v === 'on' || v === 'yes';
 }
@@ -252,52 +248,86 @@ function splitCsv(v: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+const NOTIFY_SETTING_KEYS = [
+  SETTINGS_KEYS.ALERT_WEBHOOK_TYPE,
+  SETTINGS_KEYS.ALERT_WEBHOOK_URL,
+  SETTINGS_KEYS.ALERT_WEBHOOK_MIN_SEVERITY,
+  SETTINGS_KEYS.ALERT_EMAIL_ENABLED,
+  SETTINGS_KEYS.ALERT_EMAIL_SMTP_HOST,
+  SETTINGS_KEYS.ALERT_EMAIL_SMTP_PORT,
+  SETTINGS_KEYS.ALERT_EMAIL_SMTP_SECURE,
+  SETTINGS_KEYS.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED,
+  SETTINGS_KEYS.ALERT_EMAIL_USER,
+  SETTINGS_KEYS.ALERT_EMAIL_PASS,
+  SETTINGS_KEYS.ALERT_EMAIL_FROM,
+  SETTINGS_KEYS.ALERT_EMAIL_TO,
+  SETTINGS_KEYS.ALERT_EMAIL_MIN_SEVERITY,
+  SETTINGS_KEYS.ALERT_BARK_ENABLED,
+  SETTINGS_KEYS.ALERT_BARK_SERVER,
+  SETTINGS_KEYS.ALERT_BARK_KEY,
+  SETTINGS_KEYS.ALERT_BARK_GROUP,
+  SETTINGS_KEYS.ALERT_BARK_MIN_SEVERITY,
+] as const;
+
 /**
- * 从 settings 表读取所有通知渠道配置（Webhook / 邮件 / Bark）。
+ * 从 settings 表一次性批量读取所有通知渠道配置（Webhook / 邮件 / Bark），消除 18 次 N+1 查询。
  * 仅返回已启用且字段齐全的渠道。
  */
 export async function readNotifyConfig(db: Db): Promise<NotifyConfig> {
+  let rows: Array<{ key: string; value: string }>;
+  try {
+    rows = await db
+      .select({ key: settings.key, value: settings.value })
+      .from(settings)
+      .where(inArray(settings.key, [...NOTIFY_SETTING_KEYS]));
+  } catch {
+    return {}; // settings 表不存在（测试内存库）
+  }
+  const map = new Map<string, string>();
+  for (const r of rows) {
+    if (r.value) map.set(r.key, r.value);
+  }
+  const get = (key: string): string | null => map.get(key) ?? null;
+
   const cfg: NotifyConfig = {};
 
-  const webhookType = ((await readSetting(db, SETTINGS_KEYS.ALERT_WEBHOOK_TYPE)) ?? '') as WebhookType;
-  const webhookUrl = (await readSetting(db, SETTINGS_KEYS.ALERT_WEBHOOK_URL)) ?? '';
+  const webhookType = (get(SETTINGS_KEYS.ALERT_WEBHOOK_TYPE) ?? '') as WebhookType;
+  const webhookUrl = get(SETTINGS_KEYS.ALERT_WEBHOOK_URL) ?? '';
   if (webhookUrl) {
     cfg.webhook = {
       type: webhookType,
       url: webhookUrl,
-      minSeverity: (await readSetting(db, SETTINGS_KEYS.ALERT_WEBHOOK_MIN_SEVERITY)) ?? '',
+      minSeverity: get(SETTINGS_KEYS.ALERT_WEBHOOK_MIN_SEVERITY) ?? '',
     };
   }
 
-  const emailEnabled = isTruthy(await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_ENABLED));
-  const emailHost = (await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_SMTP_HOST)) ?? '';
-  const emailTo = splitCsv(await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_TO));
+  const emailEnabled = isTruthy(get(SETTINGS_KEYS.ALERT_EMAIL_ENABLED));
+  const emailHost = get(SETTINGS_KEYS.ALERT_EMAIL_SMTP_HOST) ?? '';
+  const emailTo = splitCsv(get(SETTINGS_KEYS.ALERT_EMAIL_TO));
   if (emailEnabled && emailHost && emailTo.length > 0) {
-    const port = Number((await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_SMTP_PORT)) ?? '') || 587;
+    const port = Number(get(SETTINGS_KEYS.ALERT_EMAIL_SMTP_PORT) ?? '') || 587;
     cfg.email = {
       host: emailHost,
       port,
-      secure: isTruthy(await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_SMTP_SECURE)),
+      secure: isTruthy(get(SETTINGS_KEYS.ALERT_EMAIL_SMTP_SECURE)),
       // 默认校验证书（安全）；勾选「忽略 SSL 错误」时写入 false。
-      rejectUnauthorized: isTruthy(
-        (await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED)) ?? 'true',
-      ),
-      user: (await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_USER)) ?? '',
-      pass: (await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_PASS)) ?? '',
-      from: (await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_FROM)) ?? '',
+      rejectUnauthorized: isTruthy(get(SETTINGS_KEYS.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED) ?? 'true'),
+      user: get(SETTINGS_KEYS.ALERT_EMAIL_USER) ?? '',
+      pass: get(SETTINGS_KEYS.ALERT_EMAIL_PASS) ?? '',
+      from: get(SETTINGS_KEYS.ALERT_EMAIL_FROM) ?? '',
       to: emailTo,
-      minSeverity: (await readSetting(db, SETTINGS_KEYS.ALERT_EMAIL_MIN_SEVERITY)) ?? '',
+      minSeverity: get(SETTINGS_KEYS.ALERT_EMAIL_MIN_SEVERITY) ?? '',
     };
   }
 
-  const barkEnabled = isTruthy(await readSetting(db, SETTINGS_KEYS.ALERT_BARK_ENABLED));
-  const barkKey = (await readSetting(db, SETTINGS_KEYS.ALERT_BARK_KEY)) ?? '';
+  const barkEnabled = isTruthy(get(SETTINGS_KEYS.ALERT_BARK_ENABLED));
+  const barkKey = get(SETTINGS_KEYS.ALERT_BARK_KEY) ?? '';
   if (barkEnabled && barkKey) {
     cfg.bark = {
-      server: (await readSetting(db, SETTINGS_KEYS.ALERT_BARK_SERVER)) ?? 'https://api.day.app',
+      server: get(SETTINGS_KEYS.ALERT_BARK_SERVER) ?? 'https://api.day.app',
       key: barkKey,
-      group: (await readSetting(db, SETTINGS_KEYS.ALERT_BARK_GROUP)) || undefined,
-      minSeverity: (await readSetting(db, SETTINGS_KEYS.ALERT_BARK_MIN_SEVERITY)) ?? '',
+      group: get(SETTINGS_KEYS.ALERT_BARK_GROUP) || undefined,
+      minSeverity: get(SETTINGS_KEYS.ALERT_BARK_MIN_SEVERITY) ?? '',
     };
   }
 

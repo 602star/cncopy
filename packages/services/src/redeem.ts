@@ -161,7 +161,7 @@ export function redeemCode(input: RedeemInput): RedeemOutcome {
       codeId: code.id,
       assetId,
     } as RedeemOutcome;
-  });
+  }, { behavior: 'immediate' });
 }
 
 export interface CreateBatchInput {

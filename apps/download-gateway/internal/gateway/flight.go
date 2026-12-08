@@ -31,10 +31,10 @@ func (c *fetchCoordinator) acquire(key string) (*fetchEntry, bool) {
 	return e, true
 }
 
-// release 唤醒等待者并移除 entry。仅 owner 调用,close 恰好一次。
+// release 先在锁内移除 entry 再唤醒等待者,避免新请求在窗口内拿到已关闭的失败 entry。
 func (c *fetchCoordinator) release(e *fetchEntry) {
-	close(e.done)
 	c.mu.Lock()
 	delete(c.entries, e.key)
 	c.mu.Unlock()
+	close(e.done)
 }

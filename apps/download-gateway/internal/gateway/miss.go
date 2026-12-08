@@ -107,6 +107,14 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 
+	// 单对象体积上限保护(MaxObjectSize,默认 5GB):避免超大上游文件打满缓存盘。
+	if s.policy.MaxObjectSize > 0 && resp.ContentLength > s.policy.MaxObjectSize {
+		slog.Warn("upstream_object_too_large", "request_id", requestIDFrom(ctx), "asset_id", rd.asset.ID, "content_length", resp.ContentLength, "max_bytes", s.policy.MaxObjectSize)
+		writeError(w, http.StatusBadGateway, "OBJECT_TOO_LARGE", "upstream asset exceeds max cache object size")
+		setOutcome(ctx, "UPSTREAM_ERROR")
+		return
+	}
+
 	// 打开 partial(cache_key 哈希路径,避免非法文件名字符)。
 	partialPath := cachePartialPath(s.cfg.CacheRoot, rd.cacheKey)
 	if err := os.MkdirAll(filepath.Dir(partialPath), 0o755); err != nil {

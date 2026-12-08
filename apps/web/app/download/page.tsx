@@ -31,11 +31,13 @@ export default async function DownloadPage() {
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
   const freeDirect = getPublicFreeDirectConfig();
-  const content = await loadSiteContent({ id: site.id, slug: site.slug });
-  const releases = await listPublicReleases(site.projectId);
+  const [content, releases, rows, rawPanDists] = await Promise.all([
+    loadSiteContent({ id: site.id, slug: site.slug }),
+    listPublicReleases(site.projectId),
+    listPublicAssetsByProject(site.projectId),
+    getPanDistributionsForProject(site.projectId),
+  ]);
 
-  // 批量读取全部公开版本的资产 + 渠道分布（2 次查询），内存组装供客户端切换。
-  const rows = await listPublicAssetsByProject(site.projectId);
   const distMap = await getDistributionsForAssets(rows.map((r) => r.assetId));
   const assetsByTag: Record<string, AssetRow[]> = {};
   for (const r of rows) {
@@ -58,7 +60,7 @@ export default async function DownloadPage() {
   ];
 
   // 项目级网盘渠道(就绪/需授权才展示),固定陈列,与版本选择无关。
-  const panDists = (await getPanDistributionsForProject(site.projectId)).filter(
+  const panDists = rawPanDists.filter(
     (d) => d.status === DistributionStatus.READY || d.status === DistributionStatus.AUTH_REQUIRED,
   );
 

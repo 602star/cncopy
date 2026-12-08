@@ -173,10 +173,37 @@ func (c *CacheStore) Touch(ctx context.Context, cacheKey string) error {
 	return err
 }
 
-// FlushHit 批量写回命中统计:hit_count 增量 + last_accessed_at 更新。
+// FlushHit 写回单条命中统计:hit_count 增量 + last_accessed_at 更新。
 func (c *CacheStore) FlushHit(ctx context.Context, cacheKey string, delta int64) error {
 	_, err := c.db.ExecContext(ctx,
 		`UPDATE cache_objects SET hit_count = hit_count + ?, last_accessed_at = ? WHERE cache_key = ?`,
 		delta, time.Now().Unix(), cacheKey)
 	return err
+}
+
+// FlushHitsBatch 在单个 SQLite 事务中批量写回多条命中统计,避免逐键自动提交 fsync 瓶颈。
+func (c *CacheStore) FlushHitsBatch(ctx context.Context, deltas map[string]int64) error {
+	if len(deltas) == 0 {
+		return nil
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.PrepareContext(ctx,
+		`UPDATE cache_objects SET hit_count = hit_count + ?, last_accessed_at = ? WHERE cache_key = ?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	now := time.Now().Unix()
+	for key, delta := range deltas {
+		if _, err := stmt.ExecContext(ctx, delta, now, key); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

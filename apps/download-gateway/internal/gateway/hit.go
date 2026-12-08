@@ -115,7 +115,7 @@ func (ht *hitTracker) loop() {
 	}
 }
 
-// flush 交换快照后逐键写回;失败重挂回累加器,下一周期重试。
+// flush 交换快照后在单事务内批量写回;失败重挂回累加器,下一周期重试。
 func (ht *hitTracker) flush() {
 	snapshot := ht.swap()
 	if len(snapshot) == 0 {
@@ -123,14 +123,14 @@ func (ht *hitTracker) flush() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for key, delta := range snapshot {
-		if err := ht.cache.FlushHit(ctx, key, delta); err != nil {
-			ht.mu.Lock()
+	if err := ht.cache.FlushHitsBatch(ctx, snapshot); err != nil {
+		ht.mu.Lock()
+		for key, delta := range snapshot {
 			ht.counts[key] += delta
-			ht.mu.Unlock()
-			ht.metrics.hitFlushErrorsTotal.Add(1)
-			slog.Warn("hit_flush_error", "cache_key", key, "error", err.Error())
 		}
+		ht.mu.Unlock()
+		ht.metrics.hitFlushErrorsTotal.Add(1)
+		slog.Warn("hit_flush_error", "keys", len(snapshot), "error", err.Error())
 	}
 }
 

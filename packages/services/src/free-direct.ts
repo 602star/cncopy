@@ -353,5 +353,5 @@ export function issueFreeDirectTicket(input: IssueFreeDirectInput): IssueFreeDir
       limit: config.maxUses,
       windowDays: config.windowDays,
     } as IssueFreeDirectOutcome;
-  });
+  }, { behavior: 'immediate' });
 }

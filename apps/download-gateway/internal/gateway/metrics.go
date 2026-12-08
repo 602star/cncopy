@@ -34,15 +34,29 @@ type metrics struct {
 }
 
 // countingWriter 统计写入字节数的 ResponseWriter 包装。
+// 实现 Unwrap 与 io.ReaderFrom,保留 net/http 对缓存 HIT 与本地文件下载的 sendfile(2) 零拷贝路径。
 type countingWriter struct {
 	http.ResponseWriter
 	n int64
+}
+
+func (c *countingWriter) Unwrap() http.ResponseWriter {
+	return c.ResponseWriter
 }
 
 func (c *countingWriter) Write(b []byte) (int, error) {
 	n, err := c.ResponseWriter.Write(b)
 	c.n += int64(n)
 	return n, err
+}
+
+func (c *countingWriter) ReadFrom(src io.Reader) (int64, error) {
+	if rf, ok := c.ResponseWriter.(io.ReaderFrom); ok {
+		n, err := rf.ReadFrom(src)
+		c.n += n
+		return n, err
+	}
+	return io.Copy(struct{ io.Writer }{c}, src)
 }
 
 // prometheusState 组装 /metrics 所需的运行时状态。

@@ -55,6 +55,10 @@ export async function GET(_request: Request): Promise<Response> {
 
   const body = buildSitemapXml([...staticEntries, ...articleEntries, ...releaseEntries]);
   return new Response(body, {
-    headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' },
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600',
+      Vary: 'Host',
+    },
   });
 }

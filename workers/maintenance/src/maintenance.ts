@@ -17,13 +17,11 @@ import path from 'node:path';
 import {
   auditLogs,
   downloadTickets,
-  freeQuotaGrants,
   redeemCodes,
   gatewayMetrics,
   releases,
   releaseAssets,
   downloadSessions,
-  downloadEvents,
   adminSessions,
   eq,
   and,
@@ -31,6 +29,7 @@ import {
   sql,
   writeSystemLog,
   pruneSystemLogs,
+  pruneLoginLogs,
   recordJobStart,
   recordJobFinish,
   snapshotDbTo,
@@ -408,6 +407,30 @@ export async function pruneLogs(db: Db): Promise<MaintenanceResult> {
 
 // ---- 任务 6b：下载事件 / 下载会话留存清理 ----
 
+const PRUNE_BATCH_SIZE = 5000;
+
+/**
+ * 分批删除过期行，避免大表一次性 DELETE 长时间占用 SQLite 写锁。
+ */
+async function deleteOlderInBatches(
+  db: Db,
+  tableName: 'download_events' | 'download_sessions' | 'free_quota_grants',
+  cutoffUnix: number,
+): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const res = db.run(
+      sql.raw(
+        `DELETE FROM ${tableName} WHERE id IN (SELECT id FROM ${tableName} WHERE created_at < ${Math.floor(cutoffUnix)} LIMIT ${PRUNE_BATCH_SIZE})`,
+      ),
+    );
+    const changes = res.changes ?? 0;
+    total += changes;
+    if (changes < PRUNE_BATCH_SIZE) break;
+  }
+  return total;
+}
+
 /**
  * 删除 created_at < N 天前的 download_events。留存天数优先 settings 表（前端可调），
  * 默认 90 天。这是 web 事件缓冲持续写入的表，不做清理会无限膨胀。
@@ -416,10 +439,7 @@ export async function pruneDownloadEvents(db: Db): Promise<MaintenanceResult> {
   try {
     const days = await downloadEventRetentionDays(db);
     const cutoff = daysAgoUnix(days);
-    const result = await db
-      .delete(downloadEvents)
-      .where(sql`${downloadEvents.created_at} < ${cutoff}`);
-    const count = result.changes ?? 0;
+    const count = await deleteOlderInBatches(db, 'download_events', cutoff);
     logger.info('pruned download events', { count, retentionDays: days });
     return { task: 'prune-download-events', status: 'ok', message: `Pruned ${count} download event(s) older than ${days} days`, count };
   } catch (err) {
@@ -436,10 +456,7 @@ export async function pruneDownloadSessions(db: Db): Promise<MaintenanceResult> 
   try {
     const days = await downloadSessionRetentionDays(db);
     const cutoff = daysAgoUnix(days);
-    const result = await db
-      .delete(downloadSessions)
-      .where(sql`${downloadSessions.created_at} < ${cutoff}`);
-    const count = result.changes ?? 0;
+    const count = await deleteOlderInBatches(db, 'download_sessions', cutoff);
     logger.info('pruned download sessions', { count, retentionDays: days });
     return { task: 'prune-download-sessions', status: 'ok', message: `Pruned ${count} download session(s) older than ${days} days`, count };
   } catch (err) {
@@ -457,10 +474,7 @@ export async function pruneFreeQuotaGrants(db: Db): Promise<MaintenanceResult> {
     const windowDays = await readRetentionSetting(db, SETTINGS_KEYS.FREE_DIRECT_WINDOW_DAYS, 7);
     const retentionDays = Math.max(windowDays + 7, 35);
     const cutoff = daysAgoUnix(retentionDays);
-    const result = await db
-      .delete(freeQuotaGrants)
-      .where(sql`${freeQuotaGrants.created_at} < ${cutoff}`);
-    const count = result.changes ?? 0;
+    const count = await deleteOlderInBatches(db, 'free_quota_grants', cutoff);
     logger.info('pruned free quota grants', { count, retentionDays });
     return {
       task: 'prune-free-quota-grants',
@@ -471,6 +485,26 @@ export async function pruneFreeQuotaGrants(db: Db): Promise<MaintenanceResult> {
   } catch (err) {
     logger.error('prune free quota grants failed', { error: String(err) });
     return { task: 'prune-free-quota-grants', status: 'error', message: String(err) };
+  }
+}
+
+/**
+ * 定期清理超过 90 天的后台登录日志（login_logs），防止无限增长。
+ */
+export async function pruneLoginLogsTask(db: Db): Promise<MaintenanceResult> {
+  try {
+    const days = 90;
+    const count = await pruneLoginLogs(db, days);
+    logger.info('pruned login logs', { count, retentionDays: days });
+    return {
+      task: 'prune-login-logs',
+      status: 'ok',
+      message: `Pruned ${count} login log(s) older than ${days} days`,
+      count,
+    };
+  } catch (err) {
+    logger.error('prune login logs failed', { error: String(err) });
+    return { task: 'prune-login-logs', status: 'error', message: String(err) };
   }
 }
 
@@ -634,6 +668,7 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['prune-download-sessions', pruneDownloadSessions],
     ['prune-free-quota-grants', pruneFreeQuotaGrants],
     ['prune-admin-sessions', pruneAdminSessions],
+    ['prune-login-logs', pruneLoginLogsTask],
   ];
 
   for (const [name, fn] of tasks) {

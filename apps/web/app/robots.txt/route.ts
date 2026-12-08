@@ -20,6 +20,10 @@ export async function GET(_request: Request): Promise<Response> {
   });
 
   return new Response(body, {
-    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600',
+      Vary: 'Host',
+    },
   });
 }

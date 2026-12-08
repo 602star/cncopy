@@ -340,7 +340,7 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 12);
+    assert.equal(report.results.length, 13);
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }
