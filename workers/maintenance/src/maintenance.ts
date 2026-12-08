@@ -30,6 +30,8 @@ import {
   sql,
   writeSystemLog,
   pruneSystemLogs,
+  recordJobStart,
+  recordJobFinish,
   snapshotDbTo,
   resolveDbFile,
   settings as settingsTable,
@@ -584,6 +586,10 @@ export interface MaintenanceReport {
 export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
   const started = Date.now();
   logger.info('maintenance cycle started');
+  await recordJobStart(db, 'maintenance', {
+    expectedIntervalSec: Math.max(60, Math.round(maintenanceIntervalMs() / 1000)),
+    maxRuntimeSec: 120,
+  });
 
   const results: MaintenanceResult[] = [];
 
@@ -611,7 +617,16 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
   }
 
   const durationMs = Date.now() - started;
-  const failedCount = results.filter((r) => r.status === 'error').length;
+  const failedResults = results.filter((r) => r.status === 'error');
+  const failedCount = failedResults.length;
+
+  await recordJobFinish(
+    db,
+    'maintenance',
+    failedCount === 0,
+    durationMs,
+    failedCount > 0 ? failedResults.map((r) => `${r.task}: ${r.message}`).join('; ') : null,
+  );
 
   // 落库运行日志（G8）：维护周期汇总。
   await writeSystemLog(db, {

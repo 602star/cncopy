@@ -12,3 +12,4 @@ export * from './admin_sessions';
 export * from './logs';
 export * from './site-content';
 export * from './sync';
+export * from './obs';

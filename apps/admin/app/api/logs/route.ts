@@ -23,6 +23,7 @@ export const GET = defineApi({
     const level = url.searchParams.get('level') ?? undefined;
     const service = url.searchParams.get('service') ?? undefined;
     const query = url.searchParams.get('query') ?? undefined;
+    const requestId = url.searchParams.get('request_id') ?? undefined;
     const beforeRaw = url.searchParams.get('before');
     const limitRaw = url.searchParams.get('limit');
 
@@ -45,6 +46,7 @@ export const GET = defineApi({
       level: level as 'debug' | 'info' | 'warn' | 'error' | undefined,
       service,
       query,
+      requestId,
       from,
       to,
     });

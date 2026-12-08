@@ -4,6 +4,7 @@ import { withSentryConfig } from '@sentry/nextjs';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  allowedDevOrigins: ['127.0.0.1', 'localhost'],
   // Trace workspace dependencies outside apps/<name>.
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   transpilePackages: ['@cncopy/shared', '@cncopy/db', '@cncopy/ui', '@cncopy/maintenance', '@cncopy/updater'],

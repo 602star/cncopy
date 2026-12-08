@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createDb } from '@cncopy/db';
 import type { z } from 'zod';
@@ -31,6 +32,8 @@ export interface ApiContext {
   request: Request;
   /** 经 X-Forwarded-For / X-Real-IP 解析的客户端 IP,供审计埋点使用。 */
   ip: string | null;
+  /** 贯穿请求/响应头与系统日志的 Request ID。 */
+  requestId: string;
 }
 
 export type ApiResponse =
@@ -81,6 +84,12 @@ function validationFailed(err: z.ZodError): NextResponse {
 
 // ---- 内部核心 ----
 
+function resolveRequestId(request: Request): string {
+  const incoming = request.headers.get('x-request-id')?.trim();
+  if (incoming && /^[A-Za-z0-9._-]{4,64}$/.test(incoming)) return incoming;
+  return `req_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+}
+
 async function runAuthenticated<TBody>(
   request: Request,
   route: string,
@@ -88,10 +97,12 @@ async function runAuthenticated<TBody>(
   handler: (ctx: ApiContext, body: TBody) => Promise<ApiResponse> | ApiResponse,
 ): Promise<NextResponse> {
   const t0 = process.hrtime.bigint();
+  const requestId = resolveRequestId(request);
   inflightInc(SERVICE);
   try {
     if (!(await isAuthenticated(request))) {
       const res = unauthorized();
+      res.headers.set('x-request-id', requestId);
       observeHttp(SERVICE, request.method, route, res.status, elapsedMs(t0));
       return res;
     }
@@ -102,20 +113,28 @@ async function runAuthenticated<TBody>(
       const parsed = bodySchema.safeParse(raw);
       if (!parsed.success) {
         const res = validationFailed(parsed.error);
+        res.headers.set('x-request-id', requestId);
         observeHttp(SERVICE, request.method, route, res.status, elapsedMs(t0));
         return res;
       }
       body = parsed.data;
     }
 
-    const ctx: ApiContext = { db: createDb(getPool()), request, ip: clientIp(request) };
+    const ctx: ApiContext = { db: createDb(getPool()), request, ip: clientIp(request), requestId };
     try {
       const res = toResponse(await handler(ctx, body));
+      res.headers.set('x-request-id', requestId);
       observeHttp(SERVICE, request.method, route, res.status, elapsedMs(t0));
       return res;
     } catch (err) {
-      logger.error('unhandled api error', { error: err instanceof Error ? err.message : String(err) });
-      const res = NextResponse.json({ error: 'internal_error' }, { status: 500 });
+      logger.error('unhandled api error', {
+        request_id: requestId,
+        route,
+        method: request.method,
+        error: err instanceof Error ? err : String(err),
+      });
+      const res = NextResponse.json({ error: 'internal_error', request_id: requestId }, { status: 500 });
+      res.headers.set('x-request-id', requestId);
       observeHttp(SERVICE, request.method, route, 500, elapsedMs(t0));
       return res;
     }

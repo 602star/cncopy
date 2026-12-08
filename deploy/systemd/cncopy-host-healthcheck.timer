@@ -1,0 +1,10 @@
+[Unit]
+Description=Run CnCopy Host Healthcheck every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+Unit=cncopy-host-healthcheck.service
+
+[Install]
+WantedBy=timers.target

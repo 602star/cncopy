@@ -4,9 +4,11 @@ export * from './migrate';
 export * from './schema';
 export * from './settings';
 export * from './logs';
+export * from './log-sink';
 export * from './login-logs';
 export * from './search';
 export * from './site-content';
+export * from './obs';
 
 // 统一从 @cncopy/db 导出 drizzle 查询算子,避免在多个 package 间产生
 // 多个 drizzle-orm 实例(其可选驱动 peer deps 会导致类型不兼容)。

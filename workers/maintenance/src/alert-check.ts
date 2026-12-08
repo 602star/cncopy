@@ -8,6 +8,7 @@ import {
   gt,
   isNull,
   lt,
+  obsAlertStates,
   or,
   projects,
   settings,
@@ -25,9 +26,70 @@ const logger = createLogger('alert-check');
 
 type Db = ReturnType<typeof createDb>;
 
-/** 同内容告警的去抖冷却：30 分钟。 */
-const DEBOUNCE_MS = 30 * 60 * 1000;
-const lastSentAt = new Map<string, number>();
+const ALERT_FINGERPRINT = 'platform-alert-bundle';
+
+async function loadAlertState(db: Db) {
+  try {
+    const rows = await db
+      .select()
+      .from(obsAlertStates)
+      .where(eq(obsAlertStates.fingerprint, ALERT_FINGERPRINT))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveAlertState(
+  db: Db,
+  values: {
+    status: 'firing' | 'resolved';
+    severity: string;
+    summary: string;
+    messages: string[];
+    firstFiredAt: Date;
+    lastFiredAt: Date;
+    lastNotifiedAt: Date | null;
+    resolvedAt: Date | null;
+    dedupeCount: number;
+  },
+): Promise<void> {
+  const now = new Date();
+  try {
+    await db
+      .insert(obsAlertStates)
+      .values({
+        fingerprint: ALERT_FINGERPRINT,
+        status: values.status,
+        severity: values.severity,
+        summary: values.summary,
+        messages_json: JSON.stringify(values.messages),
+        first_fired_at: values.firstFiredAt,
+        last_fired_at: values.lastFiredAt,
+        last_notified_at: values.lastNotifiedAt,
+        resolved_at: values.resolvedAt,
+        dedupe_count: values.dedupeCount,
+        updated_at: now,
+      })
+      .onConflictDoUpdate({
+        target: obsAlertStates.fingerprint,
+        set: {
+          status: values.status,
+          severity: values.severity,
+          summary: values.summary,
+          messages_json: JSON.stringify(values.messages),
+          last_fired_at: values.lastFiredAt,
+          last_notified_at: values.lastNotifiedAt,
+          resolved_at: values.resolvedAt,
+          dedupe_count: values.dedupeCount,
+          updated_at: now,
+        },
+      });
+  } catch {
+    // 兼容未建 obs_alert_states 表的内存测试库
+  }
+}
 
 async function readSetting(db: Db, key: string): Promise<string | null> {
   try {
@@ -110,21 +172,73 @@ export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' 
       if (ratio > 0.9) messages.push(`磁盘水位过高：节点 ${nodeId} 已用 ${(ratio * 100).toFixed(0)}%`);
     }
 
+    const existingState = await loadAlertState(db);
+    const nowDate = new Date();
+    const now = nowDate.getTime();
+    const DEBOUNCE_MS = 30 * 60 * 1000;
+
     if (messages.length === 0) {
+      // 恢复通知闭环：此前处于 firing 状态且当前异常已全部清空 → 发恢复通知
+      if (existingState && existingState.status === 'firing') {
+        const recoveryPayload = {
+          summary: 'CnCopy 平台告警已恢复',
+          severity: 'info' as AlertSeverity,
+          messages: ['此前触发的平台告警项已全部恢复正常。'],
+        };
+        const res = await notifyAll(cfg, recoveryPayload);
+        await saveAlertState(db, {
+          status: 'resolved',
+          severity: 'info',
+          summary: recoveryPayload.summary,
+          messages: [],
+          firstFiredAt: existingState.first_fired_at,
+          lastFiredAt: existingState.last_fired_at,
+          lastNotifiedAt: nowDate,
+          resolvedAt: nowDate,
+          dedupeCount: existingState.dedupe_count,
+        });
+        logger.info('alert recovery dispatched', { ...res });
+        return { task: 'check-alerts', status: 'ok', message: 'recovered & notified', count: 0 };
+      }
       return { task: 'check-alerts', status: 'ok', message: 'no alerts', count: 0 };
     }
 
-    // 去抖：同内容 30 分钟内只发一次。
-    const key = messages.join('\n');
-    const now = Date.now();
-    const last = lastSentAt.get(key) ?? 0;
-    if (now - last < DEBOUNCE_MS) {
+    // 持久化去抖：同状态 30 分钟内只发一次（重启容器不丢状态）。
+    const prevNotifiedMs = existingState?.last_notified_at?.getTime() ?? 0;
+    const sameActive =
+      existingState?.status === 'firing' &&
+      existingState.messages_json === JSON.stringify(messages) &&
+      now - prevNotifiedMs < DEBOUNCE_MS;
+
+    if (sameActive) {
+      await saveAlertState(db, {
+        status: 'firing',
+        severity,
+        summary: 'CnCopy 平台告警',
+        messages,
+        firstFiredAt: existingState.first_fired_at,
+        lastFiredAt: nowDate,
+        lastNotifiedAt: existingState.last_notified_at,
+        resolvedAt: null,
+        dedupeCount: (existingState.dedupe_count ?? 1) + 1,
+      });
       return { task: 'check-alerts', status: 'ok', message: 'debounced', count: 0 };
     }
-    lastSentAt.set(key, now);
 
     const payload = { summary: 'CnCopy 平台告警', severity, messages };
     const res = await notifyAll(cfg, payload);
+    await saveAlertState(db, {
+      status: 'firing',
+      severity,
+      summary: payload.summary,
+      messages,
+      firstFiredAt:
+        existingState?.status === 'firing' ? existingState.first_fired_at : nowDate,
+      lastFiredAt: nowDate,
+      lastNotifiedAt: nowDate,
+      resolvedAt: null,
+      dedupeCount: existingState?.status === 'firing' ? (existingState.dedupe_count ?? 1) + 1 : 1,
+    });
     logger.info('alert dispatched', { severity, ...res });
 
     const message = `sent ${messages.length} alert(s) -> ${res.delivered.join(',') || 'none'} delivered`;

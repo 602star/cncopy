@@ -11,8 +11,15 @@
 # 数据层为单文件 SQLite(/data/cncopy.db),以 bind mount ${CNCOPY_DATA_DIR:-../../data}:/data 共享;单节点部署。
 # 各服务 env_file 可选加载仓库根 .env(不存在时跳过),DATABASE_URL 有容器内默认值。
 
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   admin:
+    logging: *default-logging
     build:
       context: ../..
       dockerfile: apps/admin/Dockerfile
@@ -47,6 +54,7 @@ services:
       start_period: 10s
 
   web:
+    logging: *default-logging
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
@@ -70,6 +78,7 @@ services:
         condition: service_healthy
 
   gateway:
+    logging: *default-logging
     build:
       context: ../..
       dockerfile: apps/download-gateway/Dockerfile

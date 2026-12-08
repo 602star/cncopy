@@ -13,6 +13,11 @@ export async function register(): Promise<void> {
     runMigrations();
   }
 
+  // 挂载有界异步 SystemLogSink：自动把 warn/error 日志脱敏批量写入 system_logs
+  const { attachSystemLogSink, createDb } = await import('@cncopy/db');
+  const { getPool } = await import('./lib/db');
+  attachSystemLogSink(() => createDb(getPool()));
+
   if (process.env.EMBEDDED_MAINTENANCE === 'false') return;
 
   const { startEmbeddedMaintenance } = await import('./lib/embedded-maintenance');

@@ -47,6 +47,8 @@ export interface ListSystemLogsInput {
   service?: string;
   /** 仅返回该关键字的 message 包含匹配。 */
   query?: string;
+  /** 按 context.request_id 精确筛选。 */
+  requestId?: string;
   /** 起始时间（含，按 created_at）。 */
   from?: Date;
   /** 结束时间（含，按 created_at）。 */
@@ -62,6 +64,9 @@ export async function listSystemLogs(db: Db, input: ListSystemLogsInput = {}): P
   if (input.service) conditions.push(eq(systemLogs.service, input.service));
   if (input.query && input.query.trim().length > 0) {
     conditions.push(sql`${systemLogs.message} LIKE ${`%${input.query.trim()}%`}`);
+  }
+  if (input.requestId && input.requestId.trim().length > 0) {
+    conditions.push(sql`json_extract(${systemLogs.context}, '$.request_id') = ${input.requestId.trim()}`);
   }
   if (input.from) conditions.push(gte(systemLogs.created_at, input.from));
   if (input.to) conditions.push(lte(systemLogs.created_at, input.to));

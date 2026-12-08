@@ -8,8 +8,15 @@
 # 同时启用 Go 下载网关：
 #   docker compose -f compose.prod.yml --profile download up -d
 
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   admin:
+    logging: *default-logging
     image: ghcr.io/${GHCR_OWNER}/cncopy-admin:${IMAGE_TAG:-latest}
     container_name: cncopy-admin
     restart: unless-stopped
@@ -47,6 +54,7 @@ services:
       start_period: 15s
 
   web:
+    logging: *default-logging
     image: ghcr.io/${GHCR_OWNER}/cncopy-web:${IMAGE_TAG:-latest}
     container_name: cncopy-web
     restart: unless-stopped
@@ -70,6 +78,7 @@ services:
         condition: service_healthy
 
   gateway:
+    logging: *default-logging
     image: ghcr.io/${GHCR_OWNER}/cncopy-gateway:${IMAGE_TAG:-latest}
     container_name: cncopy-gateway
     profiles: ["download"]

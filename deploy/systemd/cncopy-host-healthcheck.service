@@ -1,0 +1,8 @@
+[Unit]
+Description=CnCopy Host Healthcheck (Independent Bark Alerting)
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/cncopy/host-healthcheck.env
+ExecStart=/opt/cncopy/host-healthcheck.sh
