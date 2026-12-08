@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // 用 :memory: 单例池，与 settings.test.ts / release-upload.test.ts 一致。
 process.env.DATABASE_URL = 'file::memory:';
 
-import { createDb, createPool, eq, syncJobs } from '@cncopy/db';
+import { createDb, eq, syncJobs } from '@cncopy/db';
 import { getPool } from './db';
 import { enqueueSyncJob } from './sync-runner';
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
-import { ProjectVisibility } from '@cncopy/shared/enums';
+import type { ProjectVisibility } from '@cncopy/shared/enums';
 import type { PublicFreeDirectConfig } from '@cncopy/services';
 import AssetList, { type AssetRow } from './AssetList';
 import { CheckCircleIcon } from './icons';
@@ -105,20 +105,17 @@ export default function DownloadClient({
     if (p && (PLATFORM_TABS.some((x) => x.key === p))) setPlatform(p as PlatformFilter);
     const a = sp.get('arch');
     if (a && (ARCH_TABS.some((x) => x.key === a))) setArch(a as ArchFilter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 首屏自动检测当前系统并预筛,免去手动点「检测当前系统」这一步。
   useEffect(() => {
     autoDetect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 切换版本后,若筛选仍来自自动检测,则按新版本重新判断是否需要回退到「全部」。
   useEffect(() => {
     if (!autoApplied) return;
     autoDetect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tag]);
 
   // 筛选/版本状态持久化到 URL(不产生历史记录,刷新/分享不丢上下文)。
@@ -134,7 +131,6 @@ export default function DownloadClient({
     const qs = sp.toString();
     const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     history.replaceState(null, '', next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tag, platform, arch]);
 
   const assets = assetsByTag[tag] ?? [];

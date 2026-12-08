@@ -70,7 +70,6 @@ export default function AdUnit({ ad }: { ad: ResolvedAd }) {
   if (broken) return null;
 
   const img = (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={ad.imageUrl}
       alt={ad.alt}

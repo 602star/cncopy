@@ -84,6 +84,16 @@
 | `site_contents` | `site-content.ts` | 站点中文内容（首页 / 教程文章 / FAQ 等结构化 JSON） |
 | `sync_jobs` | `sync.ts` | GitHub 同步任务（状态机 + 日志） |
 
+## 访客配额与可观测性状态（迁移 0016–0018）
+
+| 表 | 文件 | 说明 |
+|----|------|------|
+| `free_quota_grants` | `redeem.ts` | 访客免费高速直链滑动窗口领取记录（HMAC 摘要，无明文 IP/指纹） |
+| `obs_alert_states` | `obs.ts` | 告警触发/恢复持久化状态机与去抖记录 |
+| `obs_job_heartbeats` | `obs.ts` | 定时任务心跳、耗时与连续失败计数 |
+
+- **迁移 `0018`**：补齐 `download_sessions(created_at / ticket_id / code_id)`、`download_events(created_at)`、`gateway_metrics(reported_at)`、`download_tickets(status, expires_at)` 热点清理与告警查询索引。
+
 ## 说明
 
 - **迁移约束**：`migrations/meta/` 下 snapshot 与 `_journal.json` 需随迁移一并提交（见 `RUNBOOK.md` §18）。

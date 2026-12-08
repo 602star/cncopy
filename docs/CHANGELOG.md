@@ -3,6 +3,20 @@
 > 按时间倒序，主题分组。完整提交历史见 `git log`。
 > 版本沿用 `package.json` 的 `0.1.0`（V1 阶段未做语义化发版）。
 
+## 2026-12-08
+
+- **security / reliability（P0 加固）**：
+  - `POST /api/router/metrics` 接入 `GATEWAY_INTERNAL_TOKEN`（`timingSafeEqual`）鉴权与入参校验；`MetricsReporter` 改用独立 `http.Client` 并携带 Bearer Token。
+  - 加固 Admin `/api/version` 鉴权、改密吊销其余会话与防爆破节流、登录消除用户名计时侧信道、Alertmanager Webhook `timingSafeEqual` 与生产 fail-closed、`SiteShell` JSON-LD 防 XSS 逃逸、Updater 硬链接逃逸校验与 `--no-same-owner`。
+  - Go 网关防 DNS Rebinding（直连已校验 IP）、`os.OpenRoot` 防软链逃逸、`HEAD` MISS 免回源、断连续传解耦 `r.Context()`、消除并发字节统计串扰、`auto` 模式防非 CF 反代伪造 `CF-Connecting-IP`。
+  - 修复告警恢复通知被 `meetsMinSeverity` 静默丢弃、GitHub Sync 304 未推进 `next_sync_at` 与多页覆盖首页 ETag、`bootstrap-entrypoint.sh` 迁移失败触发自动回滚、`restore.sh` 停全部写库服务并校验完整性、`host-healthcheck.sh` 消除 `/var/tmp` `source` 提权。
+- **perf / reliability（P1–P3 优化）**：
+  - SQLite 补齐 WAL 性能 PRAGMA、FTS 初始化记忆化、兑换/免费直链改 `BEGIN IMMEDIATE`、6 个热点清理与查询索引（迁移 `0018`）、维护任务分批清理与 `login_logs` 定期清理、防重入退出、`notify` 消除 18 次 N+1 查询并加超时。
+  - Go 网关恢复 `sendfile(2)` 零拷贝、单事务批量 `FlushHitsBatch`、`MaxObjectSize` 校验、淘汰去重、singleflight 顺序修复、接通 Linux CPU 自适应限流与 `sync.WaitGroup` 优雅退出。
+  - Web SSR 接入 `React.cache` 去重与 `Promise.all` 并行、公共 SEO 路由 5 分钟缓存 + `Vary: Host`、修复 `ThemeToggle` 挂载重置、补齐 `MobileNav` 无障碍与 `structured-data` 细节。
+  - 部署与工程卫生：Nginx `client_max_body_size 512m` + `gzip`、systemd `content/` 写权限、Prometheus 路由基数收敛、容器 `healthcheck` 与 `no-new-privileges`、Admin CSRF 校验增强与 `global-error.tsx`、ESLint 覆盖 `lib/` 与 `components/`。
+- **feat**：新增访客免费高速直链配额与 Cloudflare/反代真实 IP 解析、内嵌维护与私有仓库 Web 一键更新/回滚、宿主机独立探活脚本。
+
 ## 2026-12-07
 
 - **feat(seo-submit / github-sync)**：打通 Release 同步后的自动 SEO 推送。将 `workers/seo-submit` 执行逻辑抽离为 `runner.ts`（`submitProjectReleases` / `submitAllActiveSites`，按 `published_at` 倒序取最新 10 条公开 Release），并在 `syncProject` 有新增/更新写入时 best-effort 调用 `submitProjectReleases`（未配置 `INDEXNOW_KEY` 时静默跳过），自动同步与后台手动同步均生效；补齐 3 条 runner 单元测试，并更新 `docs/DEPENDENCY_GRAPH.md`。

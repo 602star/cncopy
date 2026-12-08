@@ -222,7 +222,6 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: unknown[] = []): ApiL
 
   useEffect(() => {
     void reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
   return { data, loading, error, reload };

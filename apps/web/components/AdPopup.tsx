@@ -87,7 +87,6 @@ export default function AdPopup({ ad }: { ad: ResolvedAd }) {
           <span className="text-[10px] leading-none text-[var(--color-muted-foreground)]">广告</span>
         </div>
         <a href={`/go/ad/${ad.placementId}`} rel="sponsored noopener" className="block">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={ad.imageUrl}
             alt={ad.alt}

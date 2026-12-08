@@ -97,7 +97,7 @@ function KvGrid({ entries }: { entries: { key: string; value: unknown }[] }) {
 }
 
 export default function LogContext({
-  message,
+  message: _message,
   context,
 }: {
   message: string;

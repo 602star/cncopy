@@ -104,7 +104,6 @@ export default function SearchClient() {
   // 初始 query(如从 URL 进入)立即检索。
   useEffect(() => {
     if (initialQuery.trim()) void doSearch(initialQuery);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery]);
 
   // 输入防抖。
@@ -125,7 +124,6 @@ export default function SearchClient() {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
   return (

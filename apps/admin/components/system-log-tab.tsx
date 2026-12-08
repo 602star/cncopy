@@ -113,7 +113,6 @@ export function SystemLogTab() {
 
   useEffect(() => {
     void load(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [level, service, query, range]);
 
   useEffect(() => {
