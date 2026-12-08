@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Badge } from '@cncopy/ui';
 
 interface SearchHit {
-  type: 'release' | 'asset' | 'faq';
+  type: 'release' | 'asset' | 'guide' | 'faq';
   title: string;
   snippet: string;
   href: string;
@@ -15,12 +15,14 @@ interface SearchHit {
 const TYPE_LABEL: Record<SearchHit['type'], string> = {
   release: '版本',
   asset: '文件',
+  guide: '教程',
   faq: 'FAQ',
 };
 
-const TYPE_VARIANT: Record<SearchHit['type'], 'info' | 'success' | 'default'> = {
+const TYPE_VARIANT: Record<SearchHit['type'], 'info' | 'success' | 'warning' | 'default'> = {
   release: 'info',
   asset: 'success',
+  guide: 'warning',
   faq: 'default',
 };
 
@@ -147,7 +149,7 @@ export default function SearchClient() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索版本、下载文件或常见问题…"
+            placeholder="搜索版本、下载文件、使用教程或常见问题…"
             autoFocus
             className="w-full border-2 border-[var(--color-foreground)] bg-[var(--color-card-background)] py-3.5 pl-12 pr-4 text-base text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
           />
@@ -191,6 +193,20 @@ export default function SearchClient() {
                     {s}
                   </button>
                 ))}
+              </div>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  href="/download"
+                  className="inline-flex items-center bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-foreground)] no-underline transition-opacity hover:opacity-90"
+                >
+                  前往下载页 →
+                </Link>
+                <Link
+                  href="/guides"
+                  className="inline-flex items-center border border-[var(--color-border)] px-4 py-2 text-xs font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)]"
+                >
+                  浏览使用教程
+                </Link>
               </div>
             </div>
           ) : (

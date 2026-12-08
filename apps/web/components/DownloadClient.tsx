@@ -146,6 +146,46 @@ export default function DownloadClient({
     });
   }, [assets, platform, arch]);
 
+  // 基于平台/架构与安装包格式优先级选出 1 个「最适合你电脑」的主推安装包
+  const [showOtherAssets, setShowOtherAssets] = useState(false);
+  const { recommended, others } = useMemo(() => {
+    if (filtered.length <= 1 || platform === 'all') {
+      return { recommended: null as AssetRow | null, others: filtered };
+    }
+    const score = (a: AssetRow): number => {
+      if (isPortableAsset(a.name)) return -10;
+      const lower = a.name.toLowerCase();
+      let s = 10;
+      if (platform === 'windows') {
+        if (lower.endsWith('.msi')) s += 30;
+        else if (lower.endsWith('.exe') && !lower.includes('portable')) s += 25;
+        else if (lower.endsWith('.exe')) s += 15;
+        else if (lower.endsWith('.zip')) s += 5;
+      } else if (platform === 'macos') {
+        if (lower.endsWith('.dmg')) s += 30;
+        else if (lower.endsWith('.pkg')) s += 25;
+        else if (lower.endsWith('.zip')) s += 10;
+      } else if (platform === 'linux') {
+        if (lower.endsWith('.appimage')) s += 30;
+        else if (lower.endsWith('.deb')) s += 25;
+        else if (lower.endsWith('.rpm')) s += 20;
+        else if (lower.endsWith('.tar.gz') || lower.endsWith('.tar.xz')) s += 10;
+      } else if (platform === 'android') {
+        if (lower.endsWith('.apk')) s += 30;
+      }
+      const c = classifyAsset(a.name);
+      if (arch !== 'all' && c.arch === arch) s += 15;
+      else if (c.arch === 'universal') s += 12;
+      return s;
+    };
+    const sorted = [...filtered].sort((a, b) => score(b) - score(a));
+    const top = sorted[0] ?? null;
+    if (!top || score(top) < 0) {
+      return { recommended: null as AssetRow | null, others: filtered };
+    }
+    return { recommended: top, others: sorted.slice(1) };
+  }, [filtered, platform, arch]);
+
   function autoDetect() {
     const p = detectPlatform();
     const a = detectArch();
@@ -267,14 +307,65 @@ export default function DownloadClient({
         </p>
       )}
 
-      <AssetList
-        assets={filtered}
-        githubVisibility={githubVisibility}
-        downloadOrigin={downloadOrigin}
-        purchaseUrl={purchaseUrl}
-        freeDirect={freeDirect}
-        ref={urlRef}
-      />
+      {recommended ? (
+        <div className="space-y-4">
+          <div className="border-2 border-[var(--color-primary)] bg-[var(--color-primary)]/5 p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="bg-[var(--color-primary)] px-2 py-0.5 font-data text-[11px] font-semibold uppercase tracking-wider text-[var(--color-primary-foreground)]">
+                最适合你的设备 · 主推安装包
+              </span>
+              <span className="text-xs text-[var(--color-muted-foreground)]">
+                已优先为你挑出最易安装的原生安装包
+              </span>
+            </div>
+            <AssetList
+              assets={[recommended]}
+              githubVisibility={githubVisibility}
+              downloadOrigin={downloadOrigin}
+              purchaseUrl={purchaseUrl}
+              freeDirect={freeDirect}
+              ref={urlRef}
+            />
+          </div>
+
+          {others.length > 0 ? (
+            <div className="border border-[var(--color-border)] bg-[var(--color-card-background)]">
+              <button
+                type="button"
+                aria-expanded={showOtherAssets}
+                onClick={() => setShowOtherAssets((v) => !v)}
+                className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-[var(--color-foreground)] transition-colors hover:bg-[var(--color-background)]"
+              >
+                <span>其他格式与架构（{others.length} 个文件）</span>
+                <span className="font-data text-xs text-[var(--color-muted-foreground)]">
+                  {showOtherAssets ? '收起 ▲' : '展开 ▼'}
+                </span>
+              </button>
+              {showOtherAssets ? (
+                <div className="border-t border-[var(--color-border)] p-4">
+                  <AssetList
+                    assets={others}
+                    githubVisibility={githubVisibility}
+                    downloadOrigin={downloadOrigin}
+                    purchaseUrl={purchaseUrl}
+                    freeDirect={freeDirect}
+                    ref={urlRef}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <AssetList
+          assets={filtered}
+          githubVisibility={githubVisibility}
+          downloadOrigin={downloadOrigin}
+          purchaseUrl={purchaseUrl}
+          freeDirect={freeDirect}
+          ref={urlRef}
+        />
+      )}
     </div>
   );
 }

@@ -45,12 +45,121 @@ function formatBytes(n: number): string {
   return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
-function copyDigest(digest: string): void {
+function copyText(text: string, msg: string): void {
   if (typeof navigator === 'undefined') return;
   navigator.clipboard
-    .writeText(digest)
-    .then(() => showToast('校验值已复制', 'success'))
+    .writeText(text)
+    .then(() => showToast(msg, 'success'))
     .catch(() => showToast('复制失败', 'error'));
+}
+
+function buildVerifyCommand(assetName: string): { shell: string; cmd: string; platform: string } {
+  const { platform } = classifyAsset(assetName);
+  const safeName = assetName.replace(/["`$\\]/g, '');
+  if (platform === 'windows') {
+    return {
+      platform,
+      shell: 'Windows PowerShell',
+      cmd: `Get-FileHash -Algorithm SHA256 ".\\${safeName}"`,
+    };
+  }
+  if (platform === 'macos') {
+    return {
+      platform,
+      shell: 'macOS 终端',
+      cmd: `shasum -a 256 ~/Downloads/"${safeName}"`,
+    };
+  }
+  return {
+    platform,
+    shell: 'Linux / 终端',
+    cmd: `sha256sum "${safeName}"`,
+  };
+}
+
+function PostDownloadGuide({ asset, onClose }: { asset: AssetRow; onClose: () => void }) {
+  const verify = buildVerifyCommand(asset.name);
+  const isMac = verify.platform === 'macos';
+  return (
+    <div
+      role="region"
+      aria-label="下载后校验与安装指引"
+      className="mb-4 border-2 border-[var(--color-primary)] bg-[var(--color-card-background)] p-4 sm:p-5"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-data text-xs font-semibold uppercase tracking-widest text-[var(--color-primary)]">
+            下载后指引 · Post-Download Guide
+          </p>
+          <p className="mt-1 text-sm font-semibold text-[var(--color-foreground)] break-all">
+            {asset.name}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="border border-[var(--color-border)] px-2 py-0.5 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+        >
+          关闭
+        </button>
+      </div>
+
+      <div className="mt-3 space-y-2.5 text-xs text-[var(--color-muted-foreground)]">
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span>完整性校验命令（{verify.shell}）：</span>
+            <button
+              type="button"
+              onClick={() => copyText(verify.cmd, '校验命令已复制')}
+              className="border border-[var(--color-border)] px-2 py-0.5 text-[var(--color-foreground)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+            >
+              复制命令
+            </button>
+          </div>
+          <pre className="overflow-x-auto border border-[var(--color-border)] bg-[var(--color-background)] p-2 font-data text-[11px] text-[var(--color-foreground)]">
+            {verify.cmd}
+          </pre>
+          {asset.digest ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span className="font-data break-all">预期 SHA-256：{asset.digest}</span>
+              <button
+                type="button"
+                onClick={() => copyText(asset.digest as string, '校验值已复制')}
+                className="border border-[var(--color-border)] px-1.5 py-0.5 text-[var(--color-foreground)] hover:border-[var(--color-primary)]"
+              >
+                复制摘要
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {isMac ? (
+          <div className="border-t border-[var(--color-border)] pt-2.5">
+            <p className="font-medium text-[var(--color-foreground)]">
+              macOS 提示「已损坏」或「无法验证开发者」？
+            </p>
+            <p className="mt-1">
+              可在「系统设置 → 隐私与安全性」底部点击「仍要打开」，或在终端执行：
+            </p>
+            <div className="mt-1 flex items-center gap-2">
+              <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1 text-[11px] text-[var(--color-foreground)]">
+                xattr -cr ~/Downloads/&quot;{asset.name.replace(/["`$\\]/g, '')}&quot;
+              </code>
+              <button
+                type="button"
+                onClick={() =>
+                  copyText(`xattr -cr ~/Downloads/"${asset.name.replace(/["`$\\]/g, '')}"`, 'macOS 解除隔离命令已复制')
+                }
+                className="border border-[var(--color-border)] px-2 py-0.5 text-[var(--color-foreground)] hover:border-[var(--color-primary)]"
+              >
+                复制
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -58,7 +167,17 @@ function copyDigest(digest: string): void {
  * 覆盖「新标签页打开 → 后端 302 → 再跳 GitHub」这段无反馈等待，避免用户重复点击。
  * 若带 ref(SEO 归因来源),透传到后端 /go/github/{id}?ref= 用于转化统计。
  */
-function OfficialLink({ assetId, label, ref }: { assetId: number; label: string; ref?: string }) {
+function OfficialLink({
+  assetId,
+  label,
+  ref,
+  onStart,
+}: {
+  assetId: number;
+  label: string;
+  ref?: string;
+  onStart?: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const href = ref
     ? `/go/github/${assetId}?ref=${encodeURIComponent(ref)}`
@@ -73,6 +192,7 @@ function OfficialLink({ assetId, label, ref }: { assetId: number; label: string;
       onClick={() => {
         setPending(true);
         showToast('正在跳转下载…');
+        onStart?.();
         // 若用户停留在本页（新标签页打开），2s 后复位按钮态，允许再次触发。
         window.setTimeout(() => setPending(false), 2000);
       }}
@@ -104,6 +224,8 @@ export default function AssetList({
   /** SEO 归因来源(如教程 slug),透传到渠道下载链接 ?ref=。 */
   ref?: string;
 }) {
+  const [guideAsset, setGuideAsset] = useState<AssetRow | null>(null);
+
   if (assets.length === 0) {
     return (
       <EmptyState
@@ -118,7 +240,11 @@ export default function AssetList({
     githubVisibility === ProjectVisibility.AUTH_REQUIRED ? 'GitHub 官方下载（需授权）' : 'GitHub 官方下载';
 
   return (
-    <ul className="space-y-3">
+    <div>
+      {guideAsset ? (
+        <PostDownloadGuide asset={guideAsset} onClose={() => setGuideAsset(null)} />
+      ) : null}
+      <ul className="space-y-3">
       {assets.map((asset) => {
         const c = classifyAsset(asset.name);
         // 手动上传资产的 browser_download_url 为 local://，无 GITHUB 分发；隐藏「GitHub 官方下载」按钮，
@@ -144,20 +270,29 @@ export default function AssetList({
                     <span className="font-data text-xs">{formatBytes(asset.size)}</span>
                   ) : null}
                 </div>
-                {asset.digest ? (
-                  <div className="mt-2 flex items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
-                    <span className="font-data" title={asset.digest}>
-                      SHA-256:{asset.digest.slice(0, 16)}…
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => copyDigest(asset.digest as string)}
-                      className="border border-[var(--color-border)] px-1.5 py-0.5 text-[var(--color-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
-                    >
-                      复制
-                    </button>
-                  </div>
-                ) : null}
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
+                  {asset.digest ? (
+                    <>
+                      <span className="font-data" title={asset.digest}>
+                        SHA-256:{asset.digest.slice(0, 16)}…
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyText(asset.digest as string, '校验值已复制')}
+                        className="border border-[var(--color-border)] px-1.5 py-0.5 text-[var(--color-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                      >
+                        复制
+                      </button>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setGuideAsset(asset)}
+                    className="border border-[var(--color-border)] px-1.5 py-0.5 text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
+                  >
+                    校验与安装指引
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -168,13 +303,19 @@ export default function AssetList({
                   freeDirect={freeDirect}
                 />
                 {showOfficial && hasGithub ? (
-                  <OfficialLink assetId={asset.id} label={officialLabel} ref={ref} />
+                  <OfficialLink
+                    assetId={asset.id}
+                    label={officialLabel}
+                    ref={ref}
+                    onStart={() => setGuideAsset(asset)}
+                  />
                 ) : null}
               </div>
             </div>
           </li>
         );
       })}
-    </ul>
+      </ul>
+    </div>
   );
 }

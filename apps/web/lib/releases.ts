@@ -14,6 +14,7 @@ export interface ReleaseListItem {
   id: number;
   tag: string;
   name: string | null;
+  body?: string | null;
   publishedAt: Date | null;
   prerelease: boolean;
 }
@@ -25,6 +26,7 @@ export const listPublicReleases = cache(async (projectId: number): Promise<Relea
       id: releases.id,
       tag: releases.tag,
       name: releases.name,
+      body: releases.body,
       publishedAt: releases.published_at,
       prerelease: releases.prerelease,
     })

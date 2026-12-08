@@ -26,7 +26,7 @@ function escapeLike(input: string): string {
 }
 
 interface SearchHit {
-  type: 'release' | 'asset' | 'faq';
+  type: 'release' | 'asset' | 'guide' | 'faq';
   title: string;
   snippet: string;
   href: string;
@@ -183,9 +183,25 @@ export async function GET(request: Request): Promise<NextResponse> {
       });
     }
 
-    // ── FAQ 命中(问 / 答) ──
+    // ── 长尾教程命中(标题 / 摘要 / 正文) ──
     const content = await loadSiteContent({ id: site.id, slug: site.slug });
     const lower = q.toLowerCase();
+    for (const article of content.articles) {
+      if (
+        article.title.toLowerCase().includes(lower) ||
+        article.description.toLowerCase().includes(lower) ||
+        article.body.toLowerCase().includes(lower)
+      ) {
+        hits.push({
+          type: 'guide',
+          title: article.title,
+          snippet: (article.description || article.body).slice(0, 120),
+          href: `/guides/${encodeURIComponent(article.slug)}`,
+        });
+      }
+    }
+
+    // ── FAQ 命中(问 / 答) ──
     for (const item of content.faq) {
       if (
         item.q.toLowerCase().includes(lower) ||
@@ -202,6 +218,6 @@ export async function GET(request: Request): Promise<NextResponse> {
 
     const response: SearchResponse = { query: q, results: hits.slice(0, MAX_RESULTS * 3) };
     setSearchCache(cacheKey, response);
-    return NextResponse.json(response);
+    return NextResponse.json(response, { headers: NOINDEX });
   });
 }

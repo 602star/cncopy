@@ -35,6 +35,7 @@ export default async function ReleasesPage() {
             id: r.id,
             tag: r.tag,
             name: r.name,
+            body: r.body ?? null,
             publishedAt: r.publishedAt?.toISOString() ?? null,
             prerelease: r.prerelease,
           }))}
