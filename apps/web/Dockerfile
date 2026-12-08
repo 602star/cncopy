@@ -27,15 +27,25 @@ RUN pnpm --filter @cncopy/web build \
 # --- runner: standalone output ---
 FROM node:24-alpine AS runner
 WORKDIR /app
+ARG APP_VERSION=0.1.0
+ARG APP_COMMIT=dev
 ENV NODE_ENV=production
+ENV APP_VERSION=${APP_VERSION}
+ENV APP_COMMIT=${APP_COMMIT}
 ENV DATABASE_URL=file:/data/cncopy.db
 ENV UPLOAD_ROOT=/data/uploads
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
-COPY --from=build /app/apps/web/.next/standalone ./
-RUN mkdir -p /data/uploads && chown -R nextjs:nodejs /data /app/content
+COPY --from=build /app/apps/web/.next/standalone /app/bootstrap/web
+COPY --from=build /app/content /app/content
+COPY deploy/runtime/bootstrap-entrypoint.sh /app/bootstrap-entrypoint.sh
+RUN chmod +x /app/bootstrap-entrypoint.sh \
+  && rm -rf /app/bootstrap/web/content \
+  && ln -s /app/content /app/bootstrap/web/content \
+  && mkdir -p /data/uploads \
+  && chown -R nextjs:nodejs /data /app/content /app/bootstrap
 USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
-CMD ["node", "apps/web/server.js"]
+ENTRYPOINT ["/app/bootstrap-entrypoint.sh", "web"]

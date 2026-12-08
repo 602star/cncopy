@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# CnCopy 新服务器首次安装脚本（GHCR 私有镜像 + 独立 Release 只读凭据 + Web 一键更新）
+#
+# 用法：
+#   sudo bash install.sh
+#
+# 安全约定：
+#   - GHCR 拉取凭据仅在宿主机执行 `docker login ghcr.io`，不进入镜像；
+#   - 私有 Release 读取凭据写入受限权限的 secrets/release_read_token（chmod 600），仅挂载给 admin 容器。
+
+set -euo pipefail
+
+INSTALL_DIR="${CNCOPY_INSTALL_DIR:-/opt/cncopy}"
+
+info() { printf '\033[1;34m[install]\033[0m %s\n' "$*"; }
+err() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || err "请使用 sudo 或 root 权限运行本脚本。"
+command -v docker >/dev/null 2>&1 || err "未检测到 Docker，请先安装 Docker Engine（https://docs.docker.com/engine/install/）。"
+docker compose version >/dev/null 2>&1 || err "未检测到 Docker Compose v2 插件（docker compose）。"
+
+ARCH="$(uname -m)"
+info "检测到系统：$(uname -s) / ${ARCH}"
+
+mkdir -p "$INSTALL_DIR"/{secrets,data,content}
+chmod 700 "$INSTALL_DIR/secrets"
+
+read -rp "请输入 GitHub 私有仓库（格式 owner/repo，例如 myorg/cncopy）: " GITHUB_REPO
+[ -n "$GITHUB_REPO" ] || err "仓库名不能为空"
+GHCR_OWNER="$(echo "${GITHUB_REPO%%/*}" | tr '[:upper:]' '[:lower:]')"
+
+read -rp "请输入首次拉取 GHCR 镜像的 GitHub 用户名: " GHCR_USER
+read -rsp "请输入 GHCR 读取 Token（需 read:packages 权限，不会回显）: " GHCR_TOKEN
+echo
+[ -n "$GHCR_USER" ] && [ -n "$GHCR_TOKEN" ] || err "GHCR 用户名与 Token 不能为空"
+
+info "正在宿主机登录 ghcr.io..."
+printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+unset GHCR_TOKEN
+
+read -rsp "请输入私有 Release 只读 Token（Fine-grained PAT，仅授予本仓库 Contents: Read-only）: " RELEASE_TOKEN
+echo
+[ -n "$RELEASE_TOKEN" ] || err "Release 读取 Token 不能为空"
+
+printf '%s' "$RELEASE_TOKEN" > "$INSTALL_DIR/secrets/release_read_token"
+chmod 600 "$INSTALL_DIR/secrets/release_read_token"
+unset RELEASE_TOKEN
+
+read -rp "请输入初始镜像标签（默认 latest，或具体版本如 1.0.0）: " IMAGE_TAG
+IMAGE_TAG="${IMAGE_TAG:-latest}"
+
+read -rp "是否同时启用 Go 下载网关 (download-gateway)? [y/N]: " ENABLE_GATEWAY
+
+# 生成强随机密钥（首次安装）
+if [ ! -f "$INSTALL_DIR/.env" ]; then
+  gen_hex() { openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+  ADMIN_PASS="$(gen_hex | cut -c1-16)"
+  cat > "$INSTALL_DIR/.env" <<EOF
+GHCR_OWNER=${GHCR_OWNER}
+IMAGE_TAG=${IMAGE_TAG}
+UPDATE_GITHUB_REPO=${GITHUB_REPO}
+UPDATE_CHANNEL=stable
+
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=${ADMIN_PASS}
+SESSION_SECRET=$(gen_hex)
+TICKET_SIGNING_SECRET=$(gen_hex)
+REDEEM_CODE_PEPPER=$(gen_hex)
+
+ADMIN_BIND=127.0.0.1:3001
+WEB_BIND=127.0.0.1:3000
+GATEWAY_BIND=127.0.0.1:8080
+EOF
+  chmod 600 "$INSTALL_DIR/.env"
+  info "已生成随机配置：$INSTALL_DIR/.env（初始管理员密码：${ADMIN_PASS}，登录后请立即修改）"
+else
+  info "检测到已有 $INSTALL_DIR/.env，保留现有配置。"
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$SCRIPT_DIR/../docker-compose/compose.prod.yml" ]; then
+  cp "$SCRIPT_DIR/../docker-compose/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"
+elif [ ! -f "$INSTALL_DIR/compose.prod.yml" ]; then
+  err "未找到 compose.prod.yml，请将其放置到 $INSTALL_DIR/compose.prod.yml 后重试。"
+fi
+
+cd "$INSTALL_DIR"
+COMPOSE_ARGS=(-f compose.prod.yml)
+if [[ "${ENABLE_GATEWAY:-N}" =~ ^[Yy]$ ]]; then
+  COMPOSE_ARGS+=(--profile download)
+fi
+
+info "正在拉取私有镜像并启动服务..."
+docker compose "${COMPOSE_ARGS[@]}" pull
+docker compose "${COMPOSE_ARGS[@]}" up -d
+
+info "等待管理后台健康检查通过..."
+for i in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:3001/api/health >/dev/null 2>&1; then
+    info "安装完成！"
+    echo "  Web 前台：http://127.0.0.1:3000"
+    echo "  管理后台：http://127.0.0.1:3001（进入「系统更新」页面即可一键升级与回滚）"
+    exit 0
+  fi
+  sleep 2
+done
+
+err "健康检查超时，请执行 docker compose -f $INSTALL_DIR/compose.prod.yml logs 查看日志。"

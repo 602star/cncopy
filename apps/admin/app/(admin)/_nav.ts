@@ -71,6 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/workers', label: '任务', icon: WorkersIcon },
       { href: '/observability', label: '可观测性', icon: PulseIcon },
       { href: '/ops', label: '运维', icon: WrenchIcon },
+      { href: '/updates', label: '系统更新', icon: RocketIcon },
       { href: '/settings', label: '设置', icon: SlidersIcon },
     ],
   },

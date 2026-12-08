@@ -1,0 +1,179 @@
+name: Release (Signed Bundle + GHCR Bootstrap Images)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        type: string
+      channel:
+        description: 'Release channel (stable / beta)'
+        required: false
+        default: 'stable'
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  pack-release:
+    name: Pack & Sign Release (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            goarch: amd64
+            runner: ubuntu-latest
+          # 如需同时发布 ARM64 更新包，取消下面注释即可：
+          # - platform: linux-arm64
+          #   goarch: arm64
+          #   runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            RAW="${{ inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+          fi
+          CLEAN="${RAW#v}"
+          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "channel=${{ inputs.channel || 'stable' }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      - name: Build static Go download-gateway (${{ matrix.goarch }})
+        working-directory: apps/download-gateway
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.goarch }} \
+            go build -trimpath -ldflags="-s -w" -o bin/gateway ./cmd/gateway
+
+      # 关键：在 node:24-alpine 容器内构建与打包，确保 better-sqlite3 原生模块匹配运行容器的 musl libc
+      - name: Build standalone apps & pack archive inside node:24-alpine
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+          RELEASE_CHANNEL: ${{ steps.ver.outputs.channel }}
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e UPDATE_SIGNING_PRIVATE_KEY \
+            -e RELEASE_VERSION \
+            -e RELEASE_CHANNEL \
+            -e RELEASE_PLATFORM \
+            -e GITHUB_SHA \
+            node:24-alpine sh -eu -c '
+              corepack enable
+              pnpm install --frozen-lockfile
+              pnpm --filter @cncopy/web build
+              pnpm --filter @cncopy/admin build
+              node scripts/prepare-standalone.mjs web
+              node scripts/prepare-standalone.mjs admin
+              node scripts/pack-release.mjs \
+                --version "$RELEASE_VERSION" \
+                --platform "$RELEASE_PLATFORM" \
+                --channel "$RELEASE_CHANNEL" \
+                --gateway apps/download-gateway/bin/gateway \
+                --out-dir dist-release
+            '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-${{ matrix.platform }}
+          path: dist-release/
+
+  publish-release:
+    name: Publish Private GitHub Release
+    needs: pack-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-bundle-*
+          path: dist-release
+          merge-multiple: true
+
+      - name: Resolve tag
+        id: ver
+        run: |
+          RAW="${{ inputs.version || github.ref_name }}"
+          CLEAN="${RAW#v}"
+          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-release/* --clobber
+          else
+            gh release create "$TAG" dist-release/* \
+              --title "$TAG" \
+              --generate-notes
+          fi
+
+  publish-images:
+    name: Push GHCR Bootstrap Images
+    needs: publish-release
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - service: admin
+            dockerfile: apps/admin/Dockerfile
+          - service: web
+            dockerfile: apps/web/Dockerfile
+          - service: gateway
+            dockerfile: apps/download-gateway/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image tags
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          RAW="${{ inputs.version || github.ref_name }}"
+          VER="${RAW#v}"
+          echo "image=ghcr.io/${OWNER}/cncopy-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            APP_COMMIT=${{ github.sha }}
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

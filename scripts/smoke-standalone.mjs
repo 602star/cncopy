@@ -70,6 +70,14 @@ try {
       const IpRegion = ipModule.default ?? ipModule;
       assert.ok(new IpRegion().search('223.5.5.5')?.country, 'ip2region database must be usable');
       assert.equal(typeof runtimePackage('nodemailer').createTransport, 'function');
+      // Verify standalone runtime migrator works in isolation without drizzle-kit/tsx.
+      const isolatedDb = path.join(fixture, 'data', 'migrator-check.db');
+      const migrated = spawnSync(process.execPath, [path.join(stage, 'apps', 'admin', 'run-migrate.mjs')], {
+        cwd: stage,
+        env: { ...env, DATABASE_URL: isolatedDb },
+        encoding: 'utf8',
+      });
+      assert.equal(migrated.status, 0, migrated.stderr);
     }
     const port = await freePort();
     bases[app] = `http://127.0.0.1:${port}`;

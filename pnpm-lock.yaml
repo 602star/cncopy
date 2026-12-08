@@ -71,6 +71,9 @@ importers:
       '@cncopy/github-sync':
         specifier: workspace:*
         version: link:../../workers/github-sync
+      '@cncopy/maintenance':
+        specifier: workspace:*
+        version: link:../../workers/maintenance
       '@cncopy/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -89,6 +92,9 @@ importers:
       '@cncopy/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@cncopy/updater':
+        specifier: workspace:*
+        version: link:../../packages/updater
       '@sentry/nextjs':
         specifier: ^10.71.0
         version: 10.71.0(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(next@16.3.5(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.62.1)(@types/node@26.2.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(webpack@5.109.2(lightningcss@1.33.0))
@@ -434,6 +440,25 @@ importers:
         version: 19.2.4(@types/react@19.2.18)
       typescript:
         specifier: ^5.6.0
+        version: 5.9.3
+
+  packages/updater:
+    dependencies:
+      '@cncopy/db':
+        specifier: workspace:*
+        version: link:../db
+      '@cncopy/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^26.2.0
+        version: 26.2.0
+      tsx:
+        specifier: ^4.23.12
+        version: 4.23.12
+      typescript:
+        specifier: ^5.9.3
         version: 5.9.3
 
   workers/github-sync:

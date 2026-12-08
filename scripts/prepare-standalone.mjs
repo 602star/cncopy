@@ -15,12 +15,19 @@ if (!existsSync(path.join(targetApp, 'server.js'))) {
 }
 
 // Next does not copy public/static assets. Keep local smoke tests and Docker identical.
-for (const [source, destination] of [
+const copies = [
   [path.join(appDir, 'public'), path.join(targetApp, 'public')],
   [path.join(appDir, '.next', 'static'), path.join(targetApp, '.next', 'static')],
   [path.join(root, 'content'), path.join(output, 'content')],
   [path.join(root, 'pnpm-workspace.yaml'), path.join(output, 'pnpm-workspace.yaml')],
-]) {
+];
+if (app === 'admin') {
+  copies.push(
+    [path.join(root, 'packages', 'db', 'migrations'), path.join(output, 'packages', 'db', 'migrations')],
+    [path.join(root, 'scripts', 'run-migrate.mjs'), path.join(targetApp, 'run-migrate.mjs')],
+  );
+}
+for (const [source, destination] of copies) {
   mkdirSync(path.dirname(destination), { recursive: true });
   cpSync(source, destination, { recursive: true, dereference: true });
 }
@@ -37,5 +44,6 @@ if (app === 'admin') {
   requireAsset('ip2region@', 'node_modules/ip2region/data/ip2region.db');
   requireAsset('ip2region@', 'node_modules/ip2region/data/ipv6wry.db');
   requireAsset('nodemailer@', 'node_modules/nodemailer/dist/cjs/nodemailer.js');
+  requireAsset('drizzle-orm@', 'node_modules/drizzle-orm/better-sqlite3/migrator.js');
 }
 console.log(`Standalone ${app}: server, static assets, content and runtime dependencies prepared.`);

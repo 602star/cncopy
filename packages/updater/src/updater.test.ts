@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+  acquireUpdateLock,
+  assertTrustedUrl,
+  atomicSwitchCurrent,
+  compareSemver,
+  listInstalledVersions,
+  pruneOldReleases,
+  sha256File,
+  signManifest,
+  SystemUpdater,
+  verifyManifestSignature,
+  type ReleaseManifest,
+  type ReleaseMetadata,
+  type UpdateProvider,
+} from './index';
+
+function makeKeypair() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  return {
+    publicPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  };
+}
+
+function makeFakeReleaseTarGz(dir: string, version: string): string {
+  const stage = path.join(dir, `stage-${version}`);
+  mkdirSync(path.join(stage, 'admin', 'apps', 'admin'), { recursive: true });
+  mkdirSync(path.join(stage, 'web', 'apps', 'web'), { recursive: true });
+  mkdirSync(path.join(stage, 'gateway'), { recursive: true });
+  writeFileSync(path.join(stage, 'admin', 'apps', 'admin', 'server.js'), '// admin');
+  writeFileSync(path.join(stage, 'web', 'apps', 'web', 'server.js'), '// web');
+  writeFileSync(path.join(stage, 'gateway', 'gateway'), 'binary');
+  writeFileSync(
+    path.join(stage, 'meta.json'),
+    JSON.stringify({ version, commit: `commit-${version}`, builtAt: new Date().toISOString() }),
+  );
+  const tarPath = path.join(dir, `cncopy_${version}_linux_amd64.tar.gz`);
+  execFileSync('tar', ['-czf', tarPath, '-C', stage, '.']);
+  return tarPath;
+}
+
+describe('crypto & semver', () => {
+  it('compares SemVer versions accurately', () => {
+    assert.equal(compareSemver('1.2.0', '1.1.9'), 1);
+    assert.equal(compareSemver('v1.2.0', '1.2.0'), 0);
+    assert.equal(compareSemver('1.2.0-rc.1', '1.2.0'), -1);
+    assert.equal(compareSemver('1.2.0-rc.2', '1.2.0-rc.1'), 1);
+  });
+
+  it('verifies Ed25519 manifest signatures and supports key rotation', () => {
+    const k1 = makeKeypair();
+    const k2 = makeKeypair();
+    const manifest: ReleaseManifest = {
+      schemaVersion: 1,
+      version: '1.2.0',
+      channel: 'stable',
+      minUpdaterVersion: '1.0.0',
+      assets: {
+        'linux-amd64': {
+          name: 'cncopy_1.2.0_linux_amd64.tar.gz',
+          sha256: 'a'.repeat(64),
+          size: 1234,
+        },
+      },
+    };
+    const sig = signManifest(manifest, k2.privatePem);
+    assert.equal(verifyManifestSignature(manifest, sig, [k1.publicPem, k2.publicPem]), true);
+    assert.equal(verifyManifestSignature(manifest, sig, [k1.publicPem]), false);
+    assert.equal(
+      verifyManifestSignature({ ...manifest, version: '1.2.1' }, sig, [k2.publicPem]),
+      false,
+    );
+  });
+});
+
+describe('SSRF protection', () => {
+  it('allows only HTTPS trusted hosts', () => {
+    assert.ok(assertTrustedUrl('https://api.github.com/repos/org/app/releases'));
+    assert.ok(assertTrustedUrl('https://objects.githubusercontent.com/file.tar.gz'));
+    assert.throws(() => assertTrustedUrl('http://api.github.com/repos/org/app'));
+    assert.throws(() => assertTrustedUrl('https://127.0.0.1/evil.tar.gz'));
+    assert.throws(() => assertTrustedUrl('https://evil.example.com/file.tar.gz'));
+  });
+});
+
+describe('runtime lock, symlink switch, and pruning', () => {
+  it('enforces exclusive lock and atomically switches/prunes releases', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cncopy-runtime-'));
+    try {
+      const lock = acquireUpdateLock(dir);
+      assert.throws(() => acquireUpdateLock(dir), /in progress/);
+      lock.release();
+
+      for (const v of ['1.0.0', '1.1.0', '1.2.0', '1.3.0']) {
+        const relDir = path.join(dir, 'releases', `v${v}`);
+        mkdirSync(path.join(relDir, 'admin', 'apps', 'admin'), { recursive: true });
+        mkdirSync(path.join(relDir, 'web', 'apps', 'web'), { recursive: true });
+        writeFileSync(path.join(relDir, 'admin', 'apps', 'admin', 'server.js'), '');
+        writeFileSync(path.join(relDir, 'web', 'apps', 'web', 'server.js'), '');
+        writeFileSync(path.join(relDir, 'meta.json'), JSON.stringify({ version: v }));
+      }
+
+      atomicSwitchCurrent(dir, 'v1.2.0');
+      atomicSwitchCurrent(dir, 'v1.3.0');
+      assert.equal(readlinkSync(path.join(dir, 'current')), 'releases/v1.3.0');
+      assert.equal(readlinkSync(path.join(dir, 'previous')), 'releases/v1.2.0');
+
+      const removed = pruneOldReleases(dir, 3);
+      assert.deepEqual(removed, ['v1.0.0']);
+      const remaining = listInstalledVersions(dir).map((v) => v.version);
+      assert.deepEqual(remaining, ['1.3.0', '1.2.0', '1.1.0']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('SystemUpdater end-to-end apply and rollback', () => {
+  it('verifies signature + sha256, backs up, migrates, switches, and rolls back', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'cncopy-updater-e2e-'));
+    try {
+      const runtimeDir = path.join(root, 'runtime');
+      const remoteDir = path.join(root, 'remote');
+      mkdirSync(remoteDir, { recursive: true });
+
+      // Seed current v1.0.0
+      const v1Dir = path.join(runtimeDir, 'releases', 'v1.0.0');
+      mkdirSync(path.join(v1Dir, 'admin', 'apps', 'admin'), { recursive: true });
+      mkdirSync(path.join(v1Dir, 'web', 'apps', 'web'), { recursive: true });
+      writeFileSync(path.join(v1Dir, 'admin', 'apps', 'admin', 'server.js'), '');
+      writeFileSync(path.join(v1Dir, 'web', 'apps', 'web', 'server.js'), '');
+      writeFileSync(path.join(v1Dir, 'meta.json'), JSON.stringify({ version: '1.0.0' }));
+      atomicSwitchCurrent(runtimeDir, 'v1.0.0');
+
+      const { publicPem, privatePem } = makeKeypair();
+      const tarPath = makeFakeReleaseTarGz(remoteDir, '1.2.0');
+      const tarSha = await sha256File(tarPath);
+      const manifest: ReleaseManifest = {
+        schemaVersion: 1,
+        version: '1.2.0',
+        channel: 'stable',
+        minUpdaterVersion: '1.0.0',
+        assets: {
+          'linux-amd64': {
+            name: path.basename(tarPath),
+            sha256: tarSha,
+            size: 1024,
+          },
+        },
+      };
+      const manifestPath = path.join(remoteDir, 'manifest.json');
+      const sigPath = path.join(remoteDir, 'manifest.json.sig');
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      writeFileSync(sigPath, signManifest(manifest, privatePem));
+
+      const releaseMeta: ReleaseMetadata = {
+        version: '1.2.0',
+        tag: 'v1.2.0',
+        name: 'v1.2.0',
+        notes: 'Release notes',
+        publishedAt: new Date().toISOString(),
+        prerelease: false,
+        assets: [
+          { name: 'manifest.json', size: 100, downloadUrl: manifestPath },
+          { name: 'manifest.json.sig', size: 100, downloadUrl: sigPath },
+          { name: path.basename(tarPath), size: 1024, downloadUrl: tarPath },
+        ],
+      };
+
+      const fakeProvider: UpdateProvider = {
+        getLatestRelease: async () => releaseMeta,
+        getRelease: async () => releaseMeta,
+        downloadAsset: async (src, dest) => {
+          copyFileSync(src, dest);
+        },
+      };
+
+      let restarted = 0;
+      let migratedDir = '';
+      const updater = new SystemUpdater({
+        runtimeDir,
+        currentVersion: '1.0.0',
+        currentCommit: 'abc123',
+        platform: 'linux-amd64',
+        publicKeysPem: [publicPem],
+        provider: fakeProvider,
+        onRestartRequested: () => {
+          restarted += 1;
+        },
+        backupDatabase: async (ver) => `/data/backups/pre-update-v${ver}.db`,
+        runReleaseMigrations: async (dir) => {
+          migratedDir = dir;
+        },
+      });
+
+      const check = await updater.checkForUpdate();
+      assert.equal(check.updateAvailable, true);
+      assert.equal(check.latestVersion, '1.2.0');
+
+      const task = await updater.startApplyUpdate('1.2.0', { waitForCompletion: true });
+      assert.equal(task.status, 'restarting', task.error ?? 'expected restarting status');
+      assert.equal(restarted, 1);
+      assert.ok(migratedDir.endsWith('releases/v1.2.0'));
+      assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.2.0');
+      assert.equal(readlinkSync(path.join(runtimeDir, 'previous')), 'releases/v1.0.0');
+      assert.ok(existsSync(path.join(runtimeDir, 'releases', 'v1.2.0', 'gateway', 'gateway')));
+
+      // Rollback to v1.0.0
+      const rb = await updater.startRollback('1.0.0');
+      assert.equal(rb.status, 'restarting');
+      assert.equal(restarted, 2);
+      assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.0.0');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

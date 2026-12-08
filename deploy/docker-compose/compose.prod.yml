@@ -1,0 +1,105 @@
+# 生产环境 Docker Compose（私有 GHCR 镜像 + Web 一键更新持久化运行时）
+#
+# 首次部署请运行 deploy/scripts/install.sh（会在宿主机完成 GHCR 登录、生成 secrets/ 与 .env）。
+#
+# 启动核心服务（admin + web，其中 admin 已内嵌 migrate 与 maintenance）：
+#   docker compose -f compose.prod.yml up -d
+#
+# 同时启用 Go 下载网关：
+#   docker compose -f compose.prod.yml --profile download up -d
+
+services:
+  admin:
+    image: ghcr.io/${GHCR_OWNER}/cncopy-admin:${IMAGE_TAG:-latest}
+    container_name: cncopy-admin
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
+      APP_RUNTIME_DIR: /app/runtime
+      RELEASE_TOKEN_FILE: /run/secrets/release_read_token
+      UPDATE_PUBLIC_KEY_FILE: /app/update-public-key.pem
+      MAINTENANCE_INTERVAL_MS: ${MAINTENANCE_INTERVAL_MS:-300000}
+    user: "0:0"
+    secrets:
+      - release_read_token
+    volumes:
+      - app_runtime:/app/runtime
+      - ./data:/data
+      - ./content:/app/content
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1:3001}:3001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  web:
+    image: ghcr.io/${GHCR_OWNER}/cncopy-web:${IMAGE_TAG:-latest}
+    container_name: cncopy-web
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
+      APP_RUNTIME_DIR: /app/runtime
+    user: "0:0"
+    volumes:
+      - app_runtime:/app/runtime:ro
+      - ./data:/data
+      - ./content:/app/content:ro
+    ports:
+      - "${WEB_BIND:-127.0.0.1:3000}:3000"
+    depends_on:
+      admin:
+        condition: service_healthy
+
+  gateway:
+    image: ghcr.io/${GHCR_OWNER}/cncopy-gateway:${IMAGE_TAG:-latest}
+    container_name: cncopy-gateway
+    profiles: ["download"]
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      GATEWAY_PORT: "8080"
+      GATEWAY_DATABASE_URL: file:/data/cncopy.db
+      UPLOAD_ROOT: /data/uploads
+      APP_RUNTIME_DIR: /app/runtime
+      CACHE_ROOT: /var/cache/release-gateway
+      CACHE_META_DB: /var/cache/release-gateway/cache.db
+      TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
+    volumes:
+      - app_runtime:/app/runtime:ro
+      - ./data:/data
+      - gateway-cache:/var/cache/release-gateway
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1:8080}:8080"
+    depends_on:
+      admin:
+        condition: service_healthy
+
+secrets:
+  release_read_token:
+    file: ./secrets/release_read_token
+
+volumes:
+  app_runtime:
+  gateway-cache:

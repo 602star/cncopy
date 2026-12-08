@@ -14,8 +14,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /out/gateway ./cmd/gateway
 FROM alpine:3.20 AS runner
 RUN apk add --no-cache ca-certificates
 WORKDIR /app
-COPY --from=build /out/gateway ./
+ARG APP_VERSION=0.1.0
+ARG APP_COMMIT=dev
+ENV APP_VERSION=${APP_VERSION}
+ENV APP_COMMIT=${APP_COMMIT}
+COPY --from=build /out/gateway /app/bootstrap/gateway/gateway
+COPY deploy/runtime/bootstrap-entrypoint.sh /app/bootstrap-entrypoint.sh
+RUN chmod +x /app/bootstrap-entrypoint.sh /app/bootstrap/gateway/gateway
 # 手动上传资产根目录(默认 ./data/uploads,须与 SQLite 控制库同机;部署时挂载持久卷)
 ENV UPLOAD_ROOT=/data/uploads
 EXPOSE 8080
-ENTRYPOINT ["/app/gateway"]
+ENTRYPOINT ["/app/bootstrap-entrypoint.sh", "gateway"]

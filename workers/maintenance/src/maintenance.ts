@@ -196,7 +196,7 @@ function resolveDataRoot(): string {
   ];
   for (const c of candidates) {
     try {
-      if (existsSync(c)) return c;
+      if (existsSync(/*turbopackIgnore: true*/ c)) return c;
     } catch {
       // ignore
     }

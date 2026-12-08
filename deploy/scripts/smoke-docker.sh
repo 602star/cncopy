@@ -32,10 +32,9 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" build
-"${compose[@]}" run --rm migrate
-"${compose[@]}" run --rm migrate pnpm --filter @cncopy/db seed
+# Admin must auto-migrate an empty SQLite database on startup without a separate migrate container.
 "${compose[@]}" up -d
-for url in http://localhost:3000/api/health http://localhost:3001/api/health http://localhost:8080/readyz; do
+for url in http://localhost:3001/api/health http://localhost:3000/api/health http://localhost:8080/readyz; do
   ready=false
   for attempt in $(seq 1 90); do
     if curl -fsS "$url" >/dev/null 2>&1; then ready=true; break; fi
@@ -43,6 +42,8 @@ for url in http://localhost:3000/api/health http://localhost:3001/api/health htt
   done
   [ "$ready" = true ] || { echo "Health timeout: $url"; exit 1; }
 done
+# Seed demo data after admin has created and migrated the schema.
+"${compose[@]}" --profile tools run --rm --build migrate pnpm --filter @cncopy/db seed
 node scripts/smoke-docker-http.mjs
 # A file uploaded through Admin must be readable at the same path by Gateway.
 upload_relative="$(cat "$SMOKE_ROOT/upload-path.txt")"

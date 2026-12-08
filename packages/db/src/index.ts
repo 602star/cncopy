@@ -1,5 +1,6 @@
 export * from './backup';
 export * from './client';
+export * from './migrate';
 export * from './schema';
 export * from './settings';
 export * from './logs';
