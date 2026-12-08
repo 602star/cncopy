@@ -53,5 +53,6 @@ export const gatewayMetrics = sqliteTable(
   },
   (table) => [
     index('gateway_metrics_node_reported_idx').on(table.node_id, table.reported_at),
+    index('gateway_metrics_reported_idx').on(table.reported_at),
   ],
 );

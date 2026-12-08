@@ -12,9 +12,26 @@ import { getIntSetting } from './settings';
 interface ThrottleEntry {
   failures: number[];
   lockedUntil: number;
+  lastTouched: number;
 }
 
+const MAX_STORE_ENTRIES = 10_000;
 const STORE = new Map<string, ThrottleEntry>();
+
+function pruneStore(now: number, maxAgeMs: number): void {
+  for (const [k, entry] of STORE) {
+    const expiredLock = entry.lockedUntil > 0 && entry.lockedUntil <= now;
+    const stale = now - entry.lastTouched > maxAgeMs;
+    if ((expiredLock && entry.failures.length === 0) || stale) {
+      STORE.delete(k);
+    }
+  }
+  while (STORE.size >= MAX_STORE_ENTRIES) {
+    const oldest = STORE.keys().next().value;
+    if (oldest === undefined) break;
+    STORE.delete(oldest);
+  }
+}
 
 export interface ThrottleConfig {
   maxAttempts: number;
@@ -35,19 +52,28 @@ export function checkLocked(ip: string): number | null {
   const entry = STORE.get(ip);
   if (!entry || !entry.lockedUntil) return null;
   const remaining = entry.lockedUntil - Date.now();
-  return remaining > 0 ? Math.ceil(remaining / 1000) : null;
+  if (remaining <= 0) {
+    entry.lockedUntil = 0;
+    if (entry.failures.length === 0) STORE.delete(ip);
+    return null;
+  }
+  return Math.ceil(remaining / 1000);
 }
 
 /**
  * 记录一次失败。返回是否因达到阈值而触发锁定。
  */
 export function recordLoginFailure(ip: string, maxAttempts: number, lockoutMs: number): boolean {
+  const now = Date.now();
+  if (STORE.size >= MAX_STORE_ENTRIES) {
+    pruneStore(now, Math.max(lockoutMs, 3_600_000));
+  }
   let entry = STORE.get(ip);
   if (!entry) {
-    entry = { failures: [], lockedUntil: 0 };
+    entry = { failures: [], lockedUntil: 0, lastTouched: now };
     STORE.set(ip, entry);
   }
-  const now = Date.now();
+  entry.lastTouched = now;
   entry.failures = entry.failures.filter((t) => now - t < lockoutMs);
   entry.failures.push(now);
 

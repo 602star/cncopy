@@ -1,20 +1,35 @@
 import { NextResponse } from 'next/server';
 import { getAdViewableTarget, recordAdViewable } from '@/lib/ads';
+import { clientIp } from '@/lib/client-ip';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { withHttpObserve } from '@/lib/observe';
+import { recordRateLimited } from '@cncopy/observability';
 
 export const runtime = 'nodejs';
 
 const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+const VIEWABLE_LIMIT_PER_IP = 120;
+const VIEWABLE_WINDOW_MS = 60_000;
 
 /**
  * 广告 viewable 上报(依据 §24.5 viewable 语义)。
- * 客户端 IntersectionObserver 触发;站点作用域解析 + noindex + best-effort,不阻塞页面。
+ * 客户端 IntersectionObserver 触发;站点作用域解析 + 限流 + noindex + best-effort,不阻塞页面。
  */
 export async function POST(request: Request): Promise<NextResponse> {
   return withHttpObserve('/api/ad/viewable', 'POST', async () => {
     const site = await resolvePrimarySiteForRoute();
     if (!site) return new NextResponse('not found', { status: 404, headers: NOINDEX });
+
+    const ip = clientIp(request);
+    const rl = checkRateLimit(`ad-viewable:${site.id}:${ip}`, VIEWABLE_LIMIT_PER_IP, VIEWABLE_WINDOW_MS);
+    if (!rl.allowed) {
+      recordRateLimited('web', 'ad_viewable');
+      return new NextResponse('rate limited', {
+        status: 429,
+        headers: { ...NOINDEX, 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) },
+      });
+    }
 
     let placementId: unknown;
     try {

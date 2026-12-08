@@ -15,10 +15,15 @@ export const runtime = 'nodejs';
 const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
 
 const MAX_RESULTS = 20;
+const MAX_QUERY_LEN = 128;
 
 // 搜索是公开读接口，阈值比 redeem 宽松（60 次/分钟/IP/站点），既拦高频滥用又不误伤正常连续搜索。
 const SEARCH_LIMIT_PER_IP = 60;
 const SEARCH_WINDOW_MS = 60_000;
+
+function escapeLike(input: string): string {
+  return input.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
 
 interface SearchHit {
   type: 'release' | 'asset' | 'faq';
@@ -49,9 +54,9 @@ export async function GET(request: Request): Promise<NextResponse> {
     }
 
     const url = new URL(request.url);
-    const q = (url.searchParams.get('q') ?? '').trim();
+    const q = (url.searchParams.get('q') ?? '').trim().slice(0, MAX_QUERY_LEN);
     if (!q) {
-      return NextResponse.json({ query: '', results: [] });
+      return NextResponse.json({ query: '', results: [] }, { headers: NOINDEX });
     }
 
     // 公开未鉴权 + 每请求查库（FTS5/LIKE），按 IP+站点限流，阻止高频滥用放大 DB 压力。
@@ -70,13 +75,13 @@ export async function GET(request: Request): Promise<NextResponse> {
     const cached = getSearchCache<SearchResponse>(cacheKey);
     if (cached) {
       observeSearchCache('web', 'hit');
-      return NextResponse.json(cached);
+      return NextResponse.json(cached, { headers: NOINDEX });
     }
     observeSearchCache('web', 'miss');
 
     const db = createDb(getPool());
     const rawPool = getPool();
-    const pattern = `%${q}%`;
+    const pattern = `%${escapeLike(q)}%`;
     const hits: SearchHit[] = [];
 
     // ── Release 命中(名称 / tag / 正文) ──

@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { resolveDbFile, snapshotDbTo } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
-import { safeExtractTarGz } from './archive';
+import { safeExtractTarGzAsync } from './archive';
+
+const execFileAsync = promisify(execFile);
 import {
   compareSemver,
   detectPlatform,
@@ -253,7 +256,12 @@ export class SystemUpdater {
       return nextTask;
     };
 
-    persistTask(initialTask);
+    try {
+      persistTask(initialTask);
+    } catch (err) {
+      lock.release();
+      throw err;
+    }
 
     const run = async (): Promise<UpdateTaskState> => {
       const workDir = path.join(this.cfg.runtimeDir, 'tmp', `update-${taskId}`);
@@ -363,7 +371,7 @@ export class SystemUpdater {
         });
 
         const stageDir = path.join(workDir, 'unpacked');
-        safeExtractTarGz(archivePath, stageDir);
+        await safeExtractTarGzAsync(archivePath, stageDir);
 
         // 校验必需产物
         const adminEntry = path.join(stageDir, 'admin', 'apps', 'admin', 'server.js');
@@ -372,10 +380,12 @@ export class SystemUpdater {
           throw new Error('Release package missing required admin or web standalone server.js');
         }
 
-        const releaseDirName = `v${resolvedVersion}`;
-        const finalReleaseDir = path.join(this.cfg.runtimeDir, 'releases', releaseDirName);
+        // 若目标版本目录已存在（例如 allowSameVersion 重装当前版本），使用独立后缀目录避免原地删除正在运行的 current 目录
+        let releaseDirName = `v${resolvedVersion}`;
+        let finalReleaseDir = path.join(this.cfg.runtimeDir, 'releases', releaseDirName);
         if (existsSync(finalReleaseDir)) {
-          rmSync(finalReleaseDir, { recursive: true, force: true });
+          releaseDirName = `v${resolvedVersion}-${taskId.slice(0, 8)}`;
+          finalReleaseDir = path.join(this.cfg.runtimeDir, 'releases', releaseDirName);
         }
         renameSync(stageDir, finalReleaseDir);
 
@@ -573,10 +583,9 @@ export class SystemUpdater {
     if (!existsSync(migrateScript)) {
       throw new Error(`New release missing migration script: ${migrateScript}`);
     }
-    execFileSync(process.execPath, [migrateScript], {
+    await execFileAsync(process.execPath, [migrateScript], {
       cwd: path.join(releaseDir, 'admin'),
       env: process.env,
-      stdio: 'pipe',
       timeout: 120_000,
     });
   }

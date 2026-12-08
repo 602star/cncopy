@@ -61,6 +61,7 @@ export const downloadTickets = sqliteTable(
   (table) => [
     uniqueIndex('download_tickets_hash_idx').on(table.token_hash),
     index('download_tickets_expires_idx').on(table.expires_at),
+    index('download_tickets_status_expires_idx').on(table.status, table.expires_at),
     index('download_tickets_asset_idx').on(table.asset_id),
   ],
 );

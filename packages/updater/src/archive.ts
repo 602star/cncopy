@@ -1,20 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
-/**
- * 安全解压 tar.gz：
- * 1. 先用 `tar -tzf` 与 `tar -tvzf` 预检全部条目；
- * 2. 拒绝绝对路径、`..` 路径穿越、设备节点、FIFO 以及指向解压目录外部的符号链接；
- * 3. 通过校验后再解压到目标目录。
- */
-export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
-  const listOut = execFileSync('tar', ['-tzf', tarGzPath], {
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-  });
+const execFileAsync = promisify(execFile);
 
-  const resolvedDest = path.resolve(destDir);
+function validateTarEntries(listOut: string, verboseOut: string, resolvedDest: string): void {
   for (const rawLine of listOut.split('\n')) {
     const entry = rawLine.trim();
     if (!entry) continue;
@@ -32,10 +24,6 @@ export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
   }
 
   // 检查符号链接、硬链接与特殊设备文件
-  const verboseOut = execFileSync('tar', ['-tvzf', tarGzPath], {
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-  });
   for (const line of verboseOut.split('\n')) {
     if (!line.trim()) continue;
     const typeChar = line[0];
@@ -54,7 +42,6 @@ export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
       }
       let resolvedTarget: string;
       if (typeChar === 'h') {
-        // 硬链接目标在 tar 归档中始终相对于归档根目录
         const normalizedTarget = path.posix.normalize(linkTarget.replace(/\\/g, '/'));
         if (
           normalizedTarget === '..' ||
@@ -65,7 +52,6 @@ export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
         }
         resolvedTarget = path.resolve(resolvedDest, normalizedTarget);
       } else {
-        // 符号链接目标相对于链接文件所在目录（允许目录内相对 ../ 跳转，但解析后不得逃逸出 resolvedDest）
         const beforeSep = line.slice(0, sepIdx).trim();
         const entryPath = beforeSep.split(/\s+/).pop() ?? '';
         const linkDir = path.dirname(path.resolve(resolvedDest, entryPath));
@@ -79,7 +65,46 @@ export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
       }
     }
   }
+}
 
+/**
+ * 异步安全解压 tar.gz（不阻塞 Node 事件循环）。
+ */
+export async function safeExtractTarGzAsync(tarGzPath: string, destDir: string): Promise<void> {
+  const resolvedDest = path.resolve(destDir);
+  const [{ stdout: listOut }, { stdout: verboseOut }] = await Promise.all([
+    execFileAsync('tar', ['-tzf', tarGzPath], {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+    }),
+    execFileAsync('tar', ['-tvzf', tarGzPath], {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+    }),
+  ]);
+  validateTarEntries(listOut, verboseOut, resolvedDest);
+  await mkdir(resolvedDest, { recursive: true });
+  await execFileAsync(
+    'tar',
+    ['-xzf', tarGzPath, '--no-same-owner', '--no-same-permissions', '-C', resolvedDest],
+    { maxBuffer: 16 * 1024 * 1024 },
+  );
+}
+
+/**
+ * 同步安全解压 tar.gz（保留兼容导出）。
+ */
+export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
+  const resolvedDest = path.resolve(destDir);
+  const listOut = execFileSync('tar', ['-tzf', tarGzPath], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const verboseOut = execFileSync('tar', ['-tvzf', tarGzPath], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  validateTarEntries(listOut, verboseOut, resolvedDest);
   mkdirSync(resolvedDest, { recursive: true });
   execFileSync('tar', ['-xzf', tarGzPath, '--no-same-owner', '--no-same-permissions', '-C', resolvedDest], {
     stdio: 'pipe',

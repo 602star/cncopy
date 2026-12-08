@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -122,7 +123,7 @@ export function readUpdateState(runtimeDir: string, fallbackVersion = '0.1.0'): 
 export function writeUpdateState(runtimeDir: string, state: UpdateRuntimeState): void {
   ensureRuntimeLayout(runtimeDir);
   const statePath = path.join(runtimeDir, STATE_FILENAME);
-  const tmpPath = path.join(runtimeDir, `${STATE_FILENAME}.tmp.${process.pid}.${Date.now()}`);
+  const tmpPath = path.join(runtimeDir, `${STATE_FILENAME}.tmp.${process.pid}.${crypto.randomUUID()}`);
   writeFileSync(tmpPath, JSON.stringify(state, null, 2) + '\n', 'utf8');
   renameSync(tmpPath, statePath);
 }
@@ -137,7 +138,7 @@ function readSymlinkTarget(linkPath: string): string | null {
 }
 
 function atomicSymlink(target: string, linkPath: string): void {
-  const tmpLink = `${linkPath}.tmp.${process.pid}.${Date.now()}`;
+  const tmpLink = `${linkPath}.tmp.${process.pid}.${crypto.randomUUID()}`;
   symlinkSync(target, tmpLink);
   renameSync(tmpLink, linkPath);
 }

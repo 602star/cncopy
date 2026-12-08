@@ -34,6 +34,9 @@ export const downloadSessions = sqliteTable(
   (table) => [
     index('download_sessions_site_created_idx').on(table.site_id, table.created_at),
     index('download_sessions_asset_created_idx').on(table.asset_id, table.created_at),
+    index('download_sessions_created_idx').on(table.created_at),
+    index('download_sessions_ticket_idx').on(table.ticket_id),
+    index('download_sessions_code_idx').on(table.code_id),
   ],
 );
 
@@ -59,5 +62,6 @@ export const downloadEvents = sqliteTable(
   (table) => [
     index('download_events_site_created_idx').on(table.site_id, table.created_at),
     index('download_events_asset_created_idx').on(table.asset_id, table.created_at),
+    index('download_events_created_idx').on(table.created_at),
   ],
 );
