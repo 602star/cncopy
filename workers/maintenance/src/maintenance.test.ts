@@ -81,11 +81,21 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     )`,
     `CREATE TABLE IF NOT EXISTS download_tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE,
-      code_id INTEGER NOT NULL REFERENCES redeem_codes(id),
+      code_id INTEGER REFERENCES redeem_codes(id),
       site_id INTEGER NOT NULL REFERENCES sites(id),
       asset_id INTEGER NOT NULL REFERENCES release_assets(id),
       expires_at INTEGER NOT NULL, consumed_at INTEGER,
       max_requests INTEGER NOT NULL DEFAULT 16, status TEXT NOT NULL DEFAULT 'ACTIVE',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )`,
+    `CREATE TABLE IF NOT EXISTS free_quota_grants (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      site_id INTEGER NOT NULL REFERENCES sites(id),
+      asset_id INTEGER NOT NULL REFERENCES release_assets(id),
+      ticket_id INTEGER NOT NULL REFERENCES download_tickets(id),
+      visitor_id_hash TEXT NOT NULL,
+      fp_hash TEXT,
+      ip_hash TEXT NOT NULL,
       created_at INTEGER NOT NULL DEFAULT (unixepoch())
     )`,
     `CREATE TABLE IF NOT EXISTS audit_logs (
@@ -330,7 +340,7 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 11);
+    assert.equal(report.results.length, 12);
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }

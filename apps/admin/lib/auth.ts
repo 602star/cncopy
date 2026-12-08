@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { SETTINGS_KEYS } from '@cncopy/db';
+import { extractClientIp } from '@cncopy/shared';
 import { getIntSetting, getSetting } from './settings';
 import { createSession, isSessionActive } from './sessions';
 
@@ -151,7 +152,5 @@ export async function isAuthenticated(request: Request): Promise<boolean> {
 }
 
 export function clientIp(request: Request): string | null {
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0]?.trim() ?? null;
-  return request.headers.get('x-real-ip') ?? null;
+  return extractClientIp(request);
 }

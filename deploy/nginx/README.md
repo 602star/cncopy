@@ -20,7 +20,8 @@ nginx -s reload
 
 | 文件 | 作用 |
 |---|---|
-| `nginx.conf` | 主配置(events + http),include 三个 server 块 |
+| `nginx.conf` | 主配置(events + http),include `real-ip.conf` 与三个 server 块 |
+| `real-ip.conf` | 真实客户端 IP 还原(Cloudflare IPv4/IPv6 + 内网/Docker 反代) |
 | `security-headers.conf` | 共享安全头(CSP/HSTS/X-Frame-Options/Referrer-Policy/Permissions-Policy) |
 | `site.conf.template` | 站点 Host → `web:3000` |
 | `admin.conf` | 后台 Host → `admin:3001` |
@@ -44,6 +45,15 @@ nginx -s reload
 2. `nginx -t -c deploy/nginx/generated/nginx.conf` 校验语法。
 3. 复制 `generated/*.conf` 到 `/etc/nginx/`。
 4. `nginx -s reload`。
+
+## 真实客户端 IP（Cloudflare 与反向代理）
+
+`real-ip.conf` 内置了回环/私网与 Cloudflare 官方 IPv4/IPv6 回源段，默认使用 `real_ip_header X-Forwarded-For; real_ip_recursive on;`，同时兼容：
+
+- **Cloudflare Proxy / Cloudflare Tunnel → Nginx → 应用**
+- **外置反代（Nginx / Caddy / SLB）→ Nginx → 应用**（在 `.env` 配置 `TRUSTED_PROXY_CIDRS` 后重新运行 `generate-nginx-config.sh` 即可自动写入 `set_real_ip_from`）
+
+若确认 100% 仅走 Cloudflare，可在 `.env` 设置 `TRUST_PROXY_MODE=cloudflare`（生成 `real_ip_header CF-Connecting-IP;`）；若不使用 Cloudflare、仅用普通反代，可设为 `TRUST_PROXY_MODE=proxy`（忽略 `CF-Connecting-IP` 防伪造）。
 
 ## CORS
 

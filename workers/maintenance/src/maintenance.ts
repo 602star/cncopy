@@ -17,6 +17,7 @@ import path from 'node:path';
 import {
   auditLogs,
   downloadTickets,
+  freeQuotaGrants,
   redeemCodes,
   gatewayMetrics,
   releases,
@@ -448,6 +449,32 @@ export async function pruneDownloadSessions(db: Db): Promise<MaintenanceResult> 
 }
 
 /**
+ * 清理已超过滑动窗口的免费高速直链领取记录（free_quota_grants）。
+ * 保留天数 = max(free_direct.window_days + 7, 35)，确保活跃窗口不被误删。
+ */
+export async function pruneFreeQuotaGrants(db: Db): Promise<MaintenanceResult> {
+  try {
+    const windowDays = await readRetentionSetting(db, SETTINGS_KEYS.FREE_DIRECT_WINDOW_DAYS, 7);
+    const retentionDays = Math.max(windowDays + 7, 35);
+    const cutoff = daysAgoUnix(retentionDays);
+    const result = await db
+      .delete(freeQuotaGrants)
+      .where(sql`${freeQuotaGrants.created_at} < ${cutoff}`);
+    const count = result.changes ?? 0;
+    logger.info('pruned free quota grants', { count, retentionDays });
+    return {
+      task: 'prune-free-quota-grants',
+      status: 'ok',
+      message: `Pruned ${count} free quota grant(s) older than ${retentionDays} days`,
+      count,
+    };
+  } catch (err) {
+    logger.error('prune free quota grants failed', { error: String(err) });
+    return { task: 'prune-free-quota-grants', status: 'error', message: String(err) };
+  }
+}
+
+/**
  * 清理已失效的管理员会话（admin_sessions）：删除「已撤销」或「已过期」的记录。
  *
  * 这些记录无进一步业务价值——撤销/登录动作已分别落在 audit_logs 与 login_logs，
@@ -605,6 +632,7 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['prune-system-logs', pruneLogs],
     ['prune-download-events', pruneDownloadEvents],
     ['prune-download-sessions', pruneDownloadSessions],
+    ['prune-free-quota-grants', pruneFreeQuotaGrants],
     ['prune-admin-sessions', pruneAdminSessions],
   ];
 

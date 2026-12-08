@@ -16,6 +16,7 @@ import { type BreadcrumbItem } from '@/lib/structured-data';
 import { AdSlotKey, DistributionStatus, PAN_PROVIDER_LABELS } from '@cncopy/shared';
 import { headers } from 'next/headers';
 import { resolveDownloadOrigin } from '@/lib/download-origin';
+import { getPublicFreeDirectConfig } from '@/lib/free-direct';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,7 @@ export default async function DownloadPage() {
   const site = await requirePrimarySite();
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
+  const freeDirect = getPublicFreeDirectConfig();
   const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const releases = await listPublicReleases(site.projectId);
 
@@ -122,6 +124,7 @@ export default async function DownloadPage() {
             githubVisibility={site.githubVisibility}
             downloadOrigin={downloadOrigin}
             purchaseUrl={content.download.purchaseUrl}
+            freeDirect={freeDirect}
           />
         ) : (
           <p className="text-[var(--color-muted-foreground)]">

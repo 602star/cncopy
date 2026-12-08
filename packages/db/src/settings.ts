@@ -70,6 +70,24 @@ export const SETTINGS_KEYS = {
   USERNAME: 'auth.username',
   /** 管理员密码 bcrypt 哈希（空则回退 ADMIN_PASSWORD 环境变量）。 */
   PASSWORD_HASH: 'auth.password_hash',
+  /** 访客免费高速直链总开关。 */
+  FREE_DIRECT_ENABLED: 'free_direct.enabled',
+  /** 免费高速直链滑动窗口周期（天，如 7=每周 / 30=每月）。 */
+  FREE_DIRECT_WINDOW_DAYS: 'free_direct.window_days',
+  /** 单访客（Cookie / 浏览器指纹）每周期免费次数。 */
+  FREE_DIRECT_MAX_USES: 'free_direct.max_uses',
+  /** 单真实 IP 每周期兜底上限（0 表示与 FREE_DIRECT_MAX_USES 相同）。 */
+  FREE_DIRECT_IP_MAX_USES: 'free_direct.ip_max_uses',
+  /** 免费额度作用域：global（多站全局共享）| site（单站独立）。 */
+  FREE_DIRECT_SCOPE: 'free_direct.scope',
+  /** 免费直链允许的最大文件体积（MB，0=不限）。 */
+  FREE_DIRECT_MAX_FILE_MB: 'free_direct.max_file_mb',
+  /** 免费高速直链是否启用 Cloudflare Turnstile 人机校验。 */
+  FREE_DIRECT_TURNSTILE_ENABLED: 'free_direct.turnstile_enabled',
+  /** Cloudflare Turnstile Site Key（公钥，前端加载组件用）。 */
+  FREE_DIRECT_TURNSTILE_SITE_KEY: 'free_direct.turnstile_site_key',
+  /** Cloudflare Turnstile Secret Key（私钥，敏感，脱敏返回）。 */
+  FREE_DIRECT_TURNSTILE_SECRET_KEY: 'free_direct.turnstile_secret_key',
 } as const;
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS];
@@ -108,6 +126,15 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.DOWNLOAD_SESSION_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.USERNAME]: 'admin',
   [SETTINGS_KEYS.PASSWORD_HASH]: '',
+  [SETTINGS_KEYS.FREE_DIRECT_ENABLED]: 'false',
+  [SETTINGS_KEYS.FREE_DIRECT_WINDOW_DAYS]: '7',
+  [SETTINGS_KEYS.FREE_DIRECT_MAX_USES]: '1',
+  [SETTINGS_KEYS.FREE_DIRECT_IP_MAX_USES]: '3',
+  [SETTINGS_KEYS.FREE_DIRECT_SCOPE]: 'global',
+  [SETTINGS_KEYS.FREE_DIRECT_MAX_FILE_MB]: '0',
+  [SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_ENABLED]: 'false',
+  [SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SITE_KEY]: '',
+  [SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SECRET_KEY]: '',
 };
 
 /** 需要脱敏（不可回显明文）的设置键。 */
@@ -116,4 +143,5 @@ export const SENSITIVE_SETTING_KEYS: readonly SettingsKey[] = [
   SETTINGS_KEYS.ALERT_EMAIL_PASS,
   SETTINGS_KEYS.ALERT_BARK_KEY,
   SETTINGS_KEYS.PASSWORD_HASH,
+  SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SECRET_KEY,
 ];

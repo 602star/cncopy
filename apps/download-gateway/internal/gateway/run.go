@@ -33,6 +33,9 @@ func Run() {
 		"max_concurrent_downloads", cfg.MaxConcurrentDownloads,
 		"cpu_high_threshold", cfg.CPUHighThreshold,
 		"cpu_low_threshold", cfg.CPULowThreshold,
+		"trust_proxy_mode", cfg.TrustProxyMode,
+		"trusted_proxy_cidrs", cfg.TrustedProxyCIDRs,
+		"real_ip_header", cfg.RealIPHeader,
 	)
 
 	repo, err := OpenRepo(context.Background(), cfg.DatabaseURL)
@@ -75,6 +78,12 @@ func Run() {
 		defer ticketDB.Close()
 	}
 
+	ipResolver, err := newClientIPResolver(cfg.TrustProxyMode, cfg.TrustedProxyCIDRs, cfg.RealIPHeader)
+	if err != nil {
+		slog.Error("client_ip_resolver_error", "error", err.Error())
+		os.Exit(1)
+	}
+
 	gw := &server{
 		cfg:        cfg,
 		repo:       repo,
@@ -86,6 +95,7 @@ func Run() {
 		events:     events,
 		controlDB:  eventDB,
 		ticketDB:   ticketDB,
+		ipResolver: ipResolver,
 	}
 
 	// 可选 GeoIP(国家/城市/运营商统计):对应 mmdb 未配置或加载失败时降级,不影响下载。

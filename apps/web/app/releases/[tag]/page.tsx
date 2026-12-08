@@ -16,6 +16,7 @@ import { AdSlotKey } from '@cncopy/shared';
 import { type BreadcrumbItem } from '@/lib/structured-data';
 import { headers } from 'next/headers';
 import { resolveDownloadOrigin } from '@/lib/download-origin';
+import { getPublicFreeDirectConfig } from '@/lib/free-direct';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +48,7 @@ export default async function ReleaseDetailPage({
   const site = await requirePrimarySite();
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
+  const freeDirect = getPublicFreeDirectConfig();
   const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const { tag } = await params;
   const detail = await getPublicReleaseByTag(site.projectId, tag);
@@ -97,7 +99,7 @@ export default async function ReleaseDetailPage({
 
           <section className="mt-8">
             <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">下载文件</h2>
-            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadOrigin={downloadOrigin} purchaseUrl={content.download.purchaseUrl} />
+            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadOrigin={downloadOrigin} purchaseUrl={content.download.purchaseUrl} freeDirect={freeDirect} />
           </section>
         </div>
 

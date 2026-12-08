@@ -81,8 +81,8 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// loggingMiddleware 输出访问日志:request_id/method/path(脱敏)/status/duration/remote,并统计 client_bytes。
-func loggingMiddleware(next http.Handler, m *metrics) http.Handler {
+// loggingMiddleware 输出访问日志:request_id/method/path(脱敏)/status/duration/client_ip/remote,并统计 client_bytes。
+func loggingMiddleware(next http.Handler, m *metrics, ipRes *clientIPResolver) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -98,6 +98,7 @@ func loggingMiddleware(next http.Handler, m *metrics) http.Handler {
 			"status", rec.status,
 			"bytes", rec.bytes,
 			"duration_ms", float64(time.Since(start).Microseconds())/1000.0,
+			"client_ip", ipRes.resolve(r),
 			"remote", r.RemoteAddr,
 		)
 	})

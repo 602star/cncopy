@@ -3,6 +3,7 @@ import { createDb, downloadEvents } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
 import { recordEventFlush, recordEventsFlushed, recordEventsDropped } from '@cncopy/observability';
 import { getPool } from './db';
+import { clientIp } from './client-ip';
 
 const logger = createLogger('web');
 
@@ -80,18 +81,6 @@ export function eventBufferDepth(): number {
   return buffer.length;
 }
 
-/** 提取客户端 IP(优先 X-Forwarded-For 首跳,跳过空段)。 */
-function requestIp(request: Request): string {
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) {
-    for (const part of xff.split(',')) {
-      const first = part.trim();
-      if (first) return first;
-    }
-  }
-  return request.headers.get('x-real-ip')?.trim() || 'unknown';
-}
-
 /** SHA256(ip),与 download-gateway 的 hashIP 约定一致(不落明文 IP)。 */
 function hashIp(ip: string): string {
   return createHash('sha256').update(ip).digest('hex');
@@ -127,7 +116,7 @@ export function recordRedirectEvent(input: {
     asset_id: input.assetId,
     channel:
       input.channel === 'pan' ? `pan:${input.provider ?? 'NONE'}` : input.channel,
-    ip_hash: hashIp(requestIp(input.request)),
+    ip_hash: hashIp(clientIp(input.request)),
     referrer,
   });
 }
@@ -147,7 +136,26 @@ export function recordRedeemEvent(input: {
       input.outcome === 'success'
         ? 'redeem_success'
         : `redeem_fail:${input.errorCode ?? 'unknown'}`,
-    ip_hash: hashIp(requestIp(input.request)),
+    ip_hash: hashIp(clientIp(input.request)),
+    referrer: requestReferrer(input.request),
+  });
+}
+
+export function recordFreeDirectEvent(input: {
+  siteId: number;
+  assetId: number;
+  outcome: 'success' | 'fail';
+  errorCode?: string;
+  request: Request;
+}): void {
+  enqueue({
+    site_id: input.siteId,
+    asset_id: input.assetId,
+    channel:
+      input.outcome === 'success'
+        ? 'free_direct'
+        : `free_direct_fail:${input.errorCode ?? 'unknown'}`,
+    ip_hash: hashIp(clientIp(input.request)),
     referrer: requestReferrer(input.request),
   });
 }

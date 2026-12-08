@@ -38,6 +38,9 @@ type Config struct {
 	GeoIPCityDB             string        // GEOIP_CITY_DB,GeoLite2-City.mmdb 路径(可选,为空则禁用城市统计)
 	GeoIPASNDB              string        // GEOIP_ASN_DB,GeoLite2-ASN.mmdb 路径(可选,为空则禁用运营商统计)
 	AllowLocalDownloadHosts bool          // GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS,默认 false;为 true 时 loopback/私有 IP/localhost 跳过 Download Host 校验(仅本地开发)
+	TrustProxyMode          string        // TRUST_PROXY_MODE,代理信任模式(auto/cloudflare/proxy/off,默认 auto)
+	TrustedProxyCIDRs       []string      // TRUSTED_PROXY_CIDRS,额外可信反代 IP/CIDR 列表(逗号分隔)
+	RealIPHeader            string        // REAL_IP_HEADER,可选自定义最高优先级真实 IP 请求头名
 }
 
 const (
@@ -264,6 +267,30 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	// 为 true 时,loopback/私有 IP/localhost 的下载请求跳过 Download Host 校验,
 	// 便于 `pnpm dev` + 本地 gateway 联调(生产请保持关闭)。
 	cfg.AllowLocalDownloadHosts = parseBoolEnv(getenv("GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS"))
+
+	// TRUST_PROXY_MODE(可选,默认 auto:支持回环/私网 + Cloudflare 回源 + CF-Connecting-IP/XFF)
+	trustMode, err := normalizeTrustProxyMode(getenv("TRUST_PROXY_MODE"))
+	if err != nil {
+		return nil, err
+	}
+	cfg.TrustProxyMode = trustMode
+
+	// TRUSTED_PROXY_CIDRS(可选,逗号分隔的额外可信反代 IP/CIDR)
+	if rawCIDRs := strings.TrimSpace(getenv("TRUSTED_PROXY_CIDRS")); rawCIDRs != "" {
+		for _, part := range strings.Split(rawCIDRs, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if _, err := parseCIDROrIP(part); err != nil {
+				return nil, fmt.Errorf("invalid TRUSTED_PROXY_CIDRS entry: %w", err)
+			}
+			cfg.TrustedProxyCIDRs = append(cfg.TrustedProxyCIDRs, part)
+		}
+	}
+
+	// REAL_IP_HEADER(可选,自定义最高优先级真实 IP 请求头名)
+	cfg.RealIPHeader = strings.TrimSpace(getenv("REAL_IP_HEADER"))
 
 	// 交叉校验:高水位必须大于低水位
 	if cfg.CPUHighThreshold <= cfg.CPULowThreshold {

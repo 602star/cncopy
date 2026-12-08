@@ -40,6 +40,12 @@ export const platformEnvSchema = z.object({
   GITHUB_SYNC_LOCK_FILE: z.string().optional(),
   /** github-sync 僵尸锁接管阈值(毫秒)。 */
   GITHUB_SYNC_LOCK_STALE_MS: z.string().optional(),
+  /** 代理信任模式(auto / cloudflare / proxy / off,默认 auto)。 */
+  TRUST_PROXY_MODE: z.string().optional(),
+  /** 额外可信反代 IP/CIDR 列表(逗号分隔)。 */
+  TRUSTED_PROXY_CIDRS: z.string().optional(),
+  /** 可选自定义最高优先级真实 IP 请求头名。 */
+  REAL_IP_HEADER: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof platformEnvSchema>;

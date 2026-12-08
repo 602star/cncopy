@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import { ProjectVisibility } from '@cncopy/shared/enums';
+import type { PublicFreeDirectConfig } from '@cncopy/services';
 import AssetList, { type AssetRow } from './AssetList';
 import { CheckCircleIcon } from './icons';
 
@@ -22,6 +23,8 @@ interface DownloadClientProps {
   downloadOrigin: string;
   /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
   purchaseUrl?: string;
+  /** 可选：访客免费高速直链公开配置。 */
+  freeDirect?: PublicFreeDirectConfig;
   /** SEO 归因来源(如教程 slug)，透传到渠道下载链接 ?ref=，用于转化统计。 */
   ref?: string;
 }
@@ -77,6 +80,7 @@ export default function DownloadClient({
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
+  freeDirect,
   ref,
 }: DownloadClientProps) {
   // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
@@ -272,6 +276,7 @@ export default function DownloadClient({
         githubVisibility={githubVisibility}
         downloadOrigin={downloadOrigin}
         purchaseUrl={purchaseUrl}
+        freeDirect={freeDirect}
         ref={urlRef}
       />
     </div>

@@ -6,9 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"log/slog"
-	"net"
-	"net/http"
-	"strings"
 	"time"
 )
 
@@ -103,40 +100,6 @@ func hashIP(ip string) string {
 	}
 	sum := sha256.Sum256([]byte(ip))
 	return hex.EncodeToString(sum[:])
-}
-
-// clientIP 提取真实客户端 IP,与 web 侧(events.ts requestIp)口径对齐:
-// 当对端是可信反向代理(回环/内网,如 nginx)时,优先读 X-Forwarded-For 首跳,
-// 回退 X-Real-IP;否则退回 RemoteAddr,避免信任客户端可伪造的 XFF 头。
-func clientIP(r *http.Request) string {
-	if isTrustedProxy(r.RemoteAddr) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			for _, part := range strings.Split(xff, ",") {
-				if first := strings.TrimSpace(part); first != "" {
-					return first
-				}
-			}
-		}
-		if xrip := strings.TrimSpace(r.Header.Get("X-Real-IP")); xrip != "" {
-			return xrip
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// isTrustedProxy 判断 RemoteAddr 是否为可信反向代理(回环/内网地址)。
-// 仅可信代理转发的 X-Forwarded-For / X-Real-IP 才可信,防客户端伪造。
-func isTrustedProxy(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		host = remoteAddr
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
 // recordDownload 上报一次下载事件(best-effort,事件写库为 nil 时直接跳过)。

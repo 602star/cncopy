@@ -37,7 +37,21 @@ const K = {
   SQLITE_SLOW_QUERY_MS: 'observability.sqlite_slow_query_ms',
   DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
   DOWNLOAD_SESSION_RETENTION_DAYS: 'observability.download_session_retention_days',
+  FREE_DIRECT_ENABLED: 'free_direct.enabled',
+  FREE_DIRECT_WINDOW_DAYS: 'free_direct.window_days',
+  FREE_DIRECT_MAX_USES: 'free_direct.max_uses',
+  FREE_DIRECT_IP_MAX_USES: 'free_direct.ip_max_uses',
+  FREE_DIRECT_SCOPE: 'free_direct.scope',
+  FREE_DIRECT_MAX_FILE_MB: 'free_direct.max_file_mb',
+  FREE_DIRECT_TURNSTILE_ENABLED: 'free_direct.turnstile_enabled',
+  FREE_DIRECT_TURNSTILE_SITE_KEY: 'free_direct.turnstile_site_key',
+  FREE_DIRECT_TURNSTILE_SECRET_KEY: 'free_direct.turnstile_secret_key',
 };
+
+const FREE_DIRECT_SCOPE_OPTIONS = [
+  { value: 'global', label: '多站全局共享（默认）' },
+  { value: 'site', label: '单站独立计算' },
+];
 
 const BOOL_OPTIONS = [
   { value: 'false', label: '关闭' },
@@ -549,6 +563,81 @@ export default function SettingsPage() {
             onChange={(e) => setField(K.AUDIT_RETENTION_DAYS, e.target.value)}
           />
         </div>
+      </Card>
+
+      {/* 访客免费高速直链 */}
+      <Card>
+        <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">访客免费高速直链</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Select
+            label="启用免费高速直链"
+            options={BOOL_OPTIONS}
+            value={form[K.FREE_DIRECT_ENABLED] ?? 'false'}
+            onChange={(e) => setField(K.FREE_DIRECT_ENABLED, e.target.value)}
+          />
+          <Input
+            label="统计周期（天）"
+            type="number"
+            min={1}
+            max={365}
+            value={form[K.FREE_DIRECT_WINDOW_DAYS] ?? '7'}
+            onChange={(e) => setField(K.FREE_DIRECT_WINDOW_DAYS, e.target.value)}
+          />
+          <Input
+            label="单访客每周期免费次数"
+            type="number"
+            min={1}
+            max={1000}
+            value={form[K.FREE_DIRECT_MAX_USES] ?? '1'}
+            onChange={(e) => setField(K.FREE_DIRECT_MAX_USES, e.target.value)}
+          />
+          <Input
+            label="单 IP 每周期兜底上限（0=同单访客）"
+            type="number"
+            min={0}
+            max={10000}
+            value={form[K.FREE_DIRECT_IP_MAX_USES] ?? '3'}
+            onChange={(e) => setField(K.FREE_DIRECT_IP_MAX_USES, e.target.value)}
+          />
+          <Select
+            label="免费额度作用域"
+            options={FREE_DIRECT_SCOPE_OPTIONS}
+            value={form[K.FREE_DIRECT_SCOPE] ?? 'global'}
+            onChange={(e) => setField(K.FREE_DIRECT_SCOPE, e.target.value)}
+          />
+          <Input
+            label="单文件大小上限（MB，0=不限）"
+            type="number"
+            min={0}
+            value={form[K.FREE_DIRECT_MAX_FILE_MB] ?? '0'}
+            onChange={(e) => setField(K.FREE_DIRECT_MAX_FILE_MB, e.target.value)}
+          />
+        </div>
+        <div className="mt-4 grid gap-4 border-t border-[var(--color-border)] pt-4 sm:grid-cols-3">
+          <Select
+            label="Cloudflare Turnstile 人机校验"
+            options={BOOL_OPTIONS}
+            value={form[K.FREE_DIRECT_TURNSTILE_ENABLED] ?? 'false'}
+            onChange={(e) => setField(K.FREE_DIRECT_TURNSTILE_ENABLED, e.target.value)}
+          />
+          <Input
+            label="Turnstile Site Key（公钥）"
+            placeholder="0x4AAAAAAA..."
+            value={form[K.FREE_DIRECT_TURNSTILE_SITE_KEY] ?? ''}
+            onChange={(e) => setField(K.FREE_DIRECT_TURNSTILE_SITE_KEY, e.target.value)}
+          />
+          <Input
+            label="Turnstile Secret Key（私钥）"
+            type="password"
+            placeholder="留空则保持当前密钥不变"
+            value={form[K.FREE_DIRECT_TURNSTILE_SECRET_KEY] ?? ''}
+            onChange={(e) => setField(K.FREE_DIRECT_TURNSTILE_SECRET_KEY, e.target.value)}
+          />
+        </div>
+        <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+          结合真实 IP、签名 HttpOnly Cookie 与 FingerprintJS 浏览器指纹控制免费高速直链额度（滑动窗口，如 7 天 1 次 / 30 天 3 次）。
+          开启 Turnstile 后需同时填写 Site Key 与 Secret Key，用于拦截自动化脚本刷票。
+        </p>
       </Card>
 
       {/* 可观测性 */}

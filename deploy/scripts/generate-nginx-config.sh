@@ -14,6 +14,7 @@
 #   - site.conf       (每个 ACTIVE 站点一个 server 块)
 #   - admin.conf
 #   - download.conf
+#   - real-ip.conf    (Cloudflare + 反向代理真实 IP 还原配置)
 #   - security-headers.conf
 
 set -euo pipefail
@@ -35,9 +36,81 @@ fi
 ADMIN_HOST="${ADMIN_HOST:-}"
 APP_BASE_DOMAIN="${APP_BASE_DOMAIN:-}"
 UMAMI_HOST="${UMAMI_HOST:-}"
+TRUST_PROXY_MODE="${TRUST_PROXY_MODE:-auto}"
+TRUSTED_PROXY_CIDRS="${TRUSTED_PROXY_CIDRS:-}"
+REAL_IP_HEADER="${REAL_IP_HEADER:-}"
 
 # ---- 输出目录 ----
 mkdir -p "$OUT_DIR"
+
+# ---- 生成 real-ip.conf ----
+echo "[nginx-gen] generating real-ip.conf (mode=${TRUST_PROXY_MODE})..."
+{
+  echo "# 自动生成于 $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  echo "# 由 deploy/scripts/generate-nginx-config.sh 生成，请勿手动编辑。"
+  echo ""
+  if [ "$TRUST_PROXY_MODE" = "off" ] || [ "$TRUST_PROXY_MODE" = "none" ] || [ "$TRUST_PROXY_MODE" = "direct" ]; then
+    echo "# TRUST_PROXY_MODE=${TRUST_PROXY_MODE}：禁用代理真实 IP 还原。"
+  else
+    cat << 'REALIP_INTERNAL'
+# 1. 回环与内网 / Docker / cloudflared / 同机反代
+set_real_ip_from 127.0.0.1;
+set_real_ip_from ::1;
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+set_real_ip_from fc00::/7;
+REALIP_INTERNAL
+    if [ "$TRUST_PROXY_MODE" != "proxy" ] && [ "$TRUST_PROXY_MODE" != "reverse-proxy" ]; then
+      cat << 'REALIP_CF'
+
+# 2. Cloudflare 官方 IPv4 / IPv6 回源段
+set_real_ip_from 173.245.48.0/20;
+set_real_ip_from 103.21.244.0/22;
+set_real_ip_from 103.22.200.0/22;
+set_real_ip_from 103.31.4.0/22;
+set_real_ip_from 141.101.64.0/18;
+set_real_ip_from 108.162.192.0/18;
+set_real_ip_from 190.93.240.0/20;
+set_real_ip_from 188.114.96.0/20;
+set_real_ip_from 197.234.240.0/22;
+set_real_ip_from 198.41.128.0/17;
+set_real_ip_from 162.158.0.0/15;
+set_real_ip_from 104.16.0.0/13;
+set_real_ip_from 104.24.0.0/14;
+set_real_ip_from 172.64.0.0/13;
+set_real_ip_from 131.0.72.0/22;
+set_real_ip_from 2400:cb00::/32;
+set_real_ip_from 2606:4700::/32;
+set_real_ip_from 2803:f800::/32;
+set_real_ip_from 2405:b500::/32;
+set_real_ip_from 2405:8100::/32;
+set_real_ip_from 2a06:98c0::/29;
+set_real_ip_from 2c0f:f248::/32;
+REALIP_CF
+    fi
+    if [ -n "$TRUSTED_PROXY_CIDRS" ]; then
+      echo ""
+      echo "# 3. 自定义可信反向代理段（TRUSTED_PROXY_CIDRS）"
+      IFS=',' read -ra _CIDRS <<< "$TRUSTED_PROXY_CIDRS"
+      for _c in "${_CIDRS[@]}"; do
+        _c="$(echo "$_c" | xargs)"
+        if [ -n "$_c" ]; then
+          echo "set_real_ip_from ${_c};"
+        fi
+      done
+    fi
+    echo ""
+    if [ -n "$REAL_IP_HEADER" ]; then
+      echo "real_ip_header ${REAL_IP_HEADER};"
+    elif [ "$TRUST_PROXY_MODE" = "cloudflare" ] || [ "$TRUST_PROXY_MODE" = "cf" ]; then
+      echo "real_ip_header CF-Connecting-IP;"
+    else
+      echo "real_ip_header X-Forwarded-For;"
+    fi
+    echo "real_ip_recursive on;"
+  fi
+} > "$OUT_DIR/real-ip.conf"
 
 # ---- 生成 security-headers.conf ----
 echo "[nginx-gen] generating security-headers.conf..."
@@ -94,7 +167,7 @@ server {
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Proto \$forwarded_proto;
     }
 }
 EOF
@@ -150,7 +223,7 @@ for (const site of sites) {
   output += '        proxy_set_header Host \$host;\n';
   output += '        proxy_set_header X-Real-IP \$remote_addr;\n';
   output += '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
-  output += '        proxy_set_header X-Forwarded-Proto \$scheme;\n';
+  output += '        proxy_set_header X-Forwarded-Proto \$forwarded_proto;\n';
   output += '    }\n';
   output += '}\n\n';
 }
@@ -181,7 +254,7 @@ for (const site of sites) {
   output += '        proxy_set_header Host \$host;\n';
   output += '        proxy_set_header X-Real-IP \$remote_addr;\n';
   output += '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
-  output += '        proxy_set_header X-Forwarded-Proto \$scheme;\n';
+  output += '        proxy_set_header X-Forwarded-Proto \$forwarded_proto;\n';
   output += '        proxy_buffering off;\n';
   output += '        proxy_request_buffering off;\n';
   output += '        proxy_read_timeout 600s;\n';
@@ -208,6 +281,15 @@ http {
     sendfile on;
     keepalive_timeout 65;
     server_tokens off;
+
+    # 真实客户端 IP 还原（Cloudflare + 反向代理）
+    include /etc/nginx/real-ip.conf;
+
+    # 透传上游协议（CF / 前置 LB 终结 TLS 时保留 https，否则回退 $scheme）
+    map $http_x_forwarded_proto $forwarded_proto {
+        default $http_x_forwarded_proto;
+        ""      $scheme;
+    }
 
     # 兑底：未匹配任何 server_name 的 Host 直接断开(444)。
     server {

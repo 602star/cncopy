@@ -44,9 +44,8 @@ export const downloadTickets = sqliteTable(
   {
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
     token_hash: text('token_hash').notNull(),
-    code_id: integer('code_id', { mode: 'number' })
-      .notNull()
-      .references(() => redeemCodes.id),
+    // 兑换码签发时指向 redeem_codes.id；免费高速直链签发时为 NULL。
+    code_id: integer('code_id', { mode: 'number' }).references(() => redeemCodes.id),
     site_id: integer('site_id', { mode: 'number' })
       .notNull()
       .references(() => sites.id),
@@ -63,5 +62,40 @@ export const downloadTickets = sqliteTable(
     uniqueIndex('download_tickets_hash_idx').on(table.token_hash),
     index('download_tickets_expires_idx').on(table.expires_at),
     index('download_tickets_asset_idx').on(table.asset_id),
+  ],
+);
+
+/**
+ * 访客免费高速直链领取记录（滑动窗口配额控制：N 天 M 次）。
+ *
+ * 所有身份维度均只落 HMAC-SHA256 摘要（不存明文 IP / 指纹 / Cookie）：
+ * - visitor_id_hash : 服务端签发的 HttpOnly 访客 Cookie 摘要
+ * - fp_hash         : 前端 FingerprintJS 浏览器指纹摘要（可空，缺省时按严格 IP 控制）
+ * - ip_hash         : 真实客户端 IP 摘要
+ */
+export const freeQuotaGrants = sqliteTable(
+  'free_quota_grants',
+  {
+    id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
+    site_id: integer('site_id', { mode: 'number' })
+      .notNull()
+      .references(() => sites.id),
+    asset_id: integer('asset_id', { mode: 'number' })
+      .notNull()
+      .references(() => releaseAssets.id),
+    ticket_id: integer('ticket_id', { mode: 'number' })
+      .notNull()
+      .references(() => downloadTickets.id),
+    visitor_id_hash: text('visitor_id_hash').notNull(),
+    fp_hash: text('fp_hash'),
+    ip_hash: text('ip_hash').notNull(),
+    created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index('free_quota_grants_visitor_idx').on(table.visitor_id_hash, table.created_at),
+    index('free_quota_grants_fp_idx').on(table.fp_hash, table.created_at),
+    index('free_quota_grants_ip_idx').on(table.ip_hash, table.created_at),
+    index('free_quota_grants_site_created_idx').on(table.site_id, table.created_at),
+    index('free_quota_grants_created_idx').on(table.created_at),
   ],
 );

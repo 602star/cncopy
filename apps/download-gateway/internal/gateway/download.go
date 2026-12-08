@@ -91,13 +91,14 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	cacheBefore := s.metrics.cacheHitBytes.Load()
 
 	// 事件上报上下文(best-effort):由各 serve 路径设置 cache_mode/outcome。
+	cip := s.clientIP(r)
 	res := downloadResult{
 		siteID:    rd.site.ID,
 		assetID:   rd.asset.ID,
 		ticketID:  rd.ticket.ID,
 		codeID:    rd.ticket.CodeID,
 		channel:   "direct",
-		ipHash:    hashIP(clientIP(r)),
+		ipHash:    hashIP(cip),
 		requests:  1,
 		startedAt: time.Now(),
 	}
@@ -106,7 +107,6 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	res.userAgentClass = classifyUserAgent(r.Header.Get("User-Agent"))
 	if s.geoip != nil {
-		cip := clientIP(r)
 		res.country = s.geoip.lookupCountry(cip)
 		res.city = s.geoip.lookupCity(cip)
 		res.asnOrg = s.geoip.lookupASNOrg(cip)

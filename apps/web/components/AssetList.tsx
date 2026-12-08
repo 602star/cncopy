@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import { DistributionType, ProjectVisibility } from '@cncopy/shared/enums';
-import type { DistributionSummary } from '@cncopy/services';
+import type { DistributionSummary, PublicFreeDirectConfig } from '@cncopy/services';
 import { EmptyState, showToast } from '@cncopy/ui';
 import RedeemDownload from './RedeemDownload';
 
@@ -90,6 +90,7 @@ export default function AssetList({
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
+  freeDirect,
   ref,
 }: {
   assets: AssetRow[];
@@ -98,6 +99,8 @@ export default function AssetList({
   downloadOrigin: string;
   /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
   purchaseUrl?: string;
+  /** 可选：访客免费高速直链公开配置。 */
+  freeDirect?: PublicFreeDirectConfig;
   /** SEO 归因来源(如教程 slug),透传到渠道下载链接 ?ref=。 */
   ref?: string;
 }) {
@@ -158,7 +161,12 @@ export default function AssetList({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <RedeemDownload assetId={asset.id} downloadOrigin={downloadOrigin} purchaseUrl={purchaseUrl} />
+                <RedeemDownload
+                  assetId={asset.id}
+                  downloadOrigin={downloadOrigin}
+                  purchaseUrl={purchaseUrl}
+                  freeDirect={freeDirect}
+                />
                 {showOfficial && hasGithub ? (
                   <OfficialLink assetId={asset.id} label={officialLabel} ref={ref} />
                 ) : null}

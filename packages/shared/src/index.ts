@@ -1,4 +1,5 @@
 export * from './asset-classifier';
+export * from './client-ip';
 export * from './enums';
 export * from './errors';
 export * from './host';

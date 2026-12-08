@@ -73,14 +73,16 @@ func (r *sqliteRepo) FindTicketByTokenHash(ctx context.Context, tokenHash string
 FROM download_tickets WHERE token_hash = ? LIMIT 1`
 	row := r.db.QueryRowContext(ctx, q, tokenHash)
 	var t Ticket
+	var codeID sql.NullInt64
 	var expiresAt int64
 	var consumed sql.NullInt64
-	if err := row.Scan(&t.ID, &t.TokenHash, &t.CodeID, &t.SiteID, &t.AssetID, &expiresAt, &consumed, &t.MaxRequests, &t.Status); err != nil {
+	if err := row.Scan(&t.ID, &t.TokenHash, &codeID, &t.SiteID, &t.AssetID, &expiresAt, &consumed, &t.MaxRequests, &t.Status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
+	t.CodeID = codeID.Int64 // NULL → 0（免费高速直链票据无关联兑换码）
 	t.ExpiresAt = unixSeconds(expiresAt)
 	t.ConsumedAt = nullIntToTimePtr(consumed)
 	return &t, nil

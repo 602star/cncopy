@@ -11,21 +11,21 @@ func newHandler(s *server) http.Handler {
 	mux := http.NewServeMux()
 	registerMgmtRoutes(mux, s)
 	registerDownloadRoutes(mux, s)
-	return wrapMiddleware(mux, s.metrics)
+	return wrapMiddleware(mux, s.metrics, s.ipResolver)
 }
 
 // newDownloadHandler 返回仅含下载路由的 handler(下载端口,仅 /d/{ticket})。
 func newDownloadHandler(s *server) http.Handler {
 	mux := http.NewServeMux()
 	registerDownloadRoutes(mux, s)
-	return wrapMiddleware(mux, s.metrics)
+	return wrapMiddleware(mux, s.metrics, s.ipResolver)
 }
 
 // newMgmtHandler 返回仅含管理路由的 handler(管理端口:健康检查/指标/内部 API)。
 func newMgmtHandler(s *server) http.Handler {
 	mux := http.NewServeMux()
 	registerMgmtRoutes(mux, s)
-	return wrapMiddleware(mux, s.metrics)
+	return wrapMiddleware(mux, s.metrics, s.ipResolver)
 }
 
 // registerMgmtRoutes 注册管理路由到 mux。
@@ -46,8 +46,8 @@ func registerDownloadRoutes(mux *http.ServeMux, s *server) {
 }
 
 // wrapMiddleware 包装标准中间件链。
-func wrapMiddleware(h http.Handler, m *metrics) http.Handler {
-	h = loggingMiddleware(h, m)
+func wrapMiddleware(h http.Handler, m *metrics, ipRes *clientIPResolver) http.Handler {
+	h = loggingMiddleware(h, m, ipRes)
 	h = requestIDMiddleware(h)
 	return h
 }

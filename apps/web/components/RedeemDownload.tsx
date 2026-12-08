@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import type { PublicFreeDirectConfig } from '@cncopy/services';
 import { showToast } from '@cncopy/ui';
+import { getBrowserFingerprint } from '../lib/fingerprint';
+import TurnstileWidget from './TurnstileWidget';
 import { CheckCircleIcon } from './icons';
 
 interface RedeemDownloadProps {
@@ -10,9 +13,11 @@ interface RedeemDownloadProps {
   downloadOrigin: string;
   /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
   purchaseUrl?: string;
+  /** 可选：访客免费高速直链公开配置（后台开启时生效）。 */
+  freeDirect?: PublicFreeDirectConfig;
 }
 
-/** 兑换码错误码 → 友好中文(不泄露内部实现,§24)。 */
+/** 错误码 → 友好中文(不泄露内部实现,§24)。 */
 const ERROR_MESSAGES: Record<string, string> = {
   REDEEM_INVALID: '兑换码无效',
   REDEEM_EXPIRED: '兑换码已过期',
@@ -22,6 +27,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   ASSET_NOT_FOUND: '下载文件不存在',
   UPSTREAM_UNAVAILABLE: '下载服务暂时不可用,请稍后再试',
   INVALID_ARGUMENT: '提交内容不合法',
+  FREE_DIRECT_DISABLED: '免费高速直链暂未开启',
+  FREE_DIRECT_QUOTA_EXCEEDED: '本周期免费高速直链次数已用完',
+  FREE_DIRECT_FILE_TOO_LARGE: '该文件超过免费高速直链体积限制，请使用兑换码或官方/网盘渠道',
+  TURNSTILE_FAILED: '人机验证未通过，请重试',
 };
 
 function formatRemaining(ms: number): string {
@@ -31,6 +40,24 @@ function formatRemaining(ms: number): string {
   const s = total % 60;
   if (m > 0) return `${m} 分 ${s} 秒`;
   return `${s} 秒`;
+}
+
+function formatWindowLabel(days: number): string {
+  if (days === 7) return '每周';
+  if (days === 30) return '每月';
+  return `每 ${days} 天`;
+}
+
+function formatUnlockTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
 }
 
 async function copyText(text: string): Promise<void> {
@@ -45,27 +72,41 @@ async function copyText(text: string): Promise<void> {
 
 /**
  * 高速直链下载入口(主按钮)。
- * 输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
- * 无兑换码时引导用户前往 GitHub 官方下载 / 网盘,并提供可选的「去购买」外链。
+ * - 后台开启「访客免费高速直链」时，支持一键免费领取（每 N 天 M 次，结合真实 IP + Cookie + FingerprintJS + 可选 Turnstile）。
+ * - 同时支持输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
  */
 export default function RedeemDownload({
   assetId,
   downloadOrigin,
   purchaseUrl,
+  freeDirect,
 }: RedeemDownloadProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const [freeLoading, setFreeLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ticket, setTicket] = useState<string | null>(null);
+  const [ticketSource, setTicketSource] = useState<'redeem' | 'free'>('redeem');
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [maxRequests, setMaxRequests] = useState<number | null>(null);
+  const [freeQuotaInfo, setFreeQuotaInfo] = useState<{
+    remaining: number;
+    limit: number;
+    windowDays: number;
+  } | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   // 被限流时后端返回的「重试等待秒数」：用于展示可操作文案 + 自动重试倒计时。
   const [retryAfter, setRetryAfter] = useState<number | null>(null);
   // 直链「下载文件」点击后的首字节反馈态：覆盖「新标签页打开 → 网关回源 → 首个字节」这段无反馈等待。
   const [downloadStarting, setDownloadStarting] = useState(false);
 
   const directUrl = ticket ? `${downloadOrigin}/d/${ticket}` : null;
+  const freeEnabled = Boolean(freeDirect?.enabled);
+  const needTurnstile = Boolean(
+    freeEnabled && freeDirect?.turnstileEnabled && freeDirect?.turnstileSiteKey,
+  );
 
   // 有效期倒计时(每秒刷新,expiresAt 由后端返回)。
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -103,7 +144,7 @@ export default function RedeemDownload({
     return () => clearInterval(id);
   }, [retryAfter]);
 
-  async function submit(e: React.FormEvent) {
+  async function submitRedeem(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = code.trim();
     if (!trimmed) {
@@ -115,6 +156,7 @@ export default function RedeemDownload({
     setTicket(null);
     setExpiresAt(null);
     setMaxRequests(null);
+    setFreeQuotaInfo(null);
     setRetryAfter(null);
     try {
       const res = await fetch('/api/redeem', {
@@ -124,12 +166,12 @@ export default function RedeemDownload({
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ticket) {
+        setTicketSource('redeem');
         setTicket(data.ticket);
         if (typeof data.expires_at === 'string') setExpiresAt(data.expires_at);
         if (typeof data.max_requests === 'number') setMaxRequests(data.max_requests);
       } else {
         const errCode = data?.error ?? 'UNKNOWN';
-        // 限流时后端附带 retry_after_seconds，用于展示「X 秒后可重试」并自动倒计时。
         if (errCode === 'RATE_LIMITED' && typeof data?.retry_after_seconds === 'number') {
           setRetryAfter(Math.max(1, Math.ceil(data.retry_after_seconds)));
         }
@@ -142,22 +184,99 @@ export default function RedeemDownload({
     }
   }
 
-  // 直链过期后允许重新输入兑换码，回到表单态（无需刷新整页）。
+  async function claimFreeDirect() {
+    if (needTurnstile && !turnstileToken) {
+      setError('请先完成人机验证');
+      return;
+    }
+    setFreeLoading(true);
+    setError(null);
+    setTicket(null);
+    setExpiresAt(null);
+    setMaxRequests(null);
+    setFreeQuotaInfo(null);
+    setRetryAfter(null);
+    try {
+      const fp = await getBrowserFingerprint();
+      const res = await fetch('/api/free-ticket', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          asset_id: assetId,
+          ...(fp ? { fp } : {}),
+          ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ticket) {
+        setTicketSource('free');
+        setTicket(data.ticket);
+        if (typeof data.expires_at === 'string') setExpiresAt(data.expires_at);
+        if (typeof data.max_requests === 'number') setMaxRequests(data.max_requests);
+        if (
+          typeof data.remaining === 'number' &&
+          typeof data.limit === 'number' &&
+          typeof data.window_days === 'number'
+        ) {
+          setFreeQuotaInfo({
+            remaining: data.remaining,
+            limit: data.limit,
+            windowDays: data.window_days,
+          });
+        }
+      } else {
+        const errCode = data?.error ?? 'UNKNOWN';
+        if (errCode === 'RATE_LIMITED' && typeof data?.retry_after_seconds === 'number') {
+          setRetryAfter(Math.max(1, Math.ceil(data.retry_after_seconds)));
+        }
+        if (errCode === 'TURNSTILE_FAILED') {
+          setTurnstileToken(null);
+          setTurnstileResetKey((k) => k + 1);
+        }
+        if (errCode === 'FREE_DIRECT_QUOTA_EXCEEDED') {
+          const days = typeof data?.window_days === 'number' ? data.window_days : (freeDirect?.windowDays ?? 7);
+          const lim = typeof data?.limit === 'number' ? data.limit : (freeDirect?.maxUses ?? 1);
+          const nextStr = typeof data?.next_available_at === 'string' ? formatUnlockTime(data.next_available_at) : '';
+          setError(
+            `${formatWindowLabel(days)}免费额度已用完（限 ${lim} 次）${nextStr ? `，下次恢复：${nextStr}` : ''}；可输入兑换码继续使用。`,
+          );
+        } else if (errCode === 'FREE_DIRECT_FILE_TOO_LARGE' && typeof data?.max_file_mb === 'number') {
+          setError(`该文件超过免费直链限制（最大 ${data.max_file_mb} MB），请使用兑换码或官方/网盘渠道`);
+        } else {
+          setError(ERROR_MESSAGES[errCode] ?? '领取失败,请稍后再试');
+        }
+      }
+    } catch {
+      setError('网络错误,请稍后再试');
+    } finally {
+      setFreeLoading(false);
+    }
+  }
+
+  // 直链过期后允许重新领取/兑换，回到表单态（无需刷新整页）。
   function resetRedeem() {
     setTicket(null);
     setExpiresAt(null);
     setMaxRequests(null);
+    setFreeQuotaInfo(null);
     setCode('');
     setError(null);
-    // open 已为 true，自然回到表单分支。
+    setTurnstileToken(null);
+    setTurnstileResetKey((k) => k + 1);
   }
 
   if (ticket && directUrl) {
     const expired = remainingMs !== null && remainingMs <= 0;
     return (
       <div className="w-full border-l-2 border-[var(--color-success)] bg-[var(--color-card-background)] p-4 text-sm">
-        <div className="flex items-center gap-2 font-semibold text-[var(--color-foreground)]">
-          <CheckCircleIcon className="h-4 w-4 text-[var(--color-success)]" /> 兑换成功
+        <div className="flex flex-wrap items-center gap-2 font-semibold text-[var(--color-foreground)]">
+          <CheckCircleIcon className="h-4 w-4 text-[var(--color-success)]" />
+          <span>{ticketSource === 'free' ? '免费高速直链已生成' : '兑换成功'}</span>
+          {freeQuotaInfo ? (
+            <span className="font-data text-xs font-normal text-[var(--color-muted-foreground)]">
+              （{formatWindowLabel(freeQuotaInfo.windowDays)}剩余 {freeQuotaInfo.remaining}/{freeQuotaInfo.limit} 次）
+            </span>
+          ) : null}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {expired ? (
@@ -171,10 +290,7 @@ export default function RedeemDownload({
               rel="noreferrer noopener"
               aria-disabled={downloadStarting}
               onClick={() => {
-                // 首字节反馈：点击后立即给出「正在准备下载…」，避免用户误以为没反应而重复点击。
-                // 直链是流式回源（网关边下边发），大文件首字节可能需 1~3 秒。
                 setDownloadStarting(true);
-                // 若用户停留在本页（新标签页打开同样会收到下载），超时后复位按钮态，允许再次触发。
                 window.setTimeout(() => setDownloadStarting(false), 8000);
               }}
               className={`inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] ${
@@ -198,7 +314,7 @@ export default function RedeemDownload({
               onClick={resetRedeem}
               className="inline-flex items-center border border-[var(--color-primary)] px-3 py-2 text-xs font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
             >
-              重新兑换
+              重新获取
             </button>
           )}
           {remainingMs !== null && (
@@ -228,59 +344,94 @@ export default function RedeemDownload({
   }
 
   return (
-    <form onSubmit={submit} className="flex w-full flex-col gap-2 sm:w-auto">
-      <div className="flex gap-2">
-        <input
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="输入兑换码"
-          autoFocus
-          className="w-40 border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={loading || retryLeft != null}
-          className="inline-flex items-center whitespace-nowrap bg-[var(--color-foreground)] px-4 py-2 text-sm font-semibold text-[var(--color-background)] transition-colors hover:opacity-90 disabled:opacity-50"
-        >
-          {loading ? '兑换中…' : '兑换'}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            setError(null);
-            setCode('');
-          }}
-          className="border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
-        >
-          取消
-        </button>
-      </div>
-      {error && (
-        <p className="text-xs text-[var(--color-danger)]">
-          {error}
-          {retryLeft != null ? (
-            <span className="ml-1 font-data">({retryLeft} 秒后可重试)</span>
-          ) : null}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted-foreground)]">
-        {purchaseUrl ? (
-          <>
-            <span>没有兑换码？</span>
-            <a
-              href={purchaseUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="font-semibold text-[var(--color-primary)] no-underline hover:underline"
+    <div className="flex w-full flex-col gap-2.5 sm:w-auto">
+      {freeEnabled && freeDirect ? (
+        <div className="flex flex-col gap-2 border-l-2 border-[var(--color-primary)] bg-[var(--color-card-background)] p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={freeLoading || loading || retryLeft != null || (needTurnstile && !turnstileToken)}
+              onClick={() => void claimFreeDirect()}
+              className="btn-hard inline-flex items-center whitespace-nowrap bg-[var(--color-primary)] px-4 py-1.5 text-xs font-semibold text-[var(--color-primary-foreground)] disabled:opacity-50"
             >
-              前往平台购买 →
-            </a>
-          </>
-        ) : (
-          <span>没有兑换码？请使用上方「GitHub 官方下载」或网盘渠道。</span>
+              {freeLoading
+                ? '正在获取直链…'
+                : `免费试用高速直链（${formatWindowLabel(freeDirect.windowDays)} ${freeDirect.maxUses} 次）`}
+            </button>
+            {freeDirect.maxFileMb > 0 ? (
+              <span className="text-xs text-[var(--color-muted-foreground)]">
+                限 {freeDirect.maxFileMb} MB 以内
+              </span>
+            ) : null}
+          </div>
+          {needTurnstile ? (
+            <TurnstileWidget
+              siteKey={freeDirect.turnstileSiteKey}
+              resetKey={turnstileResetKey}
+              onToken={(t) => {
+                setTurnstileToken(t);
+                setError(null);
+              }}
+              onExpire={() => setTurnstileToken(null)}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <form onSubmit={submitRedeem} className="flex flex-col gap-2">
+        <div className="flex gap-2">
+          <input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder={freeEnabled ? '或输入兑换码' : '输入兑换码'}
+            autoFocus={!freeEnabled}
+            className="w-40 border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={loading || freeLoading || retryLeft != null}
+            className="inline-flex items-center whitespace-nowrap bg-[var(--color-foreground)] px-4 py-2 text-sm font-semibold text-[var(--color-background)] transition-colors hover:opacity-90 disabled:opacity-50"
+          >
+            {loading ? '兑换中…' : '兑换'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setError(null);
+              setCode('');
+            }}
+            className="border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)]"
+          >
+            取消
+          </button>
+        </div>
+        {error && (
+          <p className="text-xs text-[var(--color-danger)]">
+            {error}
+            {retryLeft != null ? (
+              <span className="ml-1 font-data">({retryLeft} 秒后可重试)</span>
+            ) : null}
+          </p>
         )}
-      </div>
-    </form>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted-foreground)]">
+          {purchaseUrl ? (
+            <>
+              <span>没有兑换码？</span>
+              <a
+                href={purchaseUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="font-semibold text-[var(--color-primary)] no-underline hover:underline"
+              >
+                前往平台购买 →
+              </a>
+            </>
+          ) : (
+            <span>没有兑换码？请使用上方「GitHub 官方下载」或网盘渠道。</span>
+          )}
+        </div>
+      </form>
+    </div>
   );
 }
