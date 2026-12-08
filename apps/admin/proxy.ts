@@ -13,19 +13,23 @@ import { NextResponse, type NextRequest } from 'next/server';
  * 校验仅作纵深防御，不替代登录态的会话校验。
  */
 
-function normalizeHost(input: string | null | undefined): string {
+function normalizeHostPort(input: string | null | undefined): string {
   if (!input) return '';
-  let h = input.trim().toLowerCase();
-  const colon = h.lastIndexOf(':');
-  if (colon > 0 && /^\d+$/.test(h.slice(colon + 1))) h = h.slice(0, colon);
+  // x-forwarded-host 可能包含逗号分隔的多级反代值，取最左侧原始 Host
+  let h = (input.split(',')[0] ?? '').trim().toLowerCase();
+  if (h.endsWith(':80') || h.endsWith(':443')) {
+    h = h.slice(0, h.lastIndexOf(':'));
+  }
   while (h.endsWith('.')) h = h.slice(0, -1);
   return h;
 }
 
-function originHost(origin: string | null | undefined): string | null {
-  if (!origin || origin === 'null') return null;
+function originHostPort(origin: string | null | undefined): string | null {
+  if (!origin) return null;
   try {
-    return normalizeHost(new URL(origin).host);
+    const u = new URL(origin);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return normalizeHostPort(u.host);
   } catch {
     return null;
   }
@@ -40,13 +44,25 @@ export default function proxy(request: NextRequest): NextResponse {
   if (!pathname.startsWith('/api')) return NextResponse.next();
   if (!WRITE_METHODS.has(request.method)) return NextResponse.next();
 
-  const host = normalizeHost(request.headers.get('host'));
-  const origin = originHost(request.headers.get('origin'));
+  const rawOrigin = request.headers.get('origin');
+  // 明确拒绝 sandboxed iframe 等发出的 Origin: null 写请求
+  if (rawOrigin === 'null') {
+    return NextResponse.json({ error: 'forbidden_origin' }, { status: 403 });
+  }
+
+  const forwardedHost = normalizeHostPort(request.headers.get('x-forwarded-host'));
+  const directHost = normalizeHostPort(request.headers.get('host'));
+  const origin = originHostPort(rawOrigin);
   const secFetchSite = (request.headers.get('sec-fetch-site') ?? '').toLowerCase();
 
-  // 1. 带 Origin:必须是同源。
-  if (origin !== null) {
-    if (host && origin !== host) {
+  // 1. 带 Origin:必须与当前请求 Host（或反代透传的 X-Forwarded-Host）一致（含非默认端口）。
+  if (rawOrigin !== null) {
+    if (!origin) {
+      return NextResponse.json({ error: 'forbidden_origin' }, { status: 403 });
+    }
+    const matchesDirect = Boolean(directHost) && origin === directHost;
+    const matchesForwarded = Boolean(forwardedHost) && origin === forwardedHost;
+    if ((directHost || forwardedHost) && !matchesDirect && !matchesForwarded) {
       return NextResponse.json({ error: 'forbidden_origin' }, { status: 403 });
     }
     return NextResponse.next();

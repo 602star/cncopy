@@ -23,17 +23,30 @@ route:
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
+  routes:
+    # admin 自身宕机/DB 不可用时，若仅回调 admin 会导致宕机告警丢失；
+    # 建议在此配置直连外部 Webhook/Bark 兜底，或配合宿主机 deploy/scripts/host-healthcheck.sh。
+    - matchers:
+        - alertname =~ "WebAdminDown|WebAdminDbUnavailable"
+      receiver: 'admin-down-fallback'
+      continue: true
 
 receivers:
   - name: 'app-notify'
     webhook_configs:
       - url: 'http://admin:3001/api/alerts/alertmanager'
         send_resolved: true
-        # 可选：设置 ALERTMANAGER_WEBHOOK_TOKEN 后启用
+        # 生产环境建议配置 ALERTMANAGER_WEBHOOK_TOKEN 并启用下方 Bearer 鉴权
         # http_config:
         #   authorization:
         #     type: Bearer
         #     credentials: '<ALERTMANAGER_WEBHOOK_TOKEN>'
+
+  - name: 'admin-down-fallback'
+    # 取消下方注释并替换为独立外部告警出口（如 Bark / 钉钉 / 飞书 Webhook），避免 admin 宕机单点失声：
+    # webhook_configs:
+    #   - url: 'https://your-out-of-band-webhook.example.com/alert'
+    #     send_resolved: true
 
 # 抑制：磁盘水位告警抑制同节点的 digest/upstream 告警（磁盘满常是根因）。
 inhibit_rules:

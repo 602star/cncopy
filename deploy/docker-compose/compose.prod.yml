@@ -21,6 +21,8 @@ services:
     container_name: cncopy-admin
     restart: unless-stopped
     init: true
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - path: .env
         required: true
@@ -59,6 +61,8 @@ services:
     container_name: cncopy-web
     restart: unless-stopped
     init: true
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - path: .env
         required: true
@@ -76,6 +80,18 @@ services:
     depends_on:
       admin:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   gateway:
     logging: *default-logging
@@ -84,6 +100,8 @@ services:
     profiles: ["download"]
     restart: unless-stopped
     init: true
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - path: .env
         required: true
@@ -94,6 +112,9 @@ services:
       APP_RUNTIME_DIR: /app/runtime
       CACHE_ROOT: /var/cache/release-gateway
       CACHE_META_DB: /var/cache/release-gateway/cache.db
+      GEOIP_DB: /data/GeoLite2-Country.mmdb
+      GEOIP_CITY_DB: /data/GeoLite2-City.mmdb
+      GEOIP_ASN_DB: /data/GeoLite2-ASN.mmdb
       TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
     volumes:
       - app_runtime:/app/runtime:ro
@@ -104,6 +125,12 @@ services:
     depends_on:
       admin:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
 
 secrets:
   release_read_token:
