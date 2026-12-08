@@ -273,5 +273,14 @@ export function createSiteResolver(opts: SiteResolverOptions) {
     };
   }
 
-  return { resolveSiteByHost, resolveSiteById, getCacheSize: () => cache.size };
+  function invalidateHost(host?: string): void {
+    if (!host) {
+      cache.clear();
+      return;
+    }
+    const normalized = normalizeHostname(host);
+    if (normalized) cache.delete(normalized);
+  }
+
+  return { resolveSiteByHost, resolveSiteById, invalidateHost, getCacheSize: () => cache.size };
 }

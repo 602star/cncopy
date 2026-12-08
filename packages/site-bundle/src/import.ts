@@ -157,8 +157,19 @@ export function importSiteBundle(
       createdSite = true;
     }
 
-    // --- 写 hosts(始终 upsert,不删除未列出 host) ---
+    // --- 写 hosts(校验域名归属，禁止静默劫持其他站点已占用的 hostname) ---
     for (const host of bundle.hosts) {
+      const existingHost = tx
+        .select({ site_id: siteHosts.site_id })
+        .from(siteHosts)
+        .where(eq(siteHosts.hostname, host.hostname))
+        .limit(1)
+        .get();
+      if (existingHost && existingHost.site_id !== siteId) {
+        throw new SiteBundleImportError(
+          `import: 域名 "${host.hostname}" 已被站点 #${existingHost.site_id} 占用`,
+        );
+      }
       tx.insert(siteHosts)
         .values({
           site_id: siteId,

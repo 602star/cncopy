@@ -76,7 +76,12 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// 扣尽即失效。ticketDB 为 nil(测试/最小 server)时 consumeRequest 内部降级放行。
 	if r.Method == http.MethodGet {
 		if err := s.consumeRequest(r.Context(), rd.ticket); err != nil {
-			writeError(w, http.StatusForbidden, "TICKET_EXHAUSTED", "ticket request quota exhausted")
+			if errors.Is(err, errTicketExhausted) {
+				writeError(w, http.StatusForbidden, "TICKET_EXHAUSTED", "ticket request quota exhausted")
+			} else {
+				slog.Error("ticket_consume_error", "request_id", requestIDFrom(r.Context()), "ticket_id", rd.ticket.ID, "error", err.Error())
+				writeError(w, http.StatusServiceUnavailable, "DB_BUSY", "temporarily unable to update ticket quota")
+			}
 			return
 		}
 	}

@@ -66,7 +66,11 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
   let url: string | null = `https://api.github.com/repos/${opts.owner}/${opts.repo}/releases?per_page=${perPage}&page=1`;
   let firstRequest = true;
 
-  while (url) {
+  const MAX_PAGES = 50;
+  let pageCount = 0;
+
+  while (url && pageCount < MAX_PAGES) {
+    pageCount++;
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'cncopy-github-sync',
@@ -79,7 +83,7 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
       if (opts.lastModified) headers['If-Modified-Since'] = opts.lastModified;
     }
 
-    const res = await fetchImpl(url, { headers });
+    const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(30_000) });
 
     // 仅保留首页响应的 ETag / Last-Modified（条件请求只发给 page=1，不能被后续分页覆盖）
     if (firstRequest) {
@@ -93,6 +97,10 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
     }
     if (res.status === 404) {
       throw new Error(`GitHub releases not found (404): ${opts.owner}/${opts.repo}`);
+    }
+    if (res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')) {
+      const reset = res.headers.get('x-ratelimit-reset') ?? res.headers.get('retry-after') ?? '';
+      throw new Error(`GitHub API rate limited (${res.status})${reset ? ` reset=${reset}` : ''}`);
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '');

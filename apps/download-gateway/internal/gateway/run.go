@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -133,22 +134,39 @@ func Run() {
 	defer gw.proc.stop()
 
 	mainCtx, stopMaintenance := context.WithCancel(context.Background())
-	defer stopMaintenance()
-	go gw.maintenanceLoop(mainCtx)
+	var bgWG sync.WaitGroup
+	defer func() {
+		stopMaintenance()
+		bgWG.Wait()
+	}()
+
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		gw.maintenanceLoop(mainCtx)
+	}()
 
 	// 指标上报(可选,仅当 METRICS_REPORT_URL 配置时启动)。
 	// 使用独立 HTTP Client(不复用禁止私网 IP 的 originClient),支持上报至 localhost / Docker 内网。
 	if cfg.MetricsReportURL != "" {
 		reportClient := &http.Client{Timeout: 10 * time.Second}
 		reporter := NewMetricsReporter(cfg.NodeID, cfg.MetricsReportURL, gw.metrics, reportClient, cfg.CacheRoot, gw.proc, cfg.InternalToken)
-		go reporter.Run(mainCtx)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			reporter.Run(mainCtx)
+		}()
 	}
 
 	// 同机直写心跳/指标(默认开启;跨机部署通过 NODE_SELF_REPORT=false 关闭)。
 	// 复用 ticketDB 读写连接,使同机 gateway 稳定出现在 admin 节点列表。
 	if cfg.NodeSelfReport {
 		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.ticketDB, gw.metrics, cfg.CacheRoot, gw.proc)
-		go selfReporter.Run(mainCtx)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			selfReporter.Run(mainCtx)
+		}()
 	}
 
 	// 优雅退出:SIGINT / SIGTERM 触发 drain。
@@ -161,11 +179,14 @@ func Run() {
 			Addr:              ":" + strconv.Itoa(cfg.Port),
 			Handler:           newDownloadHandler(gw),
 			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       60 * time.Second,
 		}
 		mgmtSrv := &http.Server{
 			Addr:              ":" + strconv.Itoa(cfg.MgmtPort),
 			Handler:           newMgmtHandler(gw),
 			ReadHeaderTimeout: 2 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       30 * time.Second,
 		}
 
 		// 错误通道:任一 Server 启动失败时立即退出,避免挂死。
@@ -185,28 +206,47 @@ func Run() {
 		}()
 
 		// 等待信号或启动错误
+		startupFailed := false
 		select {
 		case sig := <-sigCh:
 			slog.Info("shutdown_signal", "signal", sig.String())
 		case err := <-serveErr:
+			startupFailed = true
 			slog.Error("server_startup_failed", "error", err.Error())
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := downloadSrv.Shutdown(ctx); err != nil {
-			slog.Error("download_shutdown_error", "error", err.Error())
-		}
-		if err := mgmtSrv.Shutdown(ctx); err != nil {
-			slog.Error("mgmt_shutdown_error", "error", err.Error())
-		}
+		// 并行优雅关闭两个端口（各自独立超时上下文）
+		var shutWG sync.WaitGroup
+		shutWG.Add(2)
+		go func() {
+			defer shutWG.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := downloadSrv.Shutdown(ctx); err != nil {
+				slog.Error("download_shutdown_error", "error", err.Error())
+			}
+		}()
+		go func() {
+			defer shutWG.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := mgmtSrv.Shutdown(ctx); err != nil {
+				slog.Error("mgmt_shutdown_error", "error", err.Error())
+			}
+		}()
+		shutWG.Wait()
 		stopMaintenance()
+		bgWG.Wait()
+		if startupFailed {
+			os.Exit(1)
+		}
 	} else {
 		// 单端口模式(向后兼容)
 		srv := &http.Server{
 			Addr:              ":" + strconv.Itoa(cfg.Port),
 			Handler:           newHandler(gw),
 			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       60 * time.Second,
 		}
 
 		go func() {
