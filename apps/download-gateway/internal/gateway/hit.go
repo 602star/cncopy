@@ -50,6 +50,7 @@ func (s *server) serveHit(w http.ResponseWriter, r *http.Request, rd *resolvedDo
 	cw := &countingWriter{ResponseWriter: w}
 	http.ServeContent(cw, r, filepath.Base(obj.Path), obj.CreatedAt, f)
 	s.metrics.cacheHitBytes.Add(cw.n)
+	addCacheBytes(r.Context(), cw.n)
 }
 
 // hitTracker 进程内累加缓存命中计数,定时批量写回 cache_objects,避免每次 HIT

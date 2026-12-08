@@ -101,7 +101,12 @@ export default async function SiteShell({
       <ToastContainer />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd)
+            .replace(/</g, '\\u003c')
+            .replace(/\u2028/g, '\\u2028')
+            .replace(/\u2029/g, '\\u2029'),
+        }}
       />
       {umami ? (
         <script defer src={umami.scriptUrl} data-website-id={umami.websiteId} />

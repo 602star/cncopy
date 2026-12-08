@@ -110,9 +110,16 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
     });
 
     if (outcome.kind === 'not_modified') {
+      const intervalMs = await readSyncIntervalMs(db);
       await db
         .update(projects)
-        .set({ last_sync_at: new Date(), sync_status: 'ok', consecutive_failures: 0, last_error: null })
+        .set({
+          last_sync_at: new Date(),
+          next_sync_at: nextSyncAt(intervalMs),
+          sync_status: 'ok',
+          consecutive_failures: 0,
+          last_error: null,
+        })
         .where(eq(projects.id, project.id));
       return { kind: 'not_modified', durationMs: Date.now() - startedAt };
     }

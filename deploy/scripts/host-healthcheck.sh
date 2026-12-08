@@ -24,7 +24,7 @@ CONTAINERS="${CONTAINERS:-cncopy-admin cncopy-web}"
 DISK_PATH="${DISK_PATH:-/}"
 DISK_MAX_PERCENT="${DISK_MAX_PERCENT:-85}"
 COOLDOWN_SECONDS="${COOLDOWN_SECONDS:-1800}"
-STATE_FILE="${STATE_FILE:-/var/tmp/cncopy-host-health.state}"
+STATE_FILE="${STATE_FILE:-/var/lib/cncopy/host-health.state}"
 
 ISSUES=()
 
@@ -70,9 +70,10 @@ send_bark() {
   title="$1"
   body="$2"
   [ -n "$BARK_DEVICE_KEY" ] || return 0
-  # 通过 JSON POST /push 发送，device_key 不进入 URL
-  payload="$(python3 -c 'import json,sys; print(json.dumps({"device_key":sys.argv[1],"title":sys.argv[2],"body":sys.argv[3],"group":"cncopy-host"}))' "$BARK_DEVICE_KEY" "$title" "$body" 2>/dev/null || true)"
+  # 通过环境变量传递给 python3（不进入进程命令行参数，避免 ps 泄露密钥），并走 JSON POST /push
+  payload="$(BARK_KEY="$BARK_DEVICE_KEY" BARK_TITLE="$title" BARK_BODY="$body" python3 -c 'import json,os; print(json.dumps({"device_key":os.environ["BARK_KEY"],"title":os.environ["BARK_TITLE"],"body":os.environ["BARK_BODY"],"group":"cncopy-host"}))' 2>/dev/null || true)"
   if [ -z "$payload" ]; then
+    echo "[host-healthcheck] WARN: failed to build Bark payload (python3 unavailable?)" >&2
     return 0
   fi
   curl -fsS --max-time 10 -X POST "${BARK_SERVER_URL%/}/push" \
@@ -80,19 +81,38 @@ send_bark() {
     -d "$payload" >/dev/null 2>&1 || true
 }
 
+write_state() {
+  local status="$1"
+  local sent="$2"
+  local state_dir
+  state_dir="$(dirname "$STATE_FILE")"
+  mkdir -p -m 0700 "$state_dir"
+  (
+    umask 077
+    printf 'PREV_STATUS=%s\nPREV_SENT=%s\n' "$status" "$sent" > "${STATE_FILE}.tmp.$$"
+    mv -f "${STATE_FILE}.tmp.$$" "$STATE_FILE"
+  )
+}
+
 NOW="$(date +%s)"
 PREV_STATUS="ok"
 PREV_SENT=0
-if [ -f "$STATE_FILE" ]; then
-  # shellcheck disable=SC1090
-  source "$STATE_FILE" || true
+if [ -f "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then
+  raw_status="$(awk -F= '$1=="PREV_STATUS"{print $2; exit}' "$STATE_FILE" 2>/dev/null || true)"
+  raw_sent="$(awk -F= '$1=="PREV_SENT"{print $2; exit}' "$STATE_FILE" 2>/dev/null || true)"
+  case "$raw_status" in
+    ok|firing) PREV_STATUS="$raw_status" ;;
+  esac
+  if [[ "$raw_sent" =~ ^[0-9]+$ ]]; then
+    PREV_SENT="$raw_sent"
+  fi
 fi
 
 if [ "${#ISSUES[@]}" -eq 0 ]; then
   if [ "$PREV_STATUS" = "firing" ]; then
     send_bark "[恢复] CnCopy 宿主机探活恢复正常" "所有容器、HTTP 探针及磁盘水位均已恢复正常（$(hostname)）。"
   fi
-  printf 'PREV_STATUS=ok\nPREV_SENT=%s\n' "$PREV_SENT" > "$STATE_FILE"
+  write_state "ok" "$PREV_SENT"
   exit 0
 fi
 
@@ -103,5 +123,5 @@ if [ "$PREV_STATUS" != "firing" ] || [ "$ELAPSED" -ge "$COOLDOWN_SECONDS" ]; the
   PREV_SENT="$NOW"
 fi
 
-printf 'PREV_STATUS=firing\nPREV_SENT=%s\n' "$PREV_SENT" > "$STATE_FILE"
+write_state "firing" "$PREV_SENT"
 exit 1

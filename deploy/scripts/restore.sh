@@ -45,23 +45,41 @@ if [ "$TARGET" = "__memory__" ]; then
   exit 2
 fi
 
-compose_file="$REPO_ROOT/deploy/docker-compose/compose.yml"
+compose_file="${COMPOSE_FILE:-}"
+if [ -z "$compose_file" ]; then
+  if [ -f "$REPO_ROOT/deploy/docker-compose/compose.prod.yml" ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^cncopy-'; then
+    compose_file="$REPO_ROOT/deploy/docker-compose/compose.prod.yml"
+  else
+    compose_file="$REPO_ROOT/deploy/docker-compose/compose.yml"
+  fi
+fi
 use_compose=0
 if command -v docker >/dev/null 2>&1 && [ -f "$compose_file" ]; then
   use_compose=1
 fi
 
+STOPPED_SERVICES=()
 stop_writers() {
   if [ "$use_compose" -eq 1 ]; then
-    (cd "$(dirname "$compose_file")" && docker compose stop web admin) || true
+    echo "[restore] stopping all SQLite writers via $(basename "$compose_file")"
+    for svc in web admin gateway maintenance; do
+      if (cd "$(dirname "$compose_file")" && docker compose -f "$compose_file" --profile core --profile download ps -q "$svc" 2>/dev/null | grep -q .); then
+        STOPPED_SERVICES+=("$svc")
+      fi
+    done
+    (cd "$(dirname "$compose_file")" && docker compose -f "$compose_file" --profile core --profile download stop web admin gateway maintenance) || true
   else
-    echo "[restore] WARN: docker unavailable; ensure web/admin are stopped before restoring" >&2
+    echo "[restore] WARN: docker unavailable; ensure web/admin/gateway/maintenance are stopped before restoring" >&2
   fi
 }
 
 start_writers() {
   if [ "$use_compose" -eq 1 ]; then
-    (cd "$(dirname "$compose_file")" && docker compose up -d web admin) || true
+    if [ "${#STOPPED_SERVICES[@]}" -gt 0 ]; then
+      (cd "$(dirname "$compose_file")" && docker compose -f "$compose_file" --profile core --profile download up -d "${STOPPED_SERVICES[@]}") || true
+    else
+      (cd "$(dirname "$compose_file")" && docker compose -f "$compose_file" --profile core up -d web admin) || true
+    fi
   fi
 }
 
@@ -69,10 +87,25 @@ echo "[restore] target: $TARGET"
 echo "[restore] snapshot: $SNAPSHOT_DB"
 stop_writers
 
-echo "[restore] copying snapshot + clearing WAL/SHM"
 mkdir -p "$(dirname "$TARGET")"
+if [ -f "$TARGET" ]; then
+  SAFETY_BACKUP="${TARGET}.pre-restore.$(date +%Y%m%d-%H%M%S)"
+  echo "[restore] saving pre-restore safety copy: $SAFETY_BACKUP"
+  cp "$TARGET" "$SAFETY_BACKUP"
+fi
+
+echo "[restore] copying snapshot + clearing WAL/SHM"
 cp "$SNAPSHOT_DB" "$TARGET"
 rm -f "$TARGET-wal" "$TARGET-shm"
+
+if command -v sqlite3 >/dev/null 2>&1; then
+  INTEGRITY="$(sqlite3 "$TARGET" "PRAGMA integrity_check;" 2>/dev/null || echo "failed")"
+  if [ "$INTEGRITY" != "ok" ]; then
+    echo "[restore] ERROR: integrity_check failed: $INTEGRITY" >&2
+    exit 3
+  fi
+  echo "[restore] sqlite3 integrity_check: ok"
+fi
 
 if [ -d "$SNAPSHOT" ] && [ -f "$SNAPSHOT/content-sites.tar.gz" ]; then
   echo "[restore] restoring content/sites"

@@ -81,8 +81,11 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
 
     const res = await fetchImpl(url, { headers });
 
-    etag = res.headers.get('etag');
-    lastModified = res.headers.get('last-modified');
+    // 仅保留首页响应的 ETag / Last-Modified（条件请求只发给 page=1，不能被后续分页覆盖）
+    if (firstRequest) {
+      etag = res.headers.get('etag');
+      lastModified = res.headers.get('last-modified');
+    }
 
     if (res.status === 304) {
       sawNotModified = true;

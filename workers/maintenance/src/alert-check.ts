@@ -179,10 +179,14 @@ export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' 
 
     if (messages.length === 0) {
       // 恢复通知闭环：此前处于 firing 状态且当前异常已全部清空 → 发恢复通知
+      // 继承原触发告警的严重级别（critical/warning），确保原订阅渠道（如 minSeverity=warning/critical）
+      // 均能收到对应的恢复通知，避免传非枚举值被 meetsMinSeverity 静默跳过。
       if (existingState && existingState.status === 'firing') {
+        const recoverySeverity: AlertSeverity =
+          existingState.severity === 'critical' ? 'critical' : 'warning';
         const recoveryPayload = {
           summary: 'CnCopy 平台告警已恢复',
-          severity: 'info' as AlertSeverity,
+          severity: recoverySeverity,
           messages: ['此前触发的平台告警项已全部恢复正常。'],
         };
         const res = await notifyAll(cfg, recoveryPayload);

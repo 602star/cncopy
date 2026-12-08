@@ -53,6 +53,7 @@ var internalProxyCIDRs = []string{
 type clientIPResolver struct {
 	mode         string // auto | cloudflare | proxy | off
 	trusted      []netip.Prefix
+	cfTrusted    []netip.Prefix
 	realIPHeader string
 }
 
@@ -111,6 +112,7 @@ func newClientIPResolver(mode string, customCIDRs []string, realIPHeader string)
 	}
 
 	var trusted []netip.Prefix
+	var cfTrusted []netip.Prefix
 	if normMode != "off" {
 		for _, c := range internalProxyCIDRs {
 			p, err := parseCIDROrIP(c)
@@ -126,6 +128,7 @@ func newClientIPResolver(mode string, customCIDRs []string, realIPHeader string)
 					return nil, err
 				}
 				trusted = append(trusted, p)
+				cfTrusted = append(cfTrusted, p)
 			}
 		}
 		for _, c := range customCIDRs {
@@ -144,6 +147,7 @@ func newClientIPResolver(mode string, customCIDRs []string, realIPHeader string)
 	return &clientIPResolver{
 		mode:         normMode,
 		trusted:      trusted,
+		cfTrusted:    cfTrusted,
 		realIPHeader: strings.TrimSpace(realIPHeader),
 	}, nil
 }
@@ -205,6 +209,15 @@ func (res *clientIPResolver) isTrustedProxy(remoteAddr string) bool {
 	return res.containsTrusted(addr)
 }
 
+func (res *clientIPResolver) containsCF(addr netip.Addr) bool {
+	for _, p := range res.cfTrusted {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
 // resolve 提取请求的真实客户端 IP：
 // 仅当 RemoteAddr 为可信代理（回环/私网、Cloudflare 回源段、或自定义 TRUSTED_PROXY_CIDRS）时，
 // 才读取代理头；否则直接返回归一化后的 RemoteAddr，防止公网直连伪造转发头。
@@ -232,8 +245,42 @@ func (res *clientIPResolver) resolve(r *http.Request) string {
 		}
 	}
 
+	// 预先解析 X-Forwarded-For 供 auto 模式判定是否经过 Cloudflare 边缘及后续回退使用
+	var xffIPs []netip.Addr
+	if xffValues := r.Header.Values("X-Forwarded-For"); len(xffValues) > 0 {
+		for _, v := range xffValues {
+			for _, part := range strings.Split(v, ",") {
+				if ip, ok := normalizeIPString(part); ok {
+					xffIPs = append(xffIPs, ip)
+				}
+			}
+		}
+	}
+
 	// 2. Cloudflare 代理 / Tunnel 场景优先读 CF-Connecting-IP / True-Client-IP
-	if res.mode == "auto" || res.mode == "cloudflare" {
+	// 安全约束：auto 模式下若远端非 CF 段且 XFF 存在但可信代理链中无 CF 跳数（说明是普通 Nginx 反代），
+	// 则不信任客户端可伪造的 CF-Connecting-IP / True-Client-IP。
+	allowCFHeaders := res.mode == "cloudflare"
+	if res.mode == "auto" {
+		if res.containsCF(remoteAddr) {
+			allowCFHeaders = true
+		} else if len(xffIPs) == 0 {
+			// 无 XFF 且来自本地/私网（典型 cloudflared Tunnel 场景）
+			allowCFHeaders = true
+		} else {
+			// 检查从右向左的可信代理链中是否存在 Cloudflare 边缘 IP（CF -> Nginx -> Gateway）
+			for i := len(xffIPs) - 1; i >= 0; i-- {
+				if !res.containsTrusted(xffIPs[i]) {
+					break
+				}
+				if res.containsCF(xffIPs[i]) {
+					allowCFHeaders = true
+					break
+				}
+			}
+		}
+	}
+	if allowCFHeaders {
 		if ip, ok := normalizeIPString(r.Header.Get("CF-Connecting-IP")); ok {
 			return ip.String()
 		}
@@ -243,24 +290,14 @@ func (res *clientIPResolver) resolve(r *http.Request) string {
 	}
 
 	// 3. X-Forwarded-For：从右向左跳过可信代理，抵御客户端在左侧伪造 IP
-	if xffValues := r.Header.Values("X-Forwarded-For"); len(xffValues) > 0 {
-		var ips []netip.Addr
-		for _, v := range xffValues {
-			for _, part := range strings.Split(v, ",") {
-				if ip, ok := normalizeIPString(part); ok {
-					ips = append(ips, ip)
-				}
+	if len(xffIPs) > 0 {
+		for i := len(xffIPs) - 1; i >= 0; i-- {
+			if !res.containsTrusted(xffIPs[i]) {
+				return xffIPs[i].String()
 			}
 		}
-		if len(ips) > 0 {
-			for i := len(ips) - 1; i >= 0; i-- {
-				if !res.containsTrusted(ips[i]) {
-					return ips[i].String()
-				}
-			}
-			// 全部为内网/可信代理时（如本地/内网联调），回退最左侧有效 IP
-			return ips[0].String()
-		}
+		// 全部为内网/可信代理时（如本地/内网联调），回退最左侧有效 IP
+		return xffIPs[0].String()
 	}
 
 	// 4. 回退 X-Real-IP

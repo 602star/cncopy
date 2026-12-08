@@ -149,8 +149,11 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	// NODE_ENDPOINT(同机直写时写入 gateway_nodes.endpoint;为空则用 "localhost")
 	cfg.NodeEndpoint = strings.TrimSpace(getenv("NODE_ENDPOINT"))
 
-	// INTERNAL_TOKEN(可选,为空则内部 API 不可用)
-	cfg.InternalToken = getenv("INTERNAL_TOKEN")
+	// GATEWAY_INTERNAL_TOKEN / INTERNAL_TOKEN(可选,为空则内部 API 不可用;同步用于 Router 指标上报鉴权)
+	cfg.InternalToken = strings.TrimSpace(getenv("GATEWAY_INTERNAL_TOKEN"))
+	if cfg.InternalToken == "" {
+		cfg.InternalToken = strings.TrimSpace(getenv("INTERNAL_TOKEN"))
+	}
 
 	// GATEWAY_MGMT_PORT(可选,默认 0=禁用管理端口,即单端口模式)
 	mgmtPortStr := strings.TrimSpace(getenv("GATEWAY_MGMT_PORT"))

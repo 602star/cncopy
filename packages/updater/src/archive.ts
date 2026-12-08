@@ -43,27 +43,45 @@ export function safeExtractTarGz(tarGzPath: string, destDir: string): void {
       throw new Error(`Archive contains forbidden special file: ${line}`);
     }
     if (typeChar === 'l' || typeChar === 'h') {
-      const arrowIdx = line.indexOf(' -> ');
-      if (arrowIdx !== -1) {
-        const linkTarget = line.slice(arrowIdx + 4).trim();
-        if (linkTarget.startsWith('/')) {
-          throw new Error(`Archive contains absolute symlink target: ${linkTarget}`);
-        }
-        const beforeArrow = line.slice(0, arrowIdx).trim().split(/\s+/).pop() ?? '';
-        const linkDir = path.dirname(path.resolve(resolvedDest, beforeArrow));
-        const resolvedTarget = path.resolve(linkDir, linkTarget);
+      const sep = typeChar === 'l' ? ' -> ' : line.includes(' link to ') ? ' link to ' : ' -> ';
+      const sepIdx = line.indexOf(sep);
+      if (sepIdx === -1) {
+        throw new Error(`Archive contains unparseable link entry: ${line}`);
+      }
+      const linkTarget = line.slice(sepIdx + sep.length).trim();
+      if (!linkTarget || linkTarget.startsWith('/') || linkTarget.startsWith('\\')) {
+        throw new Error(`Archive contains forbidden link target: ${linkTarget}`);
+      }
+      let resolvedTarget: string;
+      if (typeChar === 'h') {
+        // 硬链接目标在 tar 归档中始终相对于归档根目录
+        const normalizedTarget = path.posix.normalize(linkTarget.replace(/\\/g, '/'));
         if (
-          resolvedTarget !== resolvedDest &&
-          !resolvedTarget.startsWith(resolvedDest + path.sep)
+          normalizedTarget === '..' ||
+          normalizedTarget.startsWith('../') ||
+          normalizedTarget.includes('/../')
         ) {
-          throw new Error(`Archive symlink escapes destination: ${beforeArrow} -> ${linkTarget}`);
+          throw new Error(`Archive hardlink escapes destination: ${linkTarget}`);
         }
+        resolvedTarget = path.resolve(resolvedDest, normalizedTarget);
+      } else {
+        // 符号链接目标相对于链接文件所在目录（允许目录内相对 ../ 跳转，但解析后不得逃逸出 resolvedDest）
+        const beforeSep = line.slice(0, sepIdx).trim();
+        const entryPath = beforeSep.split(/\s+/).pop() ?? '';
+        const linkDir = path.dirname(path.resolve(resolvedDest, entryPath));
+        resolvedTarget = path.resolve(linkDir, linkTarget);
+      }
+      if (
+        resolvedTarget !== resolvedDest &&
+        !resolvedTarget.startsWith(resolvedDest + path.sep)
+      ) {
+        throw new Error(`Archive link escapes destination: ${line}`);
       }
     }
   }
 
   mkdirSync(resolvedDest, { recursive: true });
-  execFileSync('tar', ['-xzf', tarGzPath, '-C', resolvedDest], {
+  execFileSync('tar', ['-xzf', tarGzPath, '--no-same-owner', '--no-same-permissions', '-C', resolvedDest], {
     stdio: 'pipe',
     maxBuffer: 16 * 1024 * 1024,
   });

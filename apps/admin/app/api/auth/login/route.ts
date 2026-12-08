@@ -37,8 +37,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   const username = typeof body?.username === 'string' ? body.username : '';
   const password = typeof body?.password === 'string' ? body.password : '';
 
-  // 2. 账号 + 密码校验（统一 401，避免用户名枚举）。
-  if (!(await usernameMatches(username)) || !(await passwordMatches(password))) {
+  // 2. 账号 + 密码校验（禁止短路：始终执行 bcrypt 校验，消除用户名枚举计时侧信道）。
+  const [userOk, passOk] = await Promise.all([
+    usernameMatches(username),
+    passwordMatches(password),
+  ]);
+  if (!userOk || !passOk) {
     const locked = recordLoginFailure(ip, maxAttempts, lockoutMs);
     const status = locked ? 'lockout' : 'fail';
     const address = await lookupAddress(ip);

@@ -68,7 +68,12 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 
-	resp, err := s.fetchWithRetry(ctx, upstreamURL, "")
+	// 使用与客户端断连解耦的 fetchCtx(保留 request_id / result 等值),
+	// 使 shouldContinueOnDisconnect 在客户端断开后仍能完成回源落盘与提交。
+	fetchCtx, cancelFetch := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelFetch()
+
+	resp, err := s.fetchWithRetry(fetchCtx, upstreamURL, "")
 	if err != nil {
 		s.metrics.upstreamErrors.Add(1)
 		slog.Error("upstream_fetch_error", "request_id", requestIDFrom(ctx), "asset_id", rd.asset.ID, "error", err.Error())
@@ -156,6 +161,7 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 					if !shouldContinueOnDisconnect(s.policy.continueOnDisconnect(rd.asset.Size), rd.asset.Size, total) {
 						slog.Warn("disconnect_cancel_fetch", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "downloaded", total)
 						setOutcome(ctx, "CLIENT_ABORT")
+						cancelFetch()
 						return
 					}
 				}
@@ -183,9 +189,10 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 	}
 
 	s.metrics.originBytes.Add(total)
+	addOriginBytes(ctx, total)
 
 	// 校验 size + digest 并提交(§22.7);失败则丢弃 partial,绝不 READY。
-	if err := s.commitFetch(ctx, rd, partialPath, total, digestHex); err != nil {
+	if err := s.commitFetch(fetchCtx, rd, partialPath, total, digestHex); err != nil {
 		s.metrics.digestErrors.Add(1)
 		slog.Error("commit_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
 		setOutcome(ctx, "DIGEST_FAIL")

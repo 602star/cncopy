@@ -136,9 +136,11 @@ func Run() {
 	defer stopMaintenance()
 	go gw.maintenanceLoop(mainCtx)
 
-	// 指标上报(可选,仅当 METRICS_REPORT_URL 配置时启动)
+	// 指标上报(可选,仅当 METRICS_REPORT_URL 配置时启动)。
+	// 使用独立 HTTP Client(不复用禁止私网 IP 的 originClient),支持上报至 localhost / Docker 内网。
 	if cfg.MetricsReportURL != "" {
-		reporter := NewMetricsReporter(cfg.NodeID, cfg.MetricsReportURL, gw.metrics, gw.httpClient, cfg.CacheRoot, gw.proc)
+		reportClient := &http.Client{Timeout: 10 * time.Second}
+		reporter := NewMetricsReporter(cfg.NodeID, cfg.MetricsReportURL, gw.metrics, reportClient, cfg.CacheRoot, gw.proc, cfg.InternalToken)
 		go reporter.Run(mainCtx)
 	}
 

@@ -96,12 +96,55 @@ START_TS="$(date +%s)"
 
 echo "[entrypoint] Starting $SERVICE from $RUN_DIR (generation=${START_GEN:-0})"
 
+STOP_REQUESTED=0
+
+# admin 崩溃循环自动回滚保护（仅在有 pendingVersion 且 30 秒内异常退出时触发；
+# 同时覆盖迁移失败与主进程异常退出两种路径）
+maybe_auto_rollback() {
+  local exit_code="$1"
+  if [ "$SERVICE" = "admin" ] && [ "$STOP_REQUESTED" = "0" ] && [ "$exit_code" -ne 0 ] && [ -e "$PREVIOUS_LINK" ]; then
+    local elapsed=$(( $(date +%s) - START_TS ))
+    if [ "$elapsed" -lt 30 ] && [ -f "$RUNTIME_DIR/update-state.json" ]; then
+      node -e '
+        const fs = require("node:fs");
+        const path = require("node:path");
+        const dir = process.argv[1];
+        const statePath = path.join(dir, "update-state.json");
+        const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+        if (!state.pendingVersion) process.exit(0);
+        state.crashCount = (state.crashCount || 0) + 1;
+        if (state.crashCount >= 3) {
+          const prevTarget = fs.readlinkSync(path.join(dir, "previous"));
+          const tmp = path.join(dir, "current.rollback." + process.pid);
+          fs.symlinkSync(prevTarget, tmp);
+          fs.renameSync(tmp, path.join(dir, "current"));
+          state.autoRolledBackFrom = state.pendingVersion;
+          state.currentVersion = state.previousVersion || path.basename(prevTarget).replace(/^v/, "");
+          state.pendingVersion = undefined;
+          state.crashCount = 0;
+          state.generation = (state.generation || 0) + 1;
+          console.error("[entrypoint] Auto-rolled back from failed v" + state.autoRolledBackFrom + " to " + prevTarget);
+        }
+        fs.writeFileSync(statePath + ".tmp", JSON.stringify(state, null, 2) + "\n");
+        fs.renameSync(statePath + ".tmp", statePath);
+      ' "$RUNTIME_DIR" || true
+    fi
+  fi
+}
+
 if [ "$SERVICE" = "admin" ]; then
+  set +e
   (cd "$RUN_DIR" && node apps/admin/run-migrate.mjs)
+  MIGRATE_EXIT=$?
+  set -e
+  if [ "$MIGRATE_EXIT" -ne 0 ]; then
+    echo "[entrypoint] admin migration failed with exit code $MIGRATE_EXIT" >&2
+    maybe_auto_rollback "$MIGRATE_EXIT"
+    exit "$MIGRATE_EXIT"
+  fi
 fi
 
 CHILD_PID=""
-STOP_REQUESTED=0
 
 forward_term() {
   STOP_REQUESTED=1
@@ -147,34 +190,6 @@ set -e
 
 kill "$WATCHER_PID" 2>/dev/null || true
 
-# admin 崩溃循环自动回滚保护（仅在有 pendingVersion 且 30 秒内异常退出时触发）
-if [ "$SERVICE" = "admin" ] && [ "$STOP_REQUESTED" = "0" ] && [ "$EXIT_CODE" -ne 0 ] && [ -e "$PREVIOUS_LINK" ]; then
-  ELAPSED=$(( $(date +%s) - START_TS ))
-  if [ "$ELAPSED" -lt 30 ] && [ -f "$RUNTIME_DIR/update-state.json" ]; then
-    node -e '
-      const fs = require("node:fs");
-      const path = require("node:path");
-      const dir = process.argv[1];
-      const statePath = path.join(dir, "update-state.json");
-      const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
-      if (!state.pendingVersion) process.exit(0);
-      state.crashCount = (state.crashCount || 0) + 1;
-      if (state.crashCount >= 3) {
-        const prevTarget = fs.readlinkSync(path.join(dir, "previous"));
-        const tmp = path.join(dir, "current.rollback." + process.pid);
-        fs.symlinkSync(prevTarget, tmp);
-        fs.renameSync(tmp, path.join(dir, "current"));
-        state.autoRolledBackFrom = state.pendingVersion;
-        state.currentVersion = state.previousVersion || path.basename(prevTarget).replace(/^v/, "");
-        state.pendingVersion = undefined;
-        state.crashCount = 0;
-        state.generation = (state.generation || 0) + 1;
-        console.error("[entrypoint] Auto-rolled back from failed v" + state.autoRolledBackFrom + " to " + prevTarget);
-      }
-      fs.writeFileSync(statePath + ".tmp", JSON.stringify(state, null, 2) + "\n");
-      fs.renameSync(statePath + ".tmp", statePath);
-    ' "$RUNTIME_DIR" || true
-  fi
-fi
+maybe_auto_rollback "$EXIT_CODE"
 
 exit "$EXIT_CODE"

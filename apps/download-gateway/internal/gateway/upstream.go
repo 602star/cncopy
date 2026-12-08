@@ -61,13 +61,13 @@ func isPublicIP(ip net.IP) bool {
 	return true
 }
 
-// newOriginClient 构建带 SSRF 防护(拨号前解析并校验 IP)的上游 HTTP 客户端。
+// newOriginClient 构建带 SSRF 防护(拨号前解析并校验 IP,直接拨号已校验 IP 防止 DNS Rebinding)的上游 HTTP 客户端。
 func newOriginClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, _, err := net.SplitHostPort(addr)
+			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
 			}
@@ -75,15 +75,30 @@ func newOriginClient() *http.Client {
 			if err != nil {
 				return nil, err
 			}
+			if len(ips) == 0 {
+				return nil, fmt.Errorf("no IP addresses found for host %s", host)
+			}
 			for _, ia := range ips {
 				if !isPublicIP(ia.IP) {
 					return nil, fmt.Errorf("refusing to dial non-public IP %s for host %s", ia.IP, host)
 				}
 			}
-			return dialer.DialContext(ctx, network, addr)
+			var lastErr error
+			for _, ia := range ips {
+				conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ia.IP.String(), port))
+				if derr == nil {
+					return conn, nil
+				}
+				lastErr = derr
+			}
+			return nil, lastErr
 		},
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       90 * time.Second,
 	}
 	return &http.Client{
 		Transport: transport,

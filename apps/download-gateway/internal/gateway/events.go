@@ -30,6 +30,26 @@ func setOutcome(ctx context.Context, outcome string) {
 	}
 }
 
+// addOriginBytes 安全累加本请求的回源字节数(独立于全局原子计数器,避免并发串扰)。
+func addOriginBytes(ctx context.Context, n int64) {
+	if n <= 0 {
+		return
+	}
+	if r := resultFrom(ctx); r != nil {
+		r.originBytes += n
+	}
+}
+
+// addCacheBytes 安全累加本请求的缓存命中字节数(独立于全局原子计数器,避免并发串扰)。
+func addCacheBytes(ctx context.Context, n int64) {
+	if n <= 0 {
+		return
+	}
+	if r := resultFrom(ctx); r != nil {
+		r.cacheBytes += n
+	}
+}
+
 // downloadResult 一次下载请求的统计信息(§22.12 / §15.2 / M9 Direct bytes)。
 type downloadResult struct {
 	siteID      int64

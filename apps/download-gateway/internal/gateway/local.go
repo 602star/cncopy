@@ -104,13 +104,25 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request, rd *resolved
 		return
 	}
 
-	f, err := os.Open(abs)
+	rootDir, err := os.OpenRoot(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeError(w, http.StatusGone, "LOCAL_FILE_MISSING", "upload root missing")
+		} else {
+			slog.Error("local_root_open_error", "request_id", requestIDFrom(r.Context()), "root", root, "error", err.Error())
+			writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
+		}
+		return
+	}
+	defer rootDir.Close()
+
+	f, err := rootDir.Open(rel)
 	if err != nil {
 		if os.IsNotExist(err) {
 			writeError(w, http.StatusGone, "LOCAL_FILE_MISSING", "local asset file missing")
 		} else {
-			slog.Error("local_open_error", "request_id", requestIDFrom(r.Context()), "path", abs, "error", err.Error())
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
+			slog.Warn("local_open_error", "request_id", requestIDFrom(r.Context()), "path", abs, "error", err.Error())
+			writeError(w, http.StatusGone, "LOCAL_FILE_MISSING", "local asset inaccessible")
 		}
 		return
 	}
@@ -120,6 +132,10 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request, rd *resolved
 	if err != nil {
 		slog.Error("local_stat_error", "request_id", requestIDFrom(r.Context()), "path", abs, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
+		return
+	}
+	if fi.IsDir() {
+		writeError(w, http.StatusGone, "LOCAL_FILE_MISSING", "local asset path is a directory")
 		return
 	}
 

@@ -15,6 +15,11 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url)).replace(/
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      '@': here('./apps/web'),
+    },
+  },
   test: {
     // root 锚定仓库根：coverage.include 的相对 glob 以此为基准，
     // 避免从 apps/web cwd 运行时把 apps/web/** 解析成 apps/web/apps/web/**。

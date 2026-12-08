@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createDb } from '@cncopy/db';
 import {
@@ -14,6 +15,12 @@ export const runtime = 'nodejs';
 
 const logger = createLogger('alertmanager-hook');
 
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
 /**
  * Alertmanager → 应用通知桥接端点。
  *
@@ -21,12 +28,11 @@ const logger = createLogger('alertmanager-hook');
  * 复用与 maintenance 巡检相同的渠道配置（Webhook + 邮件 + Bark）并发发送，
  * 实现「指标层告警」与「业务巡检告警」通知出口归一。
  *
- * 鉴权：可选共享密钥。设置 ALERTMANAGER_WEBHOOK_TOKEN 后，需在 alertmanager.yml
- * 的 webhook_configs.http_config.authorization 携带 `Bearer <token>`；未设置则
- * 视为内网可信（与 admin 同网络）。本端点不走 admin 会话鉴权。
+ * 鉴权：需配置 ALERTMANAGER_WEBHOOK_TOKEN 并在 alertmanager.yml 的
+ * webhook_configs.http_config.authorization 携带 `Bearer <token>`；
+ * 生产环境未配置时默认拒绝（fail-closed），除非显式设置
+ * ALERTMANAGER_WEBHOOK_ALLOW_UNAUTHENTICATED=1。
  */
-const HOOK_TOKEN = process.env.ALERTMANAGER_WEBHOOK_TOKEN ?? '';
-
 interface AmAlert {
   status?: string;
   labels?: Record<string, string>;
@@ -34,11 +40,17 @@ interface AmAlert {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  if (HOOK_TOKEN) {
+  const hookToken = (process.env.ALERTMANAGER_WEBHOOK_TOKEN ?? '').trim();
+  if (hookToken) {
     const auth = request.headers.get('authorization') ?? '';
-    if (auth !== `Bearer ${HOOK_TOKEN}`) {
+    if (!safeEqual(auth, `Bearer ${hookToken}`)) {
       return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     }
+  } else if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.ALERTMANAGER_WEBHOOK_ALLOW_UNAUTHENTICATED !== '1'
+  ) {
+    return NextResponse.json({ error: 'webhook_token_not_configured' }, { status: 503 });
   }
 
   const body = (await request.json().catch(() => null)) as { alerts?: AmAlert[] } | null;

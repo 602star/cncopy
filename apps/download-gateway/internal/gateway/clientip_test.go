@@ -80,6 +80,17 @@ func TestClientIPResolver_CloudflareAndReverseProxy(t *testing.T) {
 			want: "198.51.100.77",
 		},
 		{
+			name:       "non-CF nginx in auto mode ignores spoofed CF-Connecting-IP",
+			res:        autoRes,
+			remoteAddr: "127.0.0.1:1234",
+			headers: map[string]string{
+				"CF-Connecting-IP": "1.1.1.1",
+				"True-Client-IP":   "1.1.1.2",
+				"X-Forwarded-For":  "9.9.9.9, 203.0.113.55",
+			},
+			want: "203.0.113.55",
+		},
+		{
 			name:       "untrusted public client cannot spoof CF-Connecting-IP or XFF",
 			res:        autoRes,
 			remoteAddr: "203.0.113.9:5555",

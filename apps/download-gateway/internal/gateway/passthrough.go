@@ -22,7 +22,12 @@ func (s *server) passthroughRange(w http.ResponseWriter, r *http.Request, rd *re
 	copyHeader(w.Header(), resp.Header, "Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Content-Disposition")
 	w.Header().Set("X-Cache", "BYPASS")
 	w.WriteHeader(resp.StatusCode)
-	if _, err := io.Copy(w, resp.Body); err != nil {
+	written, err := io.Copy(w, resp.Body)
+	if written > 0 {
+		s.metrics.originBytes.Add(written)
+		addOriginBytes(ctx, written)
+	}
+	if err != nil {
 		slog.Warn("passthrough_write_error", "request_id", requestIDFrom(ctx), "error", err.Error())
 	}
 }

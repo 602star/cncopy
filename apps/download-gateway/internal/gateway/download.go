@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,10 +88,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	cw := &countingWriter{ResponseWriter: w}
 	w = cw
 
-	originBefore := s.metrics.originBytes.Load()
-	cacheBefore := s.metrics.cacheHitBytes.Load()
-
-	// 事件上报上下文(best-effort):由各 serve 路径设置 cache_mode/outcome。
+	// 事件上报上下文(best-effort):由各 serve 路径设置 cache_mode/outcome/originBytes/cacheBytes。
 	cip := s.clientIP(r)
 	res := downloadResult{
 		siteID:    rd.site.ID,
@@ -115,8 +113,6 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withResult(r.Context(), &res))
 	defer func() {
 		res.bytesSent = cw.n
-		res.originBytes = s.metrics.originBytes.Load() - originBefore
-		res.cacheBytes = s.metrics.cacheHitBytes.Load() - cacheBefore
 		s.recordDownload(res)
 	}()
 
@@ -143,6 +139,26 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		if invErr := s.cache.Invalidate(r.Context(), rd.cacheKey); invErr != nil {
 			slog.Warn("cache_invalidate_error", "cache_key", rd.cacheKey, "error", invErr.Error())
 		}
+	}
+	// HEAD 探测不扣减配额,MISS 时直接基于控制库元数据返回头信息,禁止触发完整上游回源拉取。
+	if r.Method == http.MethodHead {
+		contentType := nullableString(rd.asset.ContentType)
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", contentDisposition(rd.asset.Name))
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("X-Cache", "MISS")
+		if rd.asset.Size > 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(rd.asset.Size, 10))
+		}
+		if rd.asset.Digest != nil && *rd.asset.Digest != "" {
+			w.Header().Set("ETag", `"`+*rd.asset.Digest+`"`)
+		}
+		res.outcome = "success"
+		w.WriteHeader(http.StatusOK)
+		return
 	}
 	// MISS 非零 Range → passthrough_no_cache(§22.10)。
 	if r.Header.Get("Range") != "" {

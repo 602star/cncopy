@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -13,6 +14,7 @@ import (
 type MetricsReporter struct {
 	nodeID     string
 	metricsURL string
+	token      string
 	metrics    *metrics
 	httpClient *http.Client
 	cacheRoot  string
@@ -27,10 +29,19 @@ func NewMetricsReporter(
 	httpClient *http.Client,
 	cacheRoot string,
 	proc *procSampler,
+	token ...string,
 ) *MetricsReporter {
+	tok := ""
+	if len(token) > 0 {
+		tok = token[0]
+	}
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 10 * time.Second}
+	}
 	return &MetricsReporter{
 		nodeID:     nodeID,
 		metricsURL: metricsURL,
+		token:      tok,
 		metrics:    m,
 		httpClient: httpClient,
 		cacheRoot:  cacheRoot,
@@ -100,13 +111,19 @@ func (r *MetricsReporter) Report(ctx context.Context) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
+	}
 
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
 		slog.Warn("metrics_report_send_error", "error", err.Error())
 		return
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Warn("metrics_report_bad_status", "status", resp.StatusCode)
