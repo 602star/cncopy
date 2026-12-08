@@ -84,12 +84,12 @@ export default async function GuidePage({
               前往下载页面，选择适合你的平台与架构版本。
             </p>
           </div>
-          <a
+          <Link
             href={`/download?ref=${encodeURIComponent(slug)}`}
             className="btn-hard inline-flex shrink-0 items-center whitespace-nowrap bg-[var(--color-primary)] px-6 py-2.5 text-sm font-semibold text-[var(--color-primary-foreground)] no-underline transition-opacity hover:opacity-90"
           >
             立即下载 →
-          </a>
+          </Link>
         </div>
       </section>
 

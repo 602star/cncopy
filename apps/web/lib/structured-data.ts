@@ -58,7 +58,9 @@ export function buildSiteJsonLd(
   const logo =
     typeof site.seo.logo === 'string' && site.seo.logo.length > 0
       ? site.seo.logo
-      : null;
+      : typeof site.logoUrl === 'string' && site.logoUrl.length > 0
+        ? site.logoUrl
+        : null;
 
   // sameAs：上游 GitHub 仓库 + 官网（均为同一实体的官方链接，帮 Google 建立品牌实体）。
   const sameAs: string[] = [];
@@ -101,7 +103,10 @@ export function buildSiteJsonLd(
     description,
     applicationCategory: 'UtilitiesApplication',
   };
-  if (logo) software.logo = logo;
+  if (logo) {
+    software.logo = logo;
+    software.image = logo;
+  }
   if (site.licenseName) software.license = site.licenseName;
   if (opts.operatingSystem && opts.operatingSystem.length > 0) {
     software.operatingSystem = opts.operatingSystem;
@@ -158,8 +163,9 @@ export function buildPageJsonLd(
   siteOpts?: { operatingSystem?: string[]; offersFree?: boolean },
 ): Record<string, unknown> {
   const siteLd = buildSiteJsonLd(site, siteOpts);
-  const crumb = buildPageBreadcrumbList(breadcrumb);
-  const graph = [...(siteLd['@graph'] as Array<Record<string, unknown>>), crumb, ...extra];
+  const { '@context': _crumbCtx, ...crumbNode } = buildPageBreadcrumbList(breadcrumb);
+  void _crumbCtx;
+  const graph = [...(siteLd['@graph'] as Array<Record<string, unknown>>), crumbNode, ...extra];
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 

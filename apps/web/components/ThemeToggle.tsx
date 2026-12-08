@@ -57,34 +57,40 @@ const LABELS: Record<ThemeMode, string> = {
  */
 export default function ThemeToggle() {
   const [mode, setMode] = useState<ThemeMode>('system');
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    setMode(readStoredMode());
+    const stored = readStoredMode();
+    setMode(stored);
+    setHydrated(true);
+    applyTheme(resolveMode(stored));
   }, []);
-
-  useEffect(() => {
-    applyTheme(resolveMode(mode));
-    try {
-      window.localStorage.setItem(STORAGE_KEY, mode);
-    } catch {
-      // ignore
-    }
-  }, [mode]);
 
   // 跟随系统时,监听系统偏好变化。
   useEffect(() => {
-    if (mode !== 'system') return;
+    if (!hydrated || mode !== 'system') return;
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => applyTheme(mql.matches ? 'dark' : 'light');
     handler();
     mql.addEventListener?.('change', handler);
     return () => mql.removeEventListener?.('change', handler);
-  }, [mode]);
+  }, [hydrated, mode]);
+
+  const handleToggle = () => {
+    const next = NEXT[mode];
+    setMode(next);
+    applyTheme(resolveMode(next));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <button
       type="button"
-      onClick={() => setMode((m) => NEXT[m])}
+      onClick={handleToggle}
       title={`主题：${LABELS[mode]}`}
       aria-label={`切换主题（当前 ${LABELS[mode]}）`}
       className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--color-muted-foreground)] transition-colors hover:bg-[var(--color-card-background)] hover:text-[var(--color-foreground)]"

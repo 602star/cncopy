@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { NAV_ITEMS } from './NavLinks';
@@ -14,27 +14,42 @@ export function MobileNav() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
   return (
     <div className="lg:hidden">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls="mobile-nav-menu"
         className="inline-flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-card-background)] p-2 text-[var(--color-muted-foreground)] transition-colors hover:text-[var(--color-foreground)]"
         aria-label="菜单"
       >
         {open ? (
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
           </svg>
         ) : (
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7h16M4 12h16M4 17h16" />
           </svg>
         )}
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full border-b-2 border-[var(--color-foreground)] bg-[var(--color-background)] shadow-xl">
-          <nav className="mx-auto flex max-w-6xl flex-col p-4">
+        <div
+          id="mobile-nav-menu"
+          className="absolute left-0 right-0 top-full border-b-2 border-[var(--color-foreground)] bg-[var(--color-background)] shadow-xl"
+        >
+          <nav aria-label="移动端导航" className="mx-auto flex max-w-6xl flex-col p-4">
             {NAV_ITEMS.map((item, i) => {
               const active = isActive(pathname, item.href);
               return (
