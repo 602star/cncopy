@@ -1,3 +1,4 @@
+import { issueTicketOnce, freeReplayBinding } from './ticket-replay';
 import { createHmac } from 'node:crypto';
 import {
   and,
@@ -156,6 +157,7 @@ export interface IssueFreeDirectInput {
   fpHash: string | null;
   ipHash: string;
   ticketSecret: string;
+  requestKey?: string;
   config: FreeDirectConfig;
   now?: Date;
   ttlMs?: number;
@@ -165,6 +167,7 @@ export interface IssueFreeDirectInput {
 export type IssueFreeDirectOutcome =
   | {
       kind: 'ok';
+      replayed?: boolean;
       ticket: string;
       expiresAt: Date;
       maxRequests: number;
@@ -198,7 +201,7 @@ export type IssueFreeDirectOutcome =
  *    - 有浏览器指纹时：`effectiveIpLimit = ipMaxUses > 0 ? max(ipMaxUses, maxUses) : maxUses`
  *    - 无浏览器指纹时：降级为 `maxUses`（防脚本故意不传指纹绕过单访客限制）
  */
-export function issueFreeDirectTicket(input: IssueFreeDirectInput): IssueFreeDirectOutcome {
+function issueFreeDirectTicketOnce(input: IssueFreeDirectInput): IssueFreeDirectOutcome {
   const {
     db,
     projectId,
@@ -354,4 +357,10 @@ export function issueFreeDirectTicket(input: IssueFreeDirectInput): IssueFreeDir
       windowDays: config.windowDays,
     } as IssueFreeDirectOutcome;
   }, { behavior: 'immediate' });
+}
+
+
+export function issueFreeDirectTicket(input: IssueFreeDirectInput): IssueFreeDirectOutcome {
+  return issueTicketOnce(input.db, input.ticketSecret, input.requestKey,
+    freeReplayBinding(input.siteId, input.assetId, input.ipHash, input.fpHash), () => issueFreeDirectTicketOnce(input));
 }

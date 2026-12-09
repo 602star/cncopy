@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, asc, createDb, desc, eq, inArray, like, or, releaseAssets, releases, searchReleasesByFts } from '@cncopy/db';
+import { and, asc, createDb, contentState, desc, eq, inArray, like, or, releaseAssets, releases, searchReleasesByFts } from '@cncopy/db';
 import { ReleaseStatus } from '@cncopy/shared';
 import { getPool } from '@/lib/db';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
@@ -48,7 +48,7 @@ interface SearchResponse {
  */
 export async function GET(request: Request): Promise<NextResponse> {
   return withHttpObserve('/api/search', 'GET', async () => {
-    const site = await resolvePrimarySiteForRoute();
+    const site = await resolvePrimarySiteForRoute(false);
     if (!site) {
       return NextResponse.json({ error: 'site_not_found' }, { status: 404 });
     }
@@ -71,7 +71,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     }
 
     // 结果缓存（60s TTL）：连续/热门查询直接命中，跳过 FTS/LIKE/内容文件读取。
-    const cacheKey = `${site.id}:${q.toLowerCase()}`;
+    const cacheKey = `${site.id}:${contentState(createDb(getPool()), site.id)?.published_revision_id ?? 0}:${q.toLowerCase()}`;
     const cached = getSearchCache<SearchResponse>(cacheKey);
     if (cached) {
       observeSearchCache('web', 'hit');
@@ -184,7 +184,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     }
 
     // ── 长尾教程命中(标题 / 摘要 / 正文) ──
-    const content = await loadSiteContent({ id: site.id, slug: site.slug });
+    const content = await loadSiteContent({ id: site.id, slug: site.slug }, true);
     const lower = q.toLowerCase();
     for (const article of content.articles) {
       if (

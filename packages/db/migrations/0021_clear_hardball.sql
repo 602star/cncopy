@@ -1,0 +1,1 @@
+CREATE INDEX `ticket_issue_replays_expires_idx` ON `ticket_issue_replays` (`expires_at`);

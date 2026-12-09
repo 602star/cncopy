@@ -1,4 +1,5 @@
-import { adPlacements, eq, siteHosts, sites } from '@cncopy/db';
+import { contentSlug, readSiteContentFile, serializeSiteContent } from '@cncopy/site-bundle';
+import { adPlacements, eq, siteHosts, sites, projects, getSiteContentJson, ensureContentBaseline, saveContentDraft } from '@cncopy/db';
 import { HostType, SiteStatus } from '@cncopy/shared';
 import { z } from 'zod';
 import { defineIdApi, err, ok } from '@/lib/api';
@@ -63,6 +64,11 @@ export const POST = defineIdApi({
       is_canonical: true,
       enabled: true,
     });
+
+    const project = db.select().from(projects).where(eq(projects.id, source.project_id)).get()!;
+    const sourceJson = await getSiteContentJson(db, source.id) ?? serializeSiteContent(readSiteContentFile(contentSlug(source.slug, project.key)));
+    const baseline = ensureContentBaseline(db, created.id, serializeSiteContent(readSiteContentFile(slug)));
+    saveContentDraft(db, created.id, sourceJson, baseline.version, 'clone');
 
     // 复制广告位挂载结构（不复制历史广告事件）
     const placements = await db

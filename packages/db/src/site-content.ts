@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { contentState, saveContentDraft } from './content-workflow';
 import type { Db } from './client';
 import { siteContents } from './schema';
 
@@ -21,11 +22,14 @@ export async function getSiteContentJson(db: Db, siteId: number): Promise<string
 
 /** 写入（upsert）某站点内容 JSON 文本。 */
 export async function upsertSiteContentJson(db: Db, siteId: number, json: string): Promise<void> {
-  await db
-    .insert(siteContents)
-    .values({ site_id: siteId, content_json: json, updated_at: new Date() })
-    .onConflictDoUpdate({
-      target: siteContents.site_id,
-      set: { content_json: json, updated_at: new Date() },
-    });
+  db.transaction(tx => {
+    const state = contentState(tx, siteId);
+    if (state?.published_revision_id) {
+      if (state.content_json !== json) saveContentDraft(tx, siteId, json, state.version, 'backfill');
+      return;
+    }
+    tx.insert(siteContents).values({ site_id: siteId, content_json: json, updated_at: new Date() })
+      .onConflictDoUpdate({ target: siteContents.site_id,
+        set: { content_json: json, updated_at: new Date() } }).run();
+  }, { behavior: 'immediate' });
 }

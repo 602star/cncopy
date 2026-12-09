@@ -65,3 +65,24 @@ export const downloadEvents = sqliteTable(
     index('download_events_created_idx').on(table.created_at),
   ],
 );
+
+/** 同一次领取的加密响应，随 ticket 到期清理，不落明文凭证。 */
+export const ticketIssueReplays = sqliteTable('ticket_issue_replays', {
+  key_hash: text('key_hash').primaryKey(),
+  binding_hash: text('binding_hash').notNull(),
+  response_ciphertext: text('response_ciphertext').notNull(),
+  expires_at: integer('expires_at', { mode: 'timestamp' }).notNull(),
+}, table => [index('ticket_issue_replays_expires_idx').on(table.expires_at)]);
+
+/** 下载请求生命周期；Range 请求各自记录，不推断整个文件完成。 */
+export const downloadAttempts = sqliteTable('download_attempts', {
+  id: text('id').primaryKey(),
+  ticket_id: integer('ticket_id').notNull().references(() => downloadTickets.id),
+  state: text('state').notNull(),
+  is_range: integer('is_range', { mode: 'boolean' }).notNull().default(false),
+  bytes_sent: integer('bytes_sent').notNull().default(0),
+  outcome: text('outcome'),
+  started_at: integer('started_at', { mode: 'timestamp' }).notNull(),
+  updated_at: integer('updated_at', { mode: 'timestamp' }).notNull(),
+}, table => [index('download_attempts_ticket_started_idx').on(table.ticket_id, table.started_at),
+  index('download_attempts_updated_idx').on(table.updated_at)]);

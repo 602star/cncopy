@@ -32,6 +32,8 @@ export interface ServiceMeta {
 // ---- 动作映射 ----
 
 export const ACTION_META: Record<string, ActionMeta> = {
+  'site.content.draft': { label: '保存内容草稿', verb: 'update' },
+  'site.content.publish': { label: '发布站点内容', verb: 'update' },
   'ad_campaign.create': { label: '创建广告活动', verb: 'create' },
   'ad_campaign.update': { label: '更新广告活动', verb: 'update' },
   'ad_campaign.delete': { label: '删除广告活动', verb: 'delete' },

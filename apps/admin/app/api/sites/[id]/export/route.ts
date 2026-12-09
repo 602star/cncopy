@@ -23,7 +23,7 @@ export async function GET(request: Request, { params }: Params): Promise<NextRes
 
   const db = createDb(getPool());
   try {
-    const bundle = await exportSiteBundle(db, { siteId }, 'admin');
+    const bundle = await exportSiteBundle(db, { siteId, draft: new URL(request.url).searchParams.get('draft') === '1' }, 'admin');
     const filename = `${bundle.site.domain}.site-bundle.json`;
 
     await writeAudit({

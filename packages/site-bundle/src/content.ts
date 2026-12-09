@@ -82,6 +82,7 @@ export interface Article {
 export interface ReleaseSummary {
   tag: string;
   summary: string;
+  sourceHash?: string;
 }
 
 export interface SiteContent {
@@ -144,7 +145,7 @@ const articleSchema = z
   })
   .strict();
 
-const releaseSummarySchema = z.object({ tag: z.string().min(1), summary: z.string() }).strict();
+const releaseSummarySchema = z.object({ tag: z.string().min(1), summary: z.string(), sourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 
 export const siteContentSchema = z
   .object({
@@ -266,7 +267,7 @@ export function parseSiteContent(input: unknown): SiteContent {
       : [],
     releaseSummaries: Array.isArray(raw.releaseSummaries)
       ? (raw.releaseSummaries as Array<Record<string, unknown>>)
-          .map((s) => ({ tag: asString(s?.tag), summary: asString(s?.summary) }))
+          .map((s) => ({ tag: asString(s?.tag), summary: asString(s?.summary), ...(typeof s?.sourceHash === 'string' && /^[a-f0-9]{64}$/.test(s.sourceHash) ? { sourceHash: s.sourceHash } : {}) }))
           .filter((s) => s.tag && s.summary)
       : [],
   };

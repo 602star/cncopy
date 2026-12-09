@@ -1,8 +1,11 @@
 import { eq } from '@cncopy/db';
-import { projects, siteHosts, sites, type Db } from '@cncopy/db';
+import { projects, siteHosts, sites, ensureContentBaseline, saveContentDraft, publishContentDraft, type Db } from '@cncopy/db';
 import { ProjectStatus, SiteStatus } from '@cncopy/shared';
-import { contentSlug, writeSiteContentFile } from './io';
+import { contentSlug } from './io';
 import type { SiteBundle } from './schema';
+import { serializeSiteContent } from './content';
+import { readSiteContentFile } from './io';
+import { syncPublishedContentFile } from './workflow';
 
 /**
  * 导入站点定义包:按自然键幂等 upsert 到控制库并写回内容文件,「导入即可建站」。
@@ -190,6 +193,11 @@ export function importSiteBundle(
         .run();
     }
 
+    const slug = contentSlug(bundle.site.slug, bundle.project.key);
+    const baseline = ensureContentBaseline(tx, siteId, serializeSiteContent(readSiteContentFile(slug)));
+    const draft = saveContentDraft(tx, siteId, serializeSiteContent(bundle.content), baseline.version, 'import');
+    // 新站没有线上访客，可初始化正式内容；已有站点导入仅生成草稿。
+    if (createdSite) publishContentDraft(tx, siteId, draft.draft_revision_id!, draft.version);
     return {
       site_id: siteId,
       project_id: projectId,
@@ -202,7 +210,7 @@ export function importSiteBundle(
 
   // DB 已提交后写内容文件;文件写失败可由调用方幂等重跑(DB 已落库)。
   const slug = contentSlug(result.slug, bundle.project.key);
-  writeSiteContentFile(slug, bundle.content);
+  if (result.created_site) syncPublishedContentFile(db, result.site_id, slug);
 
   return result;
 }

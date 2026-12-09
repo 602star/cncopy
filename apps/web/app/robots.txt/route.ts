@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
  * AI 爬虫开关来自 sites.seo_json。
  */
 export async function GET(_request: Request): Promise<Response> {
-  const site = await resolvePrimarySiteForRoute();
+  const site = await resolvePrimarySiteForRoute(false);
   if (!site) return new Response('not found', { status: 404 });
 
   const cfg = seoConfigFor(site);

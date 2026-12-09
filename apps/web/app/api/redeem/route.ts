@@ -1,3 +1,4 @@
+import { TicketReplayConflict } from '@cncopy/services';
 import { NextResponse } from 'next/server';
 import { ErrorCode } from '@cncopy/shared';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
@@ -10,7 +11,7 @@ import { recordRateLimited } from '@cncopy/observability';
 
 export const runtime = 'nodejs';
 
-const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+const NOINDEX = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
 
 const REDEEM_LIMIT_PER_IP = 30;
 const REDEEM_WINDOW_MS = 60_000;
@@ -61,9 +62,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const result = redeemForSite({ projectId: site.projectId, siteId: site.id, assetId, code });
+    const result = redeemForSite({ projectId: site.projectId, siteId: site.id, assetId, code, requestKey: request.headers.get('Idempotency-Key') ?? undefined });
     if (result.kind === 'ok') {
-      recordRedeemEvent({ siteId: site.id, assetId, outcome: 'success', request });
+      if (!result.replayed) recordRedeemEvent({ siteId: site.id, assetId, outcome: 'success', request });
       return NextResponse.json(
         {
           ticket: result.ticket,
@@ -77,5 +78,8 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     recordRedeemEvent({ siteId: site.id, assetId, outcome: 'fail', errorCode: result.code, request });
     return NextResponse.json({ error: result.code }, { status: statusFor(result.code), headers: NOINDEX });
+  }).catch(error => {
+    if (error instanceof TicketReplayConflict) return NextResponse.json({ error: error.message }, { status: 409, headers: NOINDEX });
+    throw error;
   });
 }

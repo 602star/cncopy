@@ -19,6 +19,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
 import { useDataTable } from '@/lib/use-data-table';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import ReleaseSummaryEditor from '@/components/ReleaseSummaryEditor';
 import { ErrorState } from '../_components/ErrorState';
 
 interface ReleaseRow {
@@ -105,26 +106,6 @@ export default function ReleasesPage() {
 
   const [projectId, setProjectId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [draftSummary, setDraftSummary] = useState<{ text: string; mode: string } | null>(null);
-  const [generatingDraft, setGeneratingDraft] = useState(false);
-
-  async function generateSummaryDraft(releaseId: number) {
-    setGeneratingDraft(true);
-    setDraftSummary(null);
-    try {
-      const res = await apiPost<{ tag: string; draft: string; mode: string }>(
-        `/api/releases/${releaseId}/summary-draft`,
-        {},
-      );
-      setDraftSummary({ text: res.draft, mode: res.mode });
-      showToast(res.mode === 'llm' ? '已通过 LLM 生成中文摘要草稿' : '已基于模板生成中文摘要草稿', 'success');
-    } catch {
-      // 错误 toast 已由 api-client 统一处理
-    } finally {
-      setGeneratingDraft(false);
-    }
-  }
-
   const { data, loading, error: loadError, reload } = useApi<{ releases: ReleaseRow[] }>(() => {
     const params = new URLSearchParams();
     if (projectId) params.set('project_id', projectId);
@@ -398,14 +379,6 @@ export default function ReleasesPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={generatingDraft}
-                  onClick={() => void generateSummaryDraft(detail.release.id)}
-                >
-                  生成中文摘要草稿
-                </Button>
                 {detail.release.source === 'MANUAL' && (
                   <>
                     <input ref={fileInputRef} type="file" className="hidden" onChange={(e) => void onFileChosen(e)} />
@@ -416,33 +389,7 @@ export default function ReleasesPage() {
                 )}
               </div>
             </div>
-            {draftSummary ? (
-              <div className="mb-4 rounded-md border border-[var(--color-primary)]/40 bg-[var(--color-background)] p-3">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--color-foreground)]">
-                    中文更新摘要草稿（{draftSummary.mode === 'llm' ? 'LLM 提炼' : '结构化模板'} · 人工核对后可粘贴至「内容管理 → 版本中文摘要」）
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard
-                        .writeText(draftSummary.text)
-                        .then(() => showToast('摘要草稿已复制', 'success'))
-                        .catch(() => showToast('复制失败', 'error'));
-                    }}
-                    className="rounded border border-[var(--color-border)] px-2 py-0.5 text-xs text-[var(--color-foreground)] hover:border-[var(--color-primary)]"
-                  >
-                    复制草稿
-                  </button>
-                </div>
-                <textarea
-                  value={draftSummary.text}
-                  onChange={(e) => setDraftSummary({ ...draftSummary, text: e.target.value })}
-                  rows={3}
-                  className="w-full rounded border border-[var(--color-border)] bg-[var(--color-card-background)] px-2.5 py-1.5 text-xs text-[var(--color-foreground)] focus:border-[var(--color-primary)] focus:outline-none"
-                />
-              </div>
-            ) : null}
+            <ReleaseSummaryEditor key={detail.release.id} releaseId={detail.release.id} releaseTag={detail.release.tag} />
             <div className="max-h-96 overflow-y-auto">
               {detail.assets.length === 0 ? (
                 <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">无资产</p>

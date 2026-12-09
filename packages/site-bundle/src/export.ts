@@ -1,6 +1,7 @@
 import { eq } from '@cncopy/db';
-import { createDb, projects, siteHosts, sites, type Db } from '@cncopy/db';
+import { createDb, projects, siteHosts, sites, siteContents, contentRevision, type Db } from '@cncopy/db';
 import { contentSlug, readSiteContentFile } from './io';
+import { parseSiteContent } from './content';
 import {
   BUNDLE_KIND,
   SITE_BUNDLE_SCHEMA_VERSION,
@@ -16,6 +17,7 @@ import {
 export interface ExportSiteOptions {
   siteId?: number;
   domain?: string;
+  draft?: boolean;
 }
 
 export class SiteBundleExportError extends Error {
@@ -49,7 +51,10 @@ export async function exportSiteBundle(
   const hosts = await db.select().from(siteHosts).where(eq(siteHosts.site_id, site.id)).orderBy(siteHosts.id);
 
   const slug = contentSlug(site.slug, project.key);
-  const content = readSiteContentFile(slug);
+  const state = db.select().from(siteContents).where(eq(siteContents.site_id, site.id)).get();
+  const draft = opts.draft && state?.draft_revision_id ? contentRevision(db, site.id, state.draft_revision_id) : null;
+  const json = draft?.content_json ?? state?.content_json;
+  const content = json ? parseSiteContent(JSON.parse(json)) : readSiteContentFile(slug);
 
   const bundle: SiteBundle = {
     schema_version: SITE_BUNDLE_SCHEMA_VERSION,

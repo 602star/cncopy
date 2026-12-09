@@ -19,6 +19,7 @@ export function redeemForSite(input: {
   siteId: number;
   assetId: number;
   code: string;
+  requestKey?: string;
 }): RedeemOutcome | { kind: 'error'; code: 'UPSTREAM_UNAVAILABLE' } {
   const secrets = redeemSecrets();
   if (!secrets) return { kind: 'error', code: 'UPSTREAM_UNAVAILABLE' };
@@ -31,5 +32,6 @@ export function redeemForSite(input: {
     normalizedCode: normalizeCode(input.code),
     codePepper: secrets.pepper,
     ticketSecret: secrets.ticketSecret,
+    requestKey: input.requestKey,
   });
 }

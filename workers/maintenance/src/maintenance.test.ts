@@ -38,6 +38,8 @@ function createTestDb() {
 
 async function ensureTables(pool: ReturnType<typeof createPool>) {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS ticket_issue_replays (key_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL, response_ciphertext TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS download_attempts (id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, state TEXT NOT NULL, is_range INTEGER NOT NULL DEFAULT 0, bytes_sent INTEGER NOT NULL DEFAULT 0, outcome TEXT, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       github_owner TEXT, github_repo TEXT, official_url TEXT, license_name TEXT,
@@ -340,7 +342,7 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 13);
+    assert.equal(report.results.length, 14);
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { eq, projects, releases } from '@cncopy/db';
 import { defineIdApi, err, ok } from '@/lib/api';
 
@@ -89,6 +90,7 @@ export const POST = defineIdApi({
     return ok({
       tag: row.tag,
       draft,
+      sourceHash: createHash('sha256').update(row.body ?? '').digest('hex'),
       mode: llmText ? 'llm' : 'template',
     });
   },

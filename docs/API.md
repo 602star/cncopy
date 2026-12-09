@@ -22,7 +22,9 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/redeem` | 兑换码 → 下载 Ticket（HMAC 校验 + 状态机） |
+| POST | `/api/redeem` | 兑换码 → 下载 Ticket；支持 `Idempotency-Key` 防重复核销 |
+| POST | `/api/free-ticket` | 免费领取直链；支持 `Idempotency-Key` 防重复扣配额 |
+| POST | `/api/download/status` | `{ticket, asset_id}` 查询凭证余量与下载请求状态，不扣额度 |
 | GET | `/go/github/[assetId]` | GitHub 官方渠道跳转（记录事件 + 302） |
 | GET | `/go/pan/[distributionId]` | 网盘（PAN）渠道跳转（防开放重定向 / 跨租户） |
 | GET | `/go/ad/[placementId]` | 广告点击跳转（记录 click + 302） |
@@ -54,8 +56,9 @@
 | GET / PATCH | `/api/projects/[id]` | 项目详情 / 更新 |
 | GET / POST | `/api/sites` | 站点列表 / 新建 |
 | GET / PATCH | `/api/sites/[id]` | 站点详情 / 更新 |
-| GET / PUT | `/api/sites/[id]/content` | 站点中文内容读取 / 写入 |
-| GET | `/api/sites/[id]/export` | 导出站点定义包（`<domain>.site-bundle.json`） |
+| GET / PUT / POST | `/api/sites/[id]/content` | 正式内容读取、保存草稿、发布 / 恢复 / 文件副本重试 |
+| GET | `/api/sites/[id]/export` | 默认导出正式内容，`?draft=1` 导出草稿 |
+| POST | `/api/preview-token` | `{siteId, revisionId?}` 签发站点或固定内容版本的预览令牌 |
 | GET | `/api/sites/[id]/health` | 站点健康巡检 |
 | POST | `/api/sites/import` | 导入站点定义包（一键建站） |
 | POST | `/api/sites/batch-status` | 站点批量状态 |
@@ -69,6 +72,8 @@
 | GET / POST | `/api/releases` | Release 列表 / 新建 |
 | GET / PATCH / POST | `/api/releases/[id]` | Release 详情 / 更新 / 资产操作 |
 | DELETE | `/api/releases/[id]/assets/[assetId]` | 删除资产 |
+| GET / PUT | `/api/releases/[id]/summary` | 按目标站点读取、保存或发布中文摘要 |
+| POST | `/api/releases/[id]/summary-draft` | 生成摘要编辑稿，包含原文指纹 |
 | GET / POST | `/api/pan-distributions` | 网盘分发列表 / 新建 |
 | PATCH / DELETE | `/api/pan-distributions/[id]` | 网盘分发更新 / 删除 |
 
@@ -145,3 +150,16 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | 健康检查 |
+
+
+## 内容发布与下载恢复契约
+
+- `GET /api/sites/:id/content` 默认返回正式内容；`?mode=editor` 返回草稿、正式内容、并发版本号、快照编号及最近 50 条历史；`?revision=<id>` 返回本站指定快照。
+- `PUT /api/sites/:id/content` 请求为 `{content, version}`，只保存草稿。旧的直接提交内容 JSON 方式不再用于发布。
+- `POST /api/sites/:id/content` 请求为 `{action, version, revision_id?}`。`publish` 发布当前草稿；`restore` 将历史快照复制为新草稿；`sync-file` 重试同步正式内容的文件副本。版本冲突返回 409，前端保留当前编辑。
+- 发布在 SQLite 事务中更新正式内容、快照与审计。文件副本失败时 `fileSyncPending=true`，正式内容已经生效，可从内容页重试；默认导出直接读正式数据库内容。
+- `PUT /api/releases/:id/summary` 接收 `{siteId, version, summary, sourceHash, publish}`。`publish=true` 时如存在此摘要以外的未发布修改，返回 409；`publish=false` 合并到站点草稿，保留其他修改。
+- 草稿预览固定到签名中的站点与快照，私有缓存且禁止索引。公开搜索、robots、Sitemap、llms.txt、RSS 忽略预览上下文；搜索缓存包含正式内容版本号。
+- 新客户端为每次领取生成随机 `Idempotency-Key`，网络重试复用此键。服务端事务中同时完成核销与加密响应记录，24 小时后清理；绑定不同站点、资产或领取参数时返回 `IDEMPOTENCY_CONFLICT`，过期凭证返回 `ISSUANCE_EXPIRED`，显式重新领取需换键。
+- `/api/download/status` 返回 `valid/reason/expires_at/remaining_requests/state/outcome/is_range` 等字段。状态为 `ready/preparing/transferring/ended/failed/unknown`。这是服务端请求状态，不代表浏览器已保存完整文件；Range 请求单独标记。网关状态写入失败不影响文件传输，失去心跳显示 unknown。
+- 当前标签页用 sessionStorage 恢复未过期凭证，恢复前重新校验站点、资产与余量；不保存明文兑换码。状态查询与 HEAD 探测不计作下载会话。

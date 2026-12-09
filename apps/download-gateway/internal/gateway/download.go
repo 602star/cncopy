@@ -33,6 +33,7 @@ func cacheKeyForAsset(assetID int64) string {
 func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// 排水模式:拒绝新请求
 	if s.draining.Load() == 1 {
+		s.rejectedAttempt(r, "DRAINING")
 		w.Header().Set("Retry-After", "30")
 		writeError(w, http.StatusServiceUnavailable, "DRAINING", "server is draining, please retry")
 		return
@@ -40,6 +41,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	// 连接限流:达到并发上限时拒绝,保护管理通道
 	if !s.limiter.acquire() {
+		s.rejectedAttempt(r, "TOO_MANY_REQUESTS")
 		s.metrics.downloadThrottledTotal.Add(1)
 		w.Header().Set("Retry-After", "5")
 		writeError(w, http.StatusServiceUnavailable, "TOO_MANY_REQUESTS", "download capacity reached, please retry")
@@ -90,7 +92,8 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	defer s.metrics.activeDownloads.Add(-1)
 
 	// 外层计数包裹器:统计本请求发送给客户端的字节数(用于事件 bytes_sent)。
-	cw := &countingWriter{ResponseWriter: w}
+	attempt := s.beginAttempt(r, rd.ticket.ID)
+	cw := &countingWriter{ResponseWriter: w, onHeader: attempt.setHeader}
 	w = cw
 
 	// 事件上报上下文(best-effort):由各 serve 路径设置 cache_mode/outcome/originBytes/cacheBytes。
@@ -118,7 +121,16 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withResult(r.Context(), &res))
 	defer func() {
 		res.bytesSent = cw.n
-		s.recordDownload(res)
+		if cw.err != nil || r.Context().Err() != nil {
+			res.outcome = "CLIENT_ABORT"
+		}
+		if cw.status >= 400 && res.outcome == "success" {
+			res.outcome = fmt.Sprintf("HTTP_%d", cw.status)
+		}
+		attempt.finish(cw.n, res.outcome)
+		if r.Method == http.MethodGet {
+			s.recordDownload(res)
+		}
 	}()
 
 	// 手动上传资产：local:// 直接读本地磁盘，不进 GitHub 回源、也不走缓存。

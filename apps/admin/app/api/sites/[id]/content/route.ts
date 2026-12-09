@@ -1,86 +1,73 @@
 import { NextResponse } from 'next/server';
-import { createDb, getSiteContentJson, upsertSiteContentJson } from '@cncopy/db';
+import { createDb, contentRevision, ContentConflictError, saveContentDraft, publishContentDraft } from '@cncopy/db';
 import { createSiteResolver } from '@cncopy/site-resolver';
+import { editorContent, validatedContentJson, syncPublishedContentFile, parseSiteContent,
+  readSiteContentFile } from '@cncopy/site-bundle';
+import { getSiteContentJson } from '@cncopy/db';
 import { getPool } from '@/lib/db';
-import { isAuthenticated, clientIp } from '@/lib/auth';
-import { writeAudit } from '@/lib/audit';
-import {
-  parseSiteContent,
-  readSiteContentFile,
-  serializeSiteContent,
-  writeSiteContentFile,
-} from '@cncopy/site-bundle';
+import { isAuthenticated } from '@/lib/auth';
 
 export const runtime = 'nodejs';
-
 type Params = { params: Promise<{ id: string }> };
-
-function unauthorized(): NextResponse {
-  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-}
-
-/** 站点解析权威实现来自 @cncopy/site-resolver(与 web 一致,不再复制)。 */
+const noStore = { 'Cache-Control': 'private, no-store' };
 const { resolveSiteById } = createSiteResolver({ getDb: () => createDb(getPool()) });
-
-/** GET — 读取站点内容 JSON(DB 优先,文件系统回退;缺失时返回空内容)。 */
-export async function GET(request: Request, { params }: Params): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
-
-  const { id } = await params;
-  const siteId = Number(id);
-  if (!Number.isInteger(siteId)) return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
-
-  const db = createDb(getPool());
-  const resolved = await resolveSiteById(siteId);
+async function context(request: Request, params: Params['params']) {
+  if (!(await isAuthenticated(request))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const id = Number((await params).id);
+  if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
+  const resolved = await resolveSiteById(id);
   if (!resolved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-
-  try {
-    const json = await getSiteContentJson(db, resolved.site.id);
-    if (json !== null) {
-      return NextResponse.json(parseSiteContent(JSON.parse(json)));
-    }
-  } catch {
-    // DB 读取失败（表未迁移等）回退文件系统。
-  }
-  return NextResponse.json(readSiteContentFile(resolved.slug));
+  return { db: createDb(getPool()), id, slug: resolved.slug };
 }
-
-/** PUT — 写入站点内容 JSON(规范化 + 确定性序列化)。 */
-export async function PUT(request: Request, { params }: Params): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
-
-  const { id } = await params;
-  const siteId = Number(id);
-  if (!Number.isInteger(siteId)) return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
-
-  const db = createDb(getPool());
-  const resolved = await resolveSiteById(siteId);
-  if (!resolved) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== 'object') {
-    return NextResponse.json({ error: 'invalid_body' }, { status: 400 });
+function failure(error: unknown) {
+  if (error instanceof ContentConflictError) return NextResponse.json({ error: 'content_conflict', message: error.message }, { status: 409 });
+  return NextResponse.json({ error: 'validation_failed', message: error instanceof Error ? error.message : '内容操作失败' }, { status: 400 });
+}
+export async function GET(request: Request, { params }: Params) {
+  const ctx = await context(request, params);
+  if (ctx instanceof NextResponse) return ctx;
+  const { db, id, slug } = ctx;
+  const url = new URL(request.url);
+  if (url.searchParams.get('mode') === 'editor') {
+    return NextResponse.json(editorContent(db, id, slug), { headers: noStore });
   }
-
+  const revisionId = Number(url.searchParams.get('revision'));
+  if (revisionId) {
+    const revision = contentRevision(db, id, revisionId);
+    return revision ? NextResponse.json(parseSiteContent(JSON.parse(revision.content_json)), { headers: noStore })
+      : NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
+  const json = await getSiteContentJson(db, id);
+  return NextResponse.json(json ? parseSiteContent(JSON.parse(json)) : readSiteContentFile(slug), { headers: noStore });
+}
+export async function PUT(request: Request, { params }: Params) {
+  const ctx = await context(request, params);
+  if (ctx instanceof NextResponse) return ctx;
   try {
-    const content = parseSiteContent(body);
-    const json = serializeSiteContent(content);
-
-    // 双写：DB 为主事实源，文件系统作为回滚副本。
-    await upsertSiteContentJson(db, resolved.site.id, json);
-    const filePath = writeSiteContentFile(resolved.slug, content);
-
-    await writeAudit({
-      action: 'site.content.update',
-      entity_type: 'site',
-      entity_id: siteId,
-      before: { slug: resolved.slug },
-      after: { slug: resolved.slug, updated: true, persisted: 'db+file' },
-      ip: clientIp(request),
-    });
-
-    return NextResponse.json({ ok: true, path: filePath, persisted: 'db+file' });
-  } catch {
-    return NextResponse.json({ error: 'write_error' }, { status: 500 });
-  }
+    const body = await request.json();
+    if (!Number.isSafeInteger(body.version) || body.version < 0) throw new Error('请刷新编辑器后保存草稿');
+    editorContent(ctx.db, ctx.id, ctx.slug);
+    saveContentDraft(ctx.db, ctx.id, validatedContentJson(body.content), body.version);
+    return NextResponse.json(editorContent(ctx.db, ctx.id, ctx.slug), { headers: noStore });
+  } catch (error) { return failure(error); }
+}
+export async function POST(request: Request, { params }: Params) {
+  const ctx = await context(request, params);
+  if (ctx instanceof NextResponse) return ctx;
+  try {
+    const body = await request.json();
+    if (!Number.isSafeInteger(body.version) || body.version < 0) throw new Error('版本号不合法');
+    if (body.action === 'publish') {
+      if (!Number.isSafeInteger(body.revision_id)) throw new Error('请选择草稿版本');
+      publishContentDraft(ctx.db, ctx.id, body.revision_id, body.version);
+      syncPublishedContentFile(ctx.db, ctx.id, ctx.slug);
+    } else if (body.action === 'restore') {
+      const revision = contentRevision(ctx.db, ctx.id, body.revision_id);
+      if (!revision) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+      saveContentDraft(ctx.db, ctx.id, revision.content_json, body.version, `restore:${revision.id}`);
+    } else if (body.action === 'sync-file') {
+      syncPublishedContentFile(ctx.db, ctx.id, ctx.slug);
+    } else { throw new Error('操作不合法'); }
+    return NextResponse.json(editorContent(ctx.db, ctx.id, ctx.slug), { headers: noStore });
+  } catch (error) { return failure(error); }
 }

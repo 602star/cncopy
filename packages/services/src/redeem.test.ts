@@ -186,3 +186,26 @@ test('redeemCode: 同一 max_uses=1 码重复兑换,恰好一次成功(原子门
     assert.equal(r.code, 'REDEEM_LIMIT_REACHED');
   }
 });
+
+test('redeem retry with same idempotency key returns encrypted original ticket without extra debit', () => {
+  const db = makeDb(); seedTenant(db);
+  const batch = createRedeemBatch({ db, name: 'replay', quantity: 1, siteId: 1, maxUses: 1,
+    validFrom: null, expiresAt: null, scopeType: 'site', scopeId: 1, codePrefix: null,
+    salesChannel: null, note: null, createdBy: null, codePepper: 'pepper' });
+  const input = { db, projectId: 1, siteId: 1, assetId: 1, normalizedCode: normalizeCode(batch.codes[0]),
+    codePepper: 'pepper', ticketSecret: 'replay-secret', requestKey: 'random-request-key-at-least-20' };
+  const first = redeemCode(input);
+  const replay = redeemCode(input);
+  assert.equal(first.kind, 'ok'); assert.equal(replay.kind, 'ok');
+  if (first.kind !== 'ok' || replay.kind !== 'ok') return;
+  assert.equal(first.ticket, replay.ticket);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.expiresAt.toISOString(), first.expiresAt.toISOString());
+  assert.equal(db.select().from(schema.redeemCodes).get()?.used_count, 1);
+  assert.equal(db.select().from(schema.downloadTickets).all().length, 1);
+  const stored = db.select().from(schema.ticketIssueReplays).get()!;
+  assert.equal(stored.response_ciphertext.includes(first.ticket), false);
+  assert.equal(JSON.stringify(stored).includes(input.normalizedCode), false);
+  assert.throws(() => redeemCode({ ...input, siteId: 2 }), /IDEMPOTENCY_CONFLICT/);
+  assert.equal(db.select().from(schema.downloadTickets).all().length, 1);
+});

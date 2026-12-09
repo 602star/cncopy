@@ -23,13 +23,13 @@ const STATIC_PATHS = [
  * lastmod 使用真实更新时间(release 用 published_at)。
  */
 export async function GET(_request: Request): Promise<Response> {
-  const site = await resolvePrimarySiteForRoute();
+  const site = await resolvePrimarySiteForRoute(false);
   if (!site) return new Response('not found', { status: 404 });
 
   const releases = await listPublicReleases(site.projectId);
   const latestLastmod = releases.find((r) => r.publishedAt)?.publishedAt?.toISOString().slice(0, 10);
 
-  const content = await loadSiteContent({ id: site.id, slug: site.slug });
+  const content = await loadSiteContent({ id: site.id, slug: site.slug }, true);
 
   const staticEntries: SitemapEntry[] = STATIC_PATHS.map((p) => {
     const entry: SitemapEntry = { loc: siteCanonicalUrl(site, p) };

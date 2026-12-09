@@ -1,3 +1,4 @@
+import { TicketReplayConflict } from '@cncopy/services';
 import { NextResponse } from 'next/server';
 import { ErrorCode } from '@cncopy/shared';
 import { recordRateLimited } from '@cncopy/observability';
@@ -8,6 +9,7 @@ import { withHttpObserve } from '@/lib/observe';
 import { recordFreeDirectEvent } from '@/lib/events';
 import {
   freeDirectSecrets,
+  replayFreeDirect,
   getFreeDirectConfig,
   issueFreeDirectForSite,
   resolveVisitorId,
@@ -18,7 +20,7 @@ import {
 
 export const runtime = 'nodejs';
 
-const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+const NOINDEX = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
 
 const FREE_TICKET_LIMIT_PER_IP = 20;
 const FREE_TICKET_WINDOW_MS = 60_000;
@@ -98,8 +100,13 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
+    const fingerprint = sanitizeFingerprint(body?.fp);
+    const requestKey = request.headers.get('Idempotency-Key') ?? undefined;
+    const replay = replayFreeDirect({ siteId: site.id, assetId, fingerprint, ip,
+      ...secrets, requestKey });
+
     // 可选 Cloudflare Turnstile 人机校验（开启且配置好双 Key 时强制校验）
-    if (config.turnstileEnabled && config.turnstileSiteKey && config.turnstileSecretKey) {
+    if (!replay && config.turnstileEnabled && config.turnstileSiteKey && config.turnstileSecretKey) {
       const token = typeof body?.turnstile_token === 'string' ? body.turnstile_token.trim() : '';
       const passed = await verifyTurnstileToken(config.turnstileSecretKey, token, ip);
       if (!passed) {
@@ -118,9 +125,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const visitor = resolveVisitorId(request, secrets.identityPepper);
-    const fingerprint = sanitizeFingerprint(body?.fp);
-
-    const result = issueFreeDirectForSite({
+    const result = replay ?? issueFreeDirectForSite({
       projectId: site.projectId,
       siteId: site.id,
       assetId,
@@ -130,6 +135,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       config,
       ticketSecret: secrets.ticketSecret,
       identityPepper: secrets.identityPepper,
+      requestKey,
     });
 
     const attachVisitorCookie = (res: NextResponse) => {
@@ -147,7 +153,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     };
 
     if (result.kind === 'ok') {
-      recordFreeDirectEvent({ siteId: site.id, assetId, outcome: 'success', request });
+      if (!result.replayed) recordFreeDirectEvent({ siteId: site.id, assetId, outcome: 'success', request });
       return attachVisitorCookie(
         NextResponse.json(
           {
@@ -187,5 +193,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: statusFor(result.code), headers: NOINDEX },
       ),
     );
+  }).catch(error => {
+    if (error instanceof TicketReplayConflict) return NextResponse.json({ error: error.message }, { status: 409, headers: NOINDEX });
+    throw error;
   });
 }

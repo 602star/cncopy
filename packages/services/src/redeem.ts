@@ -1,3 +1,4 @@
+import { issueTicketOnce } from './ticket-replay';
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql, type Db } from '@cncopy/db';
 import {
   codePrefix,
@@ -38,6 +39,7 @@ export interface RedeemInput {
   codePepper: string;
   /** Ticket 签名密钥,仅存于环境/Secret Manager。 */
   ticketSecret: string;
+  requestKey?: string;
   now?: Date;
   ttlMs?: number;
   maxRequests?: number;
@@ -46,6 +48,7 @@ export interface RedeemInput {
 export type RedeemOutcome =
   | {
       kind: 'ok';
+      replayed?: boolean;
       /** 明文 Ticket token,只在此处返回一次。 */
       ticket: string;
       expiresAt: Date;
@@ -56,7 +59,7 @@ export type RedeemOutcome =
     }
   | { kind: 'error'; code: ErrorCode };
 
-export function redeemCode(input: RedeemInput): RedeemOutcome {
+function redeemCodeOnce(input: RedeemInput): RedeemOutcome {
   const {
     db,
     projectId,
@@ -255,6 +258,7 @@ export interface InspectRedeemInput {
 export type InspectRedeemOutcome =
   | {
       kind: 'ok';
+      replayed?: boolean;
       codePrefix: string;
       enabled: boolean;
       inWindow: boolean;
@@ -312,3 +316,9 @@ export function inspectRedeemCode(input: InspectRedeemInput): InspectRedeemOutco
   };
 }
 
+
+
+export function redeemCode(input: RedeemInput): RedeemOutcome {
+  return issueTicketOnce(input.db, input.ticketSecret, input.requestKey,
+    `redeem:${input.siteId}:${input.assetId}:${input.normalizedCode}`, () => redeemCodeOnce(input));
+}

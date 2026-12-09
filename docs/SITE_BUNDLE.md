@@ -10,12 +10,12 @@
 | 数据 | 位置 | 内容 |
 | --- | --- | --- |
 | 控制库 | SQLite(`projects` / `sites` / `site_hosts`) | GitHub/授权/可见性、域名/品牌/主题/SEO/分析、Host |
-| 中文内容 | `content/sites/<slug>/site-content.json` | 首页/下载/安装/FAQ/关于/隐私/联系 |
+| 中文内容 | SQLite `site_contents` / `site_content_revisions`；正式文件副本 `content/sites/<slug>/site-content.json` | 首页/下载/安装/FAQ/关于/隐私/联系 |
 
 此前建站只能靠后台 4 步向导 + 8 个 Tab 手工填内容，无法「一键复刻」。本方案引入一个**确定性的站点定义包 JSON**（`SiteBundleV1`），实现：
 
 - **导出**：把 project + site + hosts + theme/seo/analytics + content 序列化为单个 JSON 文件。
-- **导入**：按自然键幂等 upsert 到 SQLite 并写回内容文件，**导入即可建站**。
+- **导入**：新站初始化内容并保持 DRAFT；已有站点的内容更新保存为草稿，需在内容管理预览并发布。项目、站点配置和 Host 仍按既有规则更新。
 - **AI 复刻**：用同一 schema + 空模板 + 字段级提示词，让外部 AI 直接产出合法 bundle，再走 `validate → import` 门禁。
 
 ## 二、Bundle 结构（schema_version = 1）
@@ -148,3 +148,12 @@ pnpm site:export -- 12 --out codex-export.json
 - 单测：`pnpm --filter @cncopy/site-bundle test`（schema 拒绝用例 + round-trip 幂等/冲突/序列化）。
 - 运行时验收：`pnpm --filter @cncopy/site-bundle verify:site-bundle`（临时 DB 上 export→import→export 往返一致）。
 - 全仓：`pnpm verify`。
+
+
+## 草稿与发布（2026-12-09）
+
+默认导出读取数据库中的正式内容，数据库尚无内容时回退文件。后台内容页提供正式内容与草稿导出；API 使用 `?draft=1`，库调用使用 `{siteId, draft: true}`。
+
+已有站点 `onConflict=update` 导入内容进入草稿，不覆盖线上内容和正式文件副本。新站仍为 DRAFT，并将导入内容初始化为正式基线，供原有站点预览与往返导出使用。克隆站点复制源站正式内容至新站草稿。
+
+`site:content-backfill` 对尚未纳入版本管理的内容沿用回填行为；已存在正式版本的站点如内容不同，仅生成 backfill 草稿，需预览后发布。

@@ -37,23 +37,49 @@ type metrics struct {
 // 实现 Unwrap 与 io.ReaderFrom,保留 net/http 对缓存 HIT 与本地文件下载的 sendfile(2) 零拷贝路径。
 type countingWriter struct {
 	http.ResponseWriter
-	n int64
+	n        int64
+	status   int
+	err      error
+	onHeader func(int)
 }
 
 func (c *countingWriter) Unwrap() http.ResponseWriter {
 	return c.ResponseWriter
 }
 
+func (c *countingWriter) WriteHeader(status int) {
+	if c.status != 0 {
+		return
+	}
+	c.status = status
+	if c.onHeader != nil {
+		c.onHeader(status)
+	}
+	c.ResponseWriter.WriteHeader(status)
+}
+
 func (c *countingWriter) Write(b []byte) (int, error) {
+	if c.status == 0 {
+		c.WriteHeader(http.StatusOK)
+	}
 	n, err := c.ResponseWriter.Write(b)
 	c.n += int64(n)
+	if err != nil {
+		c.err = err
+	}
 	return n, err
 }
 
 func (c *countingWriter) ReadFrom(src io.Reader) (int64, error) {
+	if c.status == 0 {
+		c.WriteHeader(http.StatusOK)
+	}
 	if rf, ok := c.ResponseWriter.(io.ReaderFrom); ok {
 		n, err := rf.ReadFrom(src)
 		c.n += n
+		if err != nil {
+			c.err = err
+		}
 		return n, err
 	}
 	return io.Copy(struct{ io.Writer }{c}, src)

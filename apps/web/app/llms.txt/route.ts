@@ -11,11 +11,11 @@ export const runtime = 'nodejs';
  * 含版本列表、教程文章与安装步骤供 AI 按内容深度理解。
  */
 export async function GET(_request: Request): Promise<Response> {
-  const site = await resolvePrimarySiteForRoute();
+  const site = await resolvePrimarySiteForRoute(false);
   if (!site) return new Response('not found', { status: 404 });
 
   const releases = await listPublicReleases(site.projectId);
-  const content = await loadSiteContent({ id: site.id, slug: site.slug });
+  const content = await loadSiteContent({ id: site.id, slug: site.slug }, true);
 
   const body = buildLlmsTxt({
     siteName: brandOf(site),

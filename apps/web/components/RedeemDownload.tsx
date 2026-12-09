@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicFreeDirectConfig } from '@cncopy/services';
 import { showToast } from '@cncopy/ui';
 import { getBrowserFingerprint } from '../lib/fingerprint';
+import { readDownloadSession, storeDownloadSession, issuanceKey, clearIssuanceKeys } from '../lib/download-session';
 import TurnstileWidget from './TurnstileWidget';
 import { CheckCircleIcon } from './icons';
 
@@ -30,6 +31,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   FREE_DIRECT_DISABLED: '免费高速直链暂未开启',
   FREE_DIRECT_QUOTA_EXCEEDED: '本周期免费高速直链次数已用完',
   FREE_DIRECT_FILE_TOO_LARGE: '该文件超过免费高速直链体积限制，请使用兑换码或官方/网盘渠道',
+  ISSUANCE_EXPIRED: '上次领取的链接已过期，请点击重新获取；新领取可能消耗次数',
+  IDEMPOTENCY_CONFLICT: '领取信息已变化，请重新获取链接',
   TURNSTILE_FAILED: '人机验证未通过，请重试',
 };
 
@@ -101,6 +104,73 @@ export default function RedeemDownload({
   const [retryAfter, setRetryAfter] = useState<number | null>(null);
   // 直链「下载文件」点击后的首字节反馈态：覆盖「新标签页打开 → 网关回源 → 首个字节」这段无反馈等待。
   const [downloadStarting, setDownloadStarting] = useState(false);
+  const [transfer, setTransfer] = useState<{ state: string; outcome: string | null; is_range: boolean } | null>(null);
+  const [ticketInvalid, setTicketInvalid] = useState<string | null>(null);
+  const [restoreNonce, setRestoreNonce] = useState(0);
+  const [restoring, setRestoring] = useState(false);
+  const [polling, setPolling] = useState(false);
+  const [pollSince, setPollSince] = useState(0);
+  const lastAttempt = useRef<string | null>(null);
+  const pollBaseline = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  async function checkStatus(value: string) {
+    const res = await fetch('/api/download/status', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: value, asset_id: assetId }), cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const status = await res.json();
+    if (!res.ok) throw new Error(status.error ?? 'STATUS_UNAVAILABLE');
+    return status as { valid: boolean; reason: string | null; expires_at: string; remaining_requests: number;
+      state: string; outcome: string | null; is_range: boolean; attempt_id: string | null; attempt_updated_at: string | null };
+  }
+  useEffect(() => {
+    let active = true;
+    const saved = readDownloadSession(assetId);
+    if (!saved) return;
+    setRestoring(true);
+    checkStatus(saved.ticket).then(status => {
+      if (!active) return;
+      if (!status.valid) { storeDownloadSession(assetId, null); clearIssuanceKeys(assetId); return; }
+      setTicket(saved.ticket); setTicketSource(saved.source); setExpiresAt(status.expires_at);
+      setMaxRequests(status.remaining_requests); setTransfer(status); setOpen(true);
+      lastAttempt.current = status.attempt_id; pollBaseline.current = null;
+      if (['preparing', 'transferring'].includes(status.state)) { setPolling(true); setPollSince(Date.now()); }
+    }).catch(() => { if (active) { setError('暂时无法恢复下载链接，请稍后重试'); setOpen(true); } })
+      .finally(() => { if (active) setRestoring(false); });
+    return () => { active = false; };
+  }, [assetId, restoreNonce]);
+  useEffect(() => {
+    if (ticket && expiresAt) storeDownloadSession(assetId, { ticket, expiresAt, source: ticketSource });
+  }, [assetId, ticket, expiresAt, ticketSource]);
+  useEffect(() => {
+    if (!ticket || !polling) return;
+    let active = true;
+    let running = false;
+    async function poll() {
+      if (!active || running || document.hidden) return;
+      running = true;
+      try {
+        const status = await checkStatus(ticket!);
+        if (!active) return;
+        setMaxRequests(status.remaining_requests);
+        setTicketInvalid(status.valid ? null : status.reason);
+        const freshAttempt = status.attempt_id !== pollBaseline.current && status.attempt_updated_at && Date.parse(status.attempt_updated_at) >= pollSince - 1000;
+        if (freshAttempt) { setTransfer(status); lastAttempt.current = status.attempt_id; }
+        if (freshAttempt && ['ended', 'failed', 'unknown'].includes(status.state)) {
+          setPolling(false); setDownloadStarting(false);
+        } else if (Date.now() - pollSince > 20000 && (!freshAttempt || status.state === 'ready')) {
+          setTransfer({ state: 'unknown', outcome: null, is_range: false });
+          setDownloadStarting(false); setPolling(false);
+        }
+      } catch {
+        if (active) { setTransfer({ state: 'unknown', outcome: null, is_range: false }); setDownloadStarting(false); setPolling(false); }
+      } finally { running = false; }
+    }
+    void poll();
+    const timer = setInterval(() => void poll(), 3000);
+    const visible = () => { if (!document.hidden) void poll(); };
+    document.addEventListener('visibilitychange', visible);
+    return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
+  }, [ticket, polling, pollSince]);
 
   const directUrl = ticket ? `${downloadOrigin}/d/${ticket}` : null;
   const freeEnabled = Boolean(freeDirect?.enabled);
@@ -161,13 +231,15 @@ export default function RedeemDownload({
     try {
       const res = await fetch('/api/redeem', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': await issuanceKey(assetId, 'redeem', trimmed) },
         body: JSON.stringify({ asset_id: assetId, code: trimmed }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ticket) {
         setTicketSource('redeem');
+        if (!mounted.current) return;
         setTicket(data.ticket);
+        setTicketInvalid(null); setTransfer(null); setPolling(false);
         if (typeof data.expires_at === 'string') setExpiresAt(data.expires_at);
         if (typeof data.max_requests === 'number') setMaxRequests(data.max_requests);
       } else {
@@ -200,7 +272,7 @@ export default function RedeemDownload({
       const fp = await getBrowserFingerprint();
       const res = await fetch('/api/free-ticket', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': await issuanceKey(assetId, 'free') },
         body: JSON.stringify({
           asset_id: assetId,
           ...(fp ? { fp } : {}),
@@ -210,7 +282,9 @@ export default function RedeemDownload({
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ticket) {
         setTicketSource('free');
+        if (!mounted.current) return;
         setTicket(data.ticket);
+        setTicketInvalid(null); setTransfer(null); setPolling(false);
         if (typeof data.expires_at === 'string') setExpiresAt(data.expires_at);
         if (typeof data.max_requests === 'number') setMaxRequests(data.max_requests);
         if (
@@ -297,6 +371,8 @@ export default function RedeemDownload({
 
   // 直链过期后允许重新领取/兑换，回到表单态（无需刷新整页）。
   function resetRedeem() {
+    storeDownloadSession(assetId, null); clearIssuanceKeys(assetId);
+    setTicketInvalid(null); setTransfer(null); setPolling(false); setDownloadStarting(false);
     setTicket(null);
     setExpiresAt(null);
     setMaxRequests(null);
@@ -308,7 +384,7 @@ export default function RedeemDownload({
   }
 
   if (ticket && directUrl) {
-    const expired = remainingMs !== null && remainingMs <= 0;
+    const expired = (remainingMs !== null && remainingMs <= 0) || ticketInvalid !== null;
     return (
       <div className="w-full border-l-2 border-[var(--color-success)] bg-[var(--color-card-background)] p-4 text-sm">
         <div className="flex flex-wrap items-center gap-2 font-semibold text-[var(--color-foreground)]">
@@ -323,7 +399,7 @@ export default function RedeemDownload({
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {expired ? (
             <span className="inline-flex items-center border border-[var(--color-border)] px-4 py-2 text-sm font-medium text-[var(--color-muted-foreground)] opacity-60">
-              直链已过期
+              {ticketInvalid === 'TICKET_EXHAUSTED' ? '链接请求次数已用完' : ticketInvalid ? '链接已不可用' : '直链已过期'}
             </span>
           ) : (
             <a
@@ -332,14 +408,15 @@ export default function RedeemDownload({
               rel="noreferrer noopener"
               aria-disabled={downloadStarting}
               onClick={() => {
-                setDownloadStarting(true);
-                window.setTimeout(() => setDownloadStarting(false), 8000);
+                pollBaseline.current = lastAttempt.current;
+                setDownloadStarting(true); setPollSince(Date.now()); setPolling(true);
+                setTransfer({ state: 'preparing', outcome: null, is_range: false });
               }}
               className={`inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] ${
                 downloadStarting ? 'pointer-events-none opacity-60' : ''
               }`}
             >
-              {downloadStarting ? '正在准备下载…' : '下载文件'}
+              {downloadStarting ? transfer?.state === 'transferring' ? '正在传输…' : '正在准备下载…' : transfer?.state === 'failed' ? '重试此链接' : '下载文件'}
             </a>
           )}
           <button
@@ -361,13 +438,20 @@ export default function RedeemDownload({
           )}
           {remainingMs !== null && (
             <span className={`font-data text-xs ${expired ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}`}>
-              {expired ? '直链已过期' : `剩余 ${formatRemaining(remainingMs)}`}
-              {maxRequests != null ? ` · 可用 ${maxRequests} 次` : ''}
+              {expired ? ticketInvalid === 'TICKET_EXHAUSTED' ? '请求次数已用完' : '链接已失效' : `剩余 ${formatRemaining(remainingMs)}`}
+              {maxRequests != null ? ` · 剩余 ${maxRequests} 次请求` : ''}
             </span>
           )}
         </div>
+        {transfer && <p role="status" className="mt-3 text-xs">{
+          transfer.state === 'preparing' ? '正在准备文件，请稍候…' :
+          transfer.state === 'transferring' ? '文件正在传输，请查看浏览器下载列表' :
+          transfer.state === 'ended' ? (transfer.is_range ? '本次分段传输已结束，请查看下载器中的文件状态' : '服务端本次传输已结束，请查看浏览器下载列表') :
+          transfer.state === 'failed' ? downloadFailureMessage(transfer.outcome) :
+          transfer.state === 'unknown' ? '暂时无法确认传输状态，请查看浏览器下载列表；也可重试或使用备用渠道' : '下载链接已就绪'
+        }</p>}
         <p className="mt-2.5 text-xs text-[var(--color-muted-foreground)]">
-          直链有时效;推荐使用上方「GitHub 官方下载」或网盘渠道,更稳定。
+          重试此链接不会重新领取额度，下载请求仍计入链接的可用次数。重新获取可能消耗一次领取额度。也可使用此文件提供的官方渠道或页面中的网盘渠道。
         </p>
       </div>
     );
@@ -377,10 +461,11 @@ export default function RedeemDownload({
     return (
       <button
         type="button"
+        disabled={restoring}
         onClick={() => setOpen(true)}
         className="btn-hard inline-flex items-center whitespace-nowrap bg-[var(--color-primary)] px-5 py-2 text-sm font-semibold text-[var(--color-primary-foreground)] no-underline"
       >
-        高速直链下载
+        {restoring ? '正在恢复下载链接…' : '高速直链下载'}
       </button>
     );
   }
@@ -495,6 +580,8 @@ export default function RedeemDownload({
         {error && (
           <p className="text-xs text-[var(--color-danger)]">
             {error}
+            {error.includes('恢复下载') && <button type="button" className="ml-2 underline" onClick={() => { setError(null); setRestoreNonce(n => n + 1); }}>重试恢复</button>}
+            {(error.includes('上次领取') || error.includes('领取信息已变化')) && <button type="button" className="ml-2 underline" onClick={resetRedeem}>重新获取（可能消耗次数）</button>}
             {retryLeft != null ? (
               <span className="ml-1 font-data">({retryLeft} 秒后可重试)</span>
             ) : null}
@@ -520,4 +607,16 @@ export default function RedeemDownload({
       </form>
     </div>
   );
+}
+
+
+function downloadFailureMessage(outcome: string | null): string {
+  switch (outcome) {
+    case 'CLIENT_ABORT': return '传输已中断，可重试现有链接或使用下载器续传';
+    case 'UPSTREAM_ERROR': return '文件来源暂时不可用，可稍后重试或切换备用渠道';
+    case 'DIGEST_FAIL': return '文件完整性校验未通过，请切换官方渠道或反馈问题';
+    case 'WAITER_TIMEOUT': return '准备文件超时，可重试现有链接';
+    case 'DRAINING': case 'TOO_MANY_REQUESTS': return '下载服务繁忙，请稍后重试现有链接';
+    default: return '本次下载请求失败，可重试现有链接或使用备用渠道';
+  }
 }

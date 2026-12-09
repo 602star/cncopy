@@ -58,6 +58,19 @@ test('兑换码:后台生成 → 前台兑换 → 直链真实下载到文件', 
   // 直链指向本地 gateway（resolveDownloadOrigin 在本地 Host 下落到 127.0.0.1:8080）。
   const downloadRes = await request.get(href!);
   expect(downloadRes.status(), `gateway download failed: ${await downloadRes.text()}`).toBe(200);
+  const statusUrl = `${WEB_BASE_URL}/api/download/status`;
+  const status = await request.post(statusUrl, { data: { ticket, asset_id: assetId } });
+  expect(status.status()).toBe(200);
+  expect((await status.json()).remaining_requests).toBe(15);
+  await expect.poll(async () => (await (await request.post(statusUrl, { data: { ticket, asset_id: assetId } })).json()).state).toBe('ended');
+  const repeatedStatus = await request.post(statusUrl, { data: { ticket, asset_id: assetId } });
+  expect((await repeatedStatus.json()).remaining_requests).toBe(15);
+  const wrongAsset = await request.post(statusUrl, { data: { ticket, asset_id: assetId + 99999 } });
+  expect(wrongAsset.status()).toBe(404);
+  await page.reload();
+  const restoredCard = page.locator('li', { hasText: 'cncopy-e2e-demo.exe' }).first();
+  await expect(restoredCard.getByRole('link', { name: '下载文件' })).toHaveAttribute('href', href!);
+  await expect(restoredCard.getByText(/剩余 15 次请求/)).toBeVisible();
   const body = await downloadRes.body();
   // 字节级一致：下载内容必须等于上传时的演示 payload。
   expect(body.toString('utf-8')).toBe(DEMO_ASSET_PAYLOAD);

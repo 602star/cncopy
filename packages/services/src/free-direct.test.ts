@@ -319,3 +319,18 @@ test('issueFreeDirectTicket: 超过 maxFileMb 返回 FREE_DIRECT_FILE_TOO_LARGE'
   assert.equal(res.code, ErrorCode.FREE_DIRECT_FILE_TOO_LARGE);
   assert.equal(res.maxFileMb, 10);
 });
+
+test('free ticket network retry reuses original grant even if first visitor cookie was lost', () => {
+  const db = makeDb(); seedTenant(db);
+  const input = { db, projectId: 1, siteId: 1, assetId: 1, visitorIdHash: 'first-visitor',
+    fpHash: 'fingerprint', ipHash: 'same-ip', ticketSecret: TICKET_SECRET, config: baseConfig(),
+    requestKey: 'free-random-request-key-at-least-20' };
+  const first = issueFreeDirectTicket(input);
+  const retry = issueFreeDirectTicket({ ...input, visitorIdHash: 'new-visitor-after-lost-response' });
+  assert.equal(first.kind, 'ok'); assert.equal(retry.kind, 'ok');
+  if (first.kind !== 'ok' || retry.kind !== 'ok') return;
+  assert.equal(first.ticket, retry.ticket);
+  assert.equal(retry.replayed, true);
+  assert.equal(db.select().from(schema.freeQuotaGrants).all().length, 1);
+  assert.throws(() => issueFreeDirectTicket({ ...input, assetId: 2 }), /IDEMPOTENCY_CONFLICT/);
+});

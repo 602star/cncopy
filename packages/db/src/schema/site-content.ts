@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { sites } from './tenant';
 
 /**
@@ -23,5 +23,19 @@ export const siteContents = sqliteTable('site_contents', {
     .references(() => sites.id)
     .unique(),
   content_json: text('content_json').notNull(),
+  draft_revision_id: integer('draft_revision_id'),
+  published_revision_id: integer('published_revision_id'),
+  version: integer('version').notNull().default(0),
+  file_sync_pending: integer('file_sync_pending', { mode: 'boolean' }).notNull().default(false),
   updated_at: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
+
+/** 内容快照不可覆盖；恢复旧内容会产生一个新快照。 */
+export const siteContentRevisions = sqliteTable('site_content_revisions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  site_id: integer('site_id').notNull().references(() => sites.id),
+  content_json: text('content_json').notNull(),
+  source: text('source').notNull(),
+  created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  published_at: integer('published_at', { mode: 'timestamp' }),
+}, (table) => [index('site_content_revisions_site_id_idx').on(table.site_id, table.id)]);

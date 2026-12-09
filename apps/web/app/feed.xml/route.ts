@@ -22,7 +22,7 @@ function rfc822Date(d: Date): string {
  * 按 Host 解析站点,仅输出该站公开 Release;unknown/disabled 一律 404 不 fallback。
  */
 export async function GET(): Promise<NextResponse> {
-  const site = await resolvePrimarySiteForRoute();
+  const site = await resolvePrimarySiteForRoute(false);
   if (!site) {
     return new NextResponse('not found', { status: 404 });
   }

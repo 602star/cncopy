@@ -49,7 +49,11 @@ writeFileSync(path.join(path.dirname(process.env.CNCOPY_DATA_DIR), 'upload-path.
 const { sites } = await (await request(admin, '/api/sites', { headers })).json();
 const site = sites.find((item) => item.domain === 'demo.example.cn');
 content.home.heroTitle = 'Docker shared content smoke';
-await request(admin, `/api/sites/${site.id}/content`, { method: 'PUT', headers, body: JSON.stringify(content) });
+const editor = await (await request(admin, `/api/sites/${site.id}/content?mode=editor`, { headers })).json();
+const draft = await (await request(admin, `/api/sites/${site.id}/content`, { method: 'PUT', headers, body: JSON.stringify({ content, version: editor.version }) })).json();
+const beforePublish = await (await request(web, '/', { headers: { host: 'demo.example.cn' } })).text();
+assert.ok(!beforePublish.includes(content.home.heroTitle), 'Draft must not be visible to visitors');
+await request(admin, `/api/sites/${site.id}/content`, { method: 'POST', headers, body: JSON.stringify({ action: 'publish', version: draft.version, revision_id: draft.draftRevisionId }) });
 assert.equal(JSON.parse(readFileSync(contentFile, 'utf8')).home.heroTitle, content.home.heroTitle);
 const updatedHome = await (await request(web, '/', { headers: { host: 'demo.example.cn' } })).text();
 assert.ok(updatedHome.includes(content.home.heroTitle), 'Web must see the content updated by Admin');

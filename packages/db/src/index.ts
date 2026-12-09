@@ -8,6 +8,7 @@ export * from './log-sink';
 export * from './login-logs';
 export * from './search';
 export * from './site-content';
+export * from './content-workflow';
 export * from './obs';
 
 // 统一从 @cncopy/db 导出 drizzle 查询算子,避免在多个 package 间产生

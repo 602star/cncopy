@@ -31,6 +31,8 @@ export default function proxy(request: NextRequest): NextResponse {
   if (tokenFromQuery === '') {
     url.searchParams.delete(PREVIEW_QUERY);
     const response = NextResponse.redirect(url);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
     response.cookies.delete(PREVIEW_COOKIE);
     return response;
   }
@@ -39,6 +41,8 @@ export default function proxy(request: NextRequest): NextResponse {
   if (tokenFromQuery) {
     url.searchParams.delete(PREVIEW_QUERY);
     const response = NextResponse.redirect(url);
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
     response.cookies.set({
       name: PREVIEW_COOKIE,
       value: tokenFromQuery,
@@ -53,12 +57,21 @@ export default function proxy(request: NextRequest): NextResponse {
   }
 
   // 常规请求:从 cookie 读令牌并透传为请求头。
+  if (['/robots.txt', '/sitemap.xml', '/llms.txt', '/feed.xml'].includes(url.pathname) || url.pathname === '/api/search') {
+    const clean = new Headers(request.headers);
+    clean.delete(PREVIEW_HEADER);
+    return NextResponse.next({ request: { headers: clean } });
+  }
+
   const tokenFromCookie = request.cookies.get(PREVIEW_COOKIE)?.value;
   if (!tokenFromCookie) return NextResponse.next();
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(PREVIEW_HEADER, tokenFromCookie);
-  return NextResponse.next({ request: { headers: requestHeaders } });
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('Cache-Control', 'private, no-store');
+  response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  return response;
 }
 
 export const config = {

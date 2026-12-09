@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   PREVIEW_TTL_MS,
   previewSecretFromEnv,
+  previewClaimsFromToken,
   previewSiteIdFromToken,
   signPreviewToken,
 } from './preview';
@@ -47,4 +48,12 @@ test('previewSecretFromEnv fallback chain', () => {
     previewSecretFromEnv({ NODE_ENV: 'production' }),
     /PREVIEW_SECRET 未设置/,
   );
+});
+
+
+test('revision preview is pinned and revision tampering invalidates signature', () => {
+  const token = signPreviewToken(SECRET, 9, Date.now() + PREVIEW_TTL_MS, 42);
+  assert.deepEqual(previewClaimsFromToken(SECRET, token), { siteId: 9, revisionId: 42 });
+  assert.equal(previewSiteIdFromToken(SECRET, token), 9);
+  assert.equal(previewClaimsFromToken(SECRET, token.replace('.42.', '.43.')), null);
 });

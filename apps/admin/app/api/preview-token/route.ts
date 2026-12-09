@@ -1,3 +1,5 @@
+import { contentRevision, createDb } from '@cncopy/db';
+import { getPool } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { PREVIEW_TTL_MS, previewSecretFromEnv, signPreviewToken } from '@cncopy/shared/preview';
 import { clientIp, isAuthenticated } from '@/lib/auth';
@@ -19,7 +21,7 @@ function unauthorized(): NextResponse {
 export async function POST(request: Request): Promise<NextResponse> {
   if (!(await isAuthenticated(request))) return unauthorized();
 
-  const body = (await request.json().catch(() => null)) as { siteId?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { siteId?: unknown; revisionId?: unknown } | null;
   const siteId = Number(body?.siteId);
   if (!Number.isSafeInteger(siteId) || siteId <= 0) {
     return NextResponse.json(
@@ -28,8 +30,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  const revisionId = body?.revisionId === undefined ? undefined : Number(body.revisionId);
+  if (revisionId !== undefined && (!Number.isSafeInteger(revisionId) ||
+    !contentRevision(createDb(getPool()), siteId, revisionId))) {
+    return NextResponse.json({ error: 'revision_not_found' }, { status: 404 });
+  }
   const expiresAt = Date.now() + PREVIEW_TTL_MS;
-  const token = signPreviewToken(previewSecretFromEnv(), siteId, expiresAt);
+  const token = signPreviewToken(previewSecretFromEnv(), siteId, expiresAt, revisionId);
 
   await writeAudit({
     action: 'site.preview_token',

@@ -173,3 +173,19 @@ test('serialization is deterministic in formatting', () => {
   assert.ok(s.startsWith('{\n  "schema_version": 1,\n  "kind": "cncopy.site-bundle"'), '固定键序 + 2 空格缩进');
   assert.ok(s.endsWith('}\n'), '末尾换行');
 });
+
+
+test('update import stages draft and export defaults to published DB content', async (t) => {
+  t.after(cleanupContent);
+  const pool = createPool(':memory:');
+  try {
+    applyMigrations(pool);
+    const db = createDb(pool);
+    const bundle = makeBundle();
+    const first = importSiteBundle(db, bundle);
+    bundle.content.home.heroTitle = '仅草稿可见';
+    importSiteBundle(db, bundle, { onConflict: 'update' });
+    assert.equal((await exportSiteBundle(db, { siteId: first.site_id })).content.home.heroTitle, '测试标题');
+    assert.equal((await exportSiteBundle(db, { siteId: first.site_id, draft: true })).content.home.heroTitle, '仅草稿可见');
+  } finally { pool.close(); }
+});

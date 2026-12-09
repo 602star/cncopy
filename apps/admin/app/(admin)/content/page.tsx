@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Card, Button, Input, Skeleton, Tabs, Select, showToast } from '@cncopy/ui';
+import { Card, Button, Input, Skeleton, Tabs, Select, Modal, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
+import DiffView from '@/components/DiffView';
 import { MarkdownEditor } from '@/components/MarkdownEditor';
 
 interface Site {
@@ -19,7 +20,13 @@ interface Content {
   privacy: { title: string; intro: string; body: string };
   contact: { title: string; intro: string; email: string; note: string };
   articles: { slug: string; title: string; description: string; body: string; keywords: string[]; publishedAt: string }[];
-  releaseSummaries: { tag: string; summary: string }[];
+  releaseSummaries: { tag: string; summary: string; sourceHash?: string }[];
+}
+
+interface EditorState {
+  content: Content; published: Content; version: number; draftRevisionId: number;
+  publishedRevisionId: number; hasDraft: boolean; fileSyncPending: boolean;
+  history: { id: number; source: string; created_at: string; published_at: string | null }[];
 }
 
 type EditorTab = 'hero' | 'features' | 'download' | 'install' | 'faq' | 'articles' | 'releaseSummaries' | 'about' | 'privacy' | 'contact';
@@ -55,6 +62,28 @@ const ICON_OPTIONS = [
   { value: 'code', label: '代码' },
 ];
 
+function revisionSource(source: string): string {
+  if (source.startsWith('restore:')) return `恢复自版本 #${source.slice(8)}`;
+  if (source.startsWith('summary:')) return `版本 ${source.slice(8)} 摘要`;
+  return ({ baseline: '初始内容', edit: '编辑保存', import: '定义包导入', clone: '站点克隆', backfill: '文件回填' } as Record<string, string>)[source] ?? '内容更新';
+}
+function contentForDiff(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object') return null;
+  const labels: Record<string, string> = { home: '首页', download: '下载页', install: '安装指南', faq: '常见问题',
+    about: '关于', privacy: '隐私政策', contact: '联系我们', articles: '教程文章', releaseSummaries: '版本摘要',
+    heroTitle: '首页标题', heroSubtitle: '首页副标题', heroImage: '背景图', features: '功能特性', title: '标题',
+    body: '正文', intro: '介绍', notes: '说明', purchaseUrl: '购买入口', steps: '步骤', q: '问题', a: '回答',
+    email: '邮箱', note: '备注', slug: '地址标识', description: '描述', keywords: '关键词', publishedAt: '发布日期',
+    tag: '版本', summary: '摘要', icon: '图标' };
+  function translate(item: unknown): unknown {
+    if (Array.isArray(item)) return item.map(translate);
+    if (item && typeof item === 'object') return Object.fromEntries(Object.entries(item)
+      .filter(([key]) => key !== 'sourceHash').map(([key, child]) => [labels[key] ?? key, translate(child)]));
+    return item;
+  }
+  return translate(value) as Record<string, unknown>;
+}
+
 export default function ContentPage() {
   const [sites, setSites] = useState<Site[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
@@ -66,6 +95,18 @@ export default function ContentPage() {
   const [cloneSourceId, setCloneSourceId] = useState<number | null>(null);
   const [cloning, setCloning] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historical, setHistorical] = useState<{ id: number; content: Content } | null>(null);
+  const dirty = !!editor && JSON.stringify(content) !== JSON.stringify(editor.content);
+  function applyEditor(data: EditorState) { setEditor(data); setContent(data.content); }
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
 
   useEffect(() => {
     apiGet<{ sites: Site[] }>('/api/sites', { toast: false })
@@ -82,20 +123,24 @@ export default function ContentPage() {
     if (!selectedSiteId) return;
     setLoading(true);
     setSaved(false);
-    apiGet<Content>(`/api/sites/${selectedSiteId}/content`, { toast: false })
-      .then((data) => setContent(data))
-      .catch(() => setContent(null))
-      .finally(() => setLoading(false));
+    setEditor(null);
+    let active = true;
+    apiGet<EditorState>(`/api/sites/${selectedSiteId}/content?mode=editor`, { toast: false })
+      .then((data) => { if (active) applyEditor(data); })
+      .catch(() => { if (active) setContent(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [selectedSiteId]);
 
   async function saveContent() {
-    if (!selectedSiteId || !content) return;
+    if (!selectedSiteId || !content || !editor) return;
     setSaving(true);
     setSaved(false);
     try {
-      await apiPut(`/api/sites/${selectedSiteId}/content`, content);
+      const data = await apiPut<EditorState>(`/api/sites/${selectedSiteId}/content`, { content, version: editor.version });
+      applyEditor(data);
       setSaved(true);
-      showToast('内容已保存', 'success');
+      showToast('草稿已保存，线上内容未改变', 'success');
     } catch {
       // 错误 toast 已由 api-client 统一处理。
     } finally {
@@ -110,7 +155,7 @@ export default function ContentPage() {
       const data = await apiGet<Content>(`/api/sites/${sourceId}/content`, { toast: false });
       setContent(data);
       setSaved(false);
-      showToast('已载入源站点内容,请检查后点击「保存内容」', 'success');
+      showToast('已载入源站点内容,请检查后点击「保存草稿」', 'success');
     } catch {
       // 错误 toast 已由 api-client 统一处理。
     } finally {
@@ -120,12 +165,12 @@ export default function ContentPage() {
 
   /** 签发临时预览令牌并新窗口打开站点预览(支持 DRAFT / DISABLED)。 */
   async function openPreview() {
-    if (!selectedSiteId) return;
+    if (!selectedSiteId || !editor) return;
     setPreviewing(true);
     try {
       const data = await apiPost<{ token: string }>(
         '/api/preview-token',
-        { siteId: selectedSiteId },
+        { siteId: selectedSiteId, revisionId: editor.draftRevisionId },
         { toast: false },
       );
       const port = process.env.NEXT_PUBLIC_WEB_PORT || '3000';
@@ -136,6 +181,21 @@ export default function ContentPage() {
     } finally {
       setPreviewing(false);
     }
+  }
+
+  async function perform(action: 'publish' | 'restore' | 'sync-file', revisionId?: number) {
+    if (!selectedSiteId || !editor) return;
+    setSaving(true);
+    try {
+      const data = await apiPost<EditorState>(`/api/sites/${selectedSiteId}/content`, {
+        action, version: editor.version, revision_id: revisionId ?? editor.draftRevisionId,
+      });
+      applyEditor(data);
+      setPublishOpen(false); setHistoryOpen(false); setHistorical(null);
+      showToast(action === 'restore' ? '历史内容已恢复为草稿，请预览后发布' :
+        data.fileSyncPending ? '发布已生效，文件副本待同步，可点击重试' : action === 'publish' ? '内容已发布' : '文件副本已同步', 'success');
+    } catch { /* 请求失败保留本地编辑 */ }
+    finally { setSaving(false); }
   }
 
   function updateHome(field: string, value: string) {
@@ -245,7 +305,7 @@ export default function ContentPage() {
     const releaseSummaries = [...content.releaseSummaries];
     const s = releaseSummaries[idx];
     if (!s) return;
-    releaseSummaries[idx] = { tag: s.tag, summary: s.summary, [field]: value };
+    releaseSummaries[idx] = { ...s, [field]: value };
     setContent({ ...content, releaseSummaries });
   }
   function addReleaseSummary() {
@@ -265,21 +325,43 @@ export default function ContentPage() {
         actions={
           <div className="flex flex-wrap items-center gap-3">
           {selectedSiteId && (
-            <Button variant="ghost" loading={previewing} onClick={() => void openPreview()}>
-              预览 ↗
+            <Button variant="ghost" loading={previewing} disabled={!editor || dirty || saving} onClick={() => void openPreview()}>
+              预览草稿 ↗
             </Button>
           )}
           <Select
             value={String(selectedSiteId ?? '')}
-            onChange={(e) => setSelectedSiteId(Number(e.target.value))}
+            disabled={saving || cloning}
+            onChange={(e) => { if (!dirty || window.confirm('有未保存的修改，确定切换站点？')) setSelectedSiteId(Number(e.target.value)); }}
             options={sites.map((s) => ({ value: String(s.id), label: `${s.domain} (${s.name_zh ?? s.slug ?? s.id})` }))}
           />
-            <Button onClick={saveContent} loading={saving} disabled={!content}>
-              {saved ? '已保存 ✓' : '保存内容'}
+            <Button onClick={saveContent} loading={saving} disabled={!content || !editor || !dirty}>
+              {saved && !dirty ? '草稿已保存 ✓' : '保存草稿'}
             </Button>
+            <Button variant="secondary" disabled={!editor?.hasDraft || dirty || saving} onClick={() => setPublishOpen(true)}>发布草稿</Button>
+            <Button variant="ghost" disabled={!editor || dirty || saving} onClick={() => { setHistorical(null); setHistoryOpen(true); }}>版本历史</Button>
           </div>
         }
       />
+      {editor && <Card className="mb-4"><div className="mb-2 flex gap-3 text-sm"><a className="underline" href={`/api/sites/${selectedSiteId}/export`}>导出正式内容</a><a className="underline" href={`/api/sites/${selectedSiteId}/export?draft=1`}>导出草稿</a></div><p className="text-sm">
+        线上版本 #{editor.publishedRevisionId} · {dirty ? '有未保存修改，请先保存草稿' : editor.hasDraft ? `草稿 #${editor.draftRevisionId} 待发布` : '内容与线上一致'}
+      </p>{editor.fileSyncPending && <div className="mt-2 flex items-center gap-3 text-sm"><span>正式内容已生效，文件副本待同步</span><Button size="sm" loading={saving} disabled={dirty} onClick={() => void perform('sync-file')}>重试同步</Button></div>}</Card>}
+      <Modal open={publishOpen} onClose={() => setPublishOpen(false)} title="发布草稿" size="lg"
+        description="以下修改将对所有访客生效。"
+        footer={<Button loading={saving} onClick={() => void perform('publish')}>确认发布</Button>}>
+        <DiffView before={contentForDiff(editor?.published)} after={contentForDiff(editor?.content)} />
+      </Modal>
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="内容版本历史" size="lg">
+        <p className="mb-3 text-sm">恢复会创建新草稿，预览并发布后生效。最近 50 个版本：</p>
+        <div className="max-h-60 space-y-2 overflow-y-auto">{editor?.history.map((r) => <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] py-2 text-sm">
+          <span>#{r.id} · {revisionSource(r.source)} · {new Date(r.created_at).toLocaleString('zh-CN')} {r.published_at ? '· 曾发布' : '· 草稿'}</span>
+          <Button size="sm" variant="ghost" onClick={async () => { const data = await apiGet<Content>(`/api/sites/${selectedSiteId}/content?revision=${r.id}`); setHistorical({ id: r.id, content: data }); }}>查看差异</Button>
+        </div>)}</div>
+        {historical && <div className="mt-4 space-y-3"><p>历史版本 #{historical.id} 与当前线上内容的差异：</p>
+          <DiffView before={contentForDiff(editor?.published)} after={contentForDiff(historical.content)} />
+          <Button loading={saving} onClick={() => void perform('restore', historical.id)}>恢复此版本为草稿</Button>
+        </div>}
+      </Modal>
 
       {selectedSiteId && sites.length > 1 && (
         <Card className="mb-4">
@@ -299,12 +381,12 @@ export default function ContentPage() {
               size="sm"
               variant="secondary"
               loading={cloning}
-              disabled={!cloneSourceId}
+              disabled={!cloneSourceId || saving || loading}
               onClick={() => cloneSourceId && void cloneFrom(cloneSourceId)}
             >
               载入并替换
             </Button>
-            <span className="text-xs text-[var(--color-muted-foreground)]">载入后仍需点击「保存内容」才会生效</span>
+            <span className="text-xs text-[var(--color-muted-foreground)]">载入后需保存草稿，发布后才对访客生效</span>
           </div>
         </Card>
       )}
@@ -316,7 +398,7 @@ export default function ContentPage() {
       ) : !content ? (
         <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">加载失败</p></Card>
       ) : (
-        <>
+        <fieldset disabled={saving || cloning}>
           <Tabs items={TABS} activeKey={tab} onChange={(k) => setTab(k as EditorTab)} className="mb-4" />
 
           {/* Hero 编辑 */}
@@ -585,7 +667,7 @@ export default function ContentPage() {
               )}
             </Card>
           )}
-        </>
+        </fieldset>
       )}
     </div>
   );

@@ -97,10 +97,10 @@ export async function peekSiteBrand(): Promise<{
  * Route Handler 使用的非抛错解析:preview 或 primary 返回站点,其余(alias/unknown/
  * disabled/download/system)返回 null,由调用方映射到 404 响应。
  */
-export async function resolvePrimarySiteForRoute(): Promise<ResolvedSite | null> {
+export async function resolvePrimarySiteForRoute(allowPreview = true): Promise<ResolvedSite | null> {
   const h = await headers();
 
-  const preview = await resolvePreviewOrNull();
+  const preview = allowPreview ? await resolvePreviewOrNull() : null;
   if (preview) return preview;
 
   const resolution = await resolveSiteByHost(h.get('host'));

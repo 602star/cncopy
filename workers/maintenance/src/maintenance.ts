@@ -241,6 +241,21 @@ export async function expireTickets(db: Db): Promise<MaintenanceResult> {
   }
 }
 
+/** 领取重放记录保留 24 小时，下载尝试保留 7 天。分批清理避免长写锁。 */
+export async function pruneDownloadRecovery(db: Db): Promise<MaintenanceResult> {
+  try {
+    const now = nowUnix();
+    const replays = db.run(sql`DELETE FROM ticket_issue_replays WHERE key_hash IN
+      (SELECT key_hash FROM ticket_issue_replays WHERE expires_at < ${now} LIMIT 1000)`);
+    const attempts = db.run(sql`DELETE FROM download_attempts WHERE id IN
+      (SELECT id FROM download_attempts WHERE updated_at < ${now - 7 * 86400} LIMIT 1000)`);
+    const count = replays.changes + attempts.changes;
+    return { task: 'prune-download-recovery', status: 'ok', message: `Pruned ${count} row(s)`, count };
+  } catch (error) {
+    return { task: 'prune-download-recovery', status: 'error', message: String(error) };
+  }
+}
+
 // ---- 任务 2：Audit Log 轮转归档 ----
 
 /**
@@ -667,6 +682,7 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['prune-download-events', pruneDownloadEvents],
     ['prune-download-sessions', pruneDownloadSessions],
     ['prune-free-quota-grants', pruneFreeQuotaGrants],
+    ['prune-download-recovery', pruneDownloadRecovery],
     ['prune-admin-sessions', pruneAdminSessions],
     ['prune-login-logs', pruneLoginLogsTask],
   ];

@@ -6,6 +6,7 @@ import {
   issueFreeDirectTicket,
   readFreeDirectConfig,
   toPublicFreeDirectConfig,
+  lookupTicketReplay, freeReplayBinding,
   type FreeDirectConfig,
   type IssueFreeDirectOutcome,
   type PublicFreeDirectConfig,
@@ -147,6 +148,7 @@ export function issueFreeDirectForSite(input: {
   config: FreeDirectConfig;
   ticketSecret: string;
   identityPepper: string;
+  requestKey?: string;
 }): IssueFreeDirectOutcome {
   return issueFreeDirectTicket({
     db: createDb(getPool()),
@@ -160,5 +162,16 @@ export function issueFreeDirectForSite(input: {
     ipHash: hashVisitorIdentity(input.identityPepper, 'ip', input.ip),
     ticketSecret: input.ticketSecret,
     config: input.config,
+    requestKey: input.requestKey,
   });
+}
+
+
+export function replayFreeDirect(input: { siteId: number; assetId: number; ip: string;
+  fingerprint: string | null; ticketSecret: string; identityPepper: string; requestKey?: string;
+}): IssueFreeDirectOutcome | null {
+  return lookupTicketReplay(createDb(getPool()), input.ticketSecret, input.requestKey,
+    freeReplayBinding(input.siteId, input.assetId,
+      hashVisitorIdentity(input.identityPepper, 'ip', input.ip),
+      input.fingerprint ? hashVisitorIdentity(input.identityPepper, 'fp', input.fingerprint) : null));
 }

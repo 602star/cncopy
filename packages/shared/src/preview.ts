@@ -15,37 +15,31 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const PREVIEW_TTL_MS = 60 * 60 * 1000; // 默认 1 小时
 
 /** 签发预览令牌:`<siteId>.<expiresAtMs>.<hmac-sha256 base64url>`。 */
-export function signPreviewToken(secret: string, siteId: number, expiresAt: number): string {
-  const data = `${siteId}.${expiresAt}`;
+export function signPreviewToken(secret: string, siteId: number, expiresAt: number, revisionId?: number): string {
+  const data = revisionId === undefined ? `${siteId}.${expiresAt}` : `${siteId}.${expiresAt}.${revisionId}`;
   const sig = createHmac('sha256', secret).update(data).digest('base64url');
   return `${data}.${sig}`;
 }
 
-/** 验证预览令牌:返回 siteId;签名不符 / 过期 / 格式非法返回 null(恒定时间比较)。 */
-export function previewSiteIdFromToken(
-  secret: string,
-  token: string,
-  now: number = Date.now(),
-): number | null {
+export function previewClaimsFromToken(secret: string, token: string, now = Date.now()):
+  { siteId: number; revisionId?: number } | null {
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const siteIdStr = parts[0] ?? '';
-  const expStr = parts[1] ?? '';
-  const sig = parts[2] ?? '';
-  if (!siteIdStr || !expStr || !sig) return null;
-
-  const siteId = Number(siteIdStr);
-  const expiresAt = Number(expStr);
-  if (!Number.isSafeInteger(siteId) || siteId <= 0) return null;
-  if (!Number.isFinite(expiresAt) || expiresAt < now) return null;
-
-  const expected = createHmac('sha256', secret)
-    .update(`${siteIdStr}.${expStr}`)
-    .digest('base64url');
-  const a = Buffer.from(sig);
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const siteId = Number(parts[0]);
+  const expiresAt = Number(parts[1]);
+  const revisionId = parts.length === 4 ? Number(parts[2]) : undefined;
+  if (!Number.isSafeInteger(siteId) || siteId <= 0 || !Number.isFinite(expiresAt) || expiresAt <= now ||
+    (revisionId !== undefined && (!Number.isSafeInteger(revisionId) || revisionId <= 0))) return null;
+  const data = parts.slice(0, -1).join('.');
+  const expected = createHmac('sha256', secret).update(data).digest('base64url');
+  const a = Buffer.from(parts.at(-1) ?? '');
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  return siteId;
+  return { siteId, ...(revisionId === undefined ? {} : { revisionId }) };
+}
+
+export function previewSiteIdFromToken(secret: string, token: string, now = Date.now()): number | null {
+  return previewClaimsFromToken(secret, token, now)?.siteId ?? null;
 }
 
 /** 开发环境默认预览密钥;生产必须注入 PREVIEW_SECRET(否则无法签发/验证)。 */

@@ -1,5 +1,7 @@
+import { headers } from 'next/headers';
+import { previewClaimsFromToken, previewSecretFromEnv } from '@cncopy/shared/preview';
 import { cache } from 'react';
-import { createDb, getSiteContentJson } from '@cncopy/db';
+import { createDb, getSiteContentJson, contentRevision } from '@cncopy/db';
 import { readSiteContentFile, parseSiteContent, type SiteContent } from '@cncopy/site-bundle';
 import { getPool } from './db';
 
@@ -42,6 +44,14 @@ const loadSiteContentCached = cache(async (siteId: number, slug: string): Promis
 export async function loadSiteContent(site: {
   id: number;
   slug: string;
-}): Promise<SiteContent> {
+}, publishedOnly = false): Promise<SiteContent> {
+  if (!publishedOnly) {
+    const token = (await headers()).get('x-cncopy-preview');
+    const claims = token ? previewClaimsFromToken(previewSecretFromEnv(), token) : null;
+    if (claims?.siteId === site.id && claims.revisionId) {
+      const revision = contentRevision(createDb(getPool()), site.id, claims.revisionId);
+      if (revision) return parseSiteContent(JSON.parse(revision.content_json));
+    }
+  }
   return loadSiteContentCached(site.id, site.slug);
 }
