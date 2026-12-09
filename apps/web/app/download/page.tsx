@@ -26,7 +26,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildSiteMetadata(site, { title: '下载', path: '/download' });
 }
 
-export default async function DownloadPage() {
+export default async function DownloadPage({ searchParams }: { searchParams: Promise<{ ref?: string }> }) {
+  const rawRef = (await searchParams).ref;
+  const sourceRef = typeof rawRef === 'string' && /^[a-z0-9][a-z0-9-]{0,127}$/.test(rawRef) ? rawRef : undefined;
   const site = await requirePrimarySite();
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
@@ -92,7 +94,7 @@ export default async function DownloadPage() {
             {panDists.map((d) => (
               <a
                 key={d.id}
-                href={`/go/pan/${d.id}`}
+                href={`/go/pan/${d.id}${sourceRef ? `?ref=${encodeURIComponent(sourceRef)}` : ''}`}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="inline-flex items-center whitespace-nowrap border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
@@ -116,6 +118,7 @@ export default async function DownloadPage() {
         </h2>
         {releases.length > 0 ? (
           <DownloadClient
+            sourceRef={sourceRef}
             releases={releases.map((r) => ({
               tag: r.tag,
               name: r.name,

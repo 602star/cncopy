@@ -170,17 +170,17 @@ function PostDownloadGuide({ asset, onClose }: { asset: AssetRow; onClose: () =>
 function OfficialLink({
   assetId,
   label,
-  ref,
+  sourceRef,
   onStart,
 }: {
   assetId: number;
   label: string;
-  ref?: string;
+  sourceRef?: string;
   onStart?: () => void;
 }) {
   const [pending, setPending] = useState(false);
-  const href = ref
-    ? `/go/github/${assetId}?ref=${encodeURIComponent(ref)}`
+  const href = sourceRef
+    ? `/go/github/${assetId}?ref=${encodeURIComponent(sourceRef)}`
     : `/go/github/${assetId}`;
 
   return (
@@ -211,7 +211,7 @@ export default function AssetList({
   downloadOrigin,
   purchaseUrl,
   freeDirect,
-  ref,
+  sourceRef,
 }: {
   assets: AssetRow[];
   githubVisibility: ProjectVisibility;
@@ -222,7 +222,7 @@ export default function AssetList({
   /** 可选：访客免费高速直链公开配置。 */
   freeDirect?: PublicFreeDirectConfig;
   /** SEO 归因来源(如教程 slug),透传到渠道下载链接 ?ref=。 */
-  ref?: string;
+  sourceRef?: string;
 }) {
   const [guideAsset, setGuideAsset] = useState<AssetRow | null>(null);
 
@@ -297,6 +297,7 @@ export default function AssetList({
 
               <div className="flex flex-wrap gap-2">
                 <RedeemDownload
+                  sourceRef={sourceRef}
                   assetId={asset.id}
                   downloadOrigin={downloadOrigin}
                   purchaseUrl={purchaseUrl}
@@ -306,7 +307,7 @@ export default function AssetList({
                   <OfficialLink
                     assetId={asset.id}
                     label={officialLabel}
-                    ref={ref}
+                    sourceRef={sourceRef}
                     onStart={() => setGuideAsset(asset)}
                   />
                 ) : null}

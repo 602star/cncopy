@@ -1,3 +1,4 @@
+import { parseStatsRange } from '@/lib/stats-range';
 import { NextResponse } from 'next/server';
 import { and, count, eq, gte, gt, or, sql } from '@cncopy/db';
 import {
@@ -23,17 +24,11 @@ function unauthorized(): NextResponse {
   return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 }
 
-/** 今天 00:00:00 本地时间对应的 Date(用于 SQL 比较) */
-function todayStart(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
 export async function GET(request: Request): Promise<NextResponse> {
   if (!(await isAuthenticated(request))) return unauthorized();
 
   const db = createDb(getPool());
-  const today = todayStart();
+  const today = parseStatsRange(new URLSearchParams('range=today')).from!;
 
   // ── 基础计数 ──
   const [projectCount, siteCount, releaseCount] = await Promise.all([

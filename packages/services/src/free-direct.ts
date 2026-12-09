@@ -1,3 +1,4 @@
+import { validConversionVisitId } from '@cncopy/db';
 import { issueTicketOnce, freeReplayBinding } from './ticket-replay';
 import { createHmac } from 'node:crypto';
 import {
@@ -158,6 +159,7 @@ export interface IssueFreeDirectInput {
   ipHash: string;
   ticketSecret: string;
   requestKey?: string;
+  conversionVisitId?: number | null;
   config: FreeDirectConfig;
   now?: Date;
   ttlMs?: number;
@@ -314,6 +316,7 @@ function issueFreeDirectTicketOnce(input: IssueFreeDirectInput): IssueFreeDirect
       .insert(downloadTickets)
       .values({
         token_hash: hashTicketToken(ticketSecret, token),
+        conversion_visit_id: validConversionVisitId(tx, siteId, input.conversionVisitId),
         code_id: null,
         site_id: siteId,
         asset_id: assetId,

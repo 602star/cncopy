@@ -149,6 +149,7 @@ export function issueFreeDirectForSite(input: {
   ticketSecret: string;
   identityPepper: string;
   requestKey?: string;
+  conversionVisitId?: number | null;
 }): IssueFreeDirectOutcome {
   return issueFreeDirectTicket({
     db: createDb(getPool()),
@@ -163,6 +164,7 @@ export function issueFreeDirectForSite(input: {
     ticketSecret: input.ticketSecret,
     config: input.config,
     requestKey: input.requestKey,
+    conversionVisitId: input.conversionVisitId,
   });
 }
 

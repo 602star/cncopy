@@ -1,3 +1,4 @@
+import { conversionAttribution } from './conversions';
 import { createHash } from 'node:crypto';
 import { createDb, downloadEvents } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
@@ -21,6 +22,7 @@ interface PendingEvent {
   channel: string;
   ip_hash: string;
   referrer: string | null;
+  conversion_visit_id?: number | null;
 }
 
 const buffer: PendingEvent[] = [];
@@ -118,6 +120,7 @@ export function recordRedirectEvent(input: {
       input.channel === 'pan' ? `pan:${input.provider ?? 'NONE'}` : input.channel,
     ip_hash: hashIp(clientIp(input.request)),
     referrer,
+    conversion_visit_id: conversionAttribution(input.request, input.siteId, input.ref),
   });
 }
 

@@ -241,15 +241,19 @@ export async function expireTickets(db: Db): Promise<MaintenanceResult> {
   }
 }
 
-/** 领取重放记录保留 24 小时，下载尝试保留 7 天。分批清理避免长写锁。 */
+/** 领取重放记录保留 24 小时；下载尝试与下载会话使用相同留存窗口。 */
 export async function pruneDownloadRecovery(db: Db): Promise<MaintenanceResult> {
   try {
     const now = nowUnix();
     const replays = db.run(sql`DELETE FROM ticket_issue_replays WHERE key_hash IN
       (SELECT key_hash FROM ticket_issue_replays WHERE expires_at < ${now} LIMIT 1000)`);
+    const retention = await downloadSessionRetentionDays(db);
     const attempts = db.run(sql`DELETE FROM download_attempts WHERE id IN
-      (SELECT id FROM download_attempts WHERE updated_at < ${now - 7 * 86400} LIMIT 1000)`);
-    const count = replays.changes + attempts.changes;
+      (SELECT id FROM download_attempts WHERE updated_at < ${now - retention * 86400} LIMIT 1000)`);
+    const eventRetention = await downloadEventRetentionDays(db);
+    const visits = db.run(sql`DELETE FROM conversion_visits WHERE id IN
+      (SELECT id FROM conversion_visits WHERE viewed_at < ${now - Math.max(retention, eventRetention) * 86400} LIMIT 1000)`);
+    const count = replays.changes + attempts.changes + visits.changes;
     return { task: 'prune-download-recovery', status: 'ok', message: `Pruned ${count} row(s)`, count };
   } catch (error) {
     return { task: 'prune-download-recovery', status: 'error', message: String(error) };

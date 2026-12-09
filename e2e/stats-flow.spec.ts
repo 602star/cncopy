@@ -18,12 +18,12 @@ test.describe('数据统计', () => {
 
     // --- 页面骨架 ---
     await expect(page.getByRole('heading', { name: '数据统计' })).toBeVisible({ timeout: 15_000 });
-    for (const label of ['下载会话', '独立访客', '完成下载', '发送字节', '缓存节省', '回源字节']) {
-      await expect(page.getByText(label, { exact: true })).toBeVisible();
+    for (const label of ['下载请求', '独立来源 IP', '请求成功', '发送字节', '缓存节省', '回源字节']) {
+      await expect(page.locator('p').filter({ hasText: new RegExp(`^${label}$`) })).toBeVisible();
     }
     // 长尾/分布区块(GeoIP 未配置时仍有标题与空态)。
-    for (const section of ['每日下载趋势', '下载结果分布', '下载健康指标', '渠道分布', '广告指标']) {
-      await expect(page.getByRole('heading', { name: section })).toBeVisible();
+    for (const section of ['每日下载请求趋势', '下载结果分布', '下载健康指标', '外部渠道跳转', '广告指标', '教程转化漏斗', '教程转化排行', '直链失败原因排行']) {
+      await expect(page.getByRole('heading', { name: section, exact: true })).toBeVisible();
     }
     // 广告指标四项:曝光 / 点击 / 可见 / 渲染。
     for (const metric of ['曝光', '点击', '可见', '渲染']) {
@@ -41,7 +41,7 @@ test.describe('数据统计', () => {
     expect(csvPath).toBeTruthy();
     const csv = (await import('node:fs')).readFileSync(csvPath as string, 'utf-8');
     expect(csv.startsWith('\uFEFF')).toBe(true);
-    for (const row of ['统计范围,', '指标,值', '下载总数,', '广告曝光,', '广告点击,', '下载结果,会话数']) {
+    for (const row of ['统计范围,', '指标,值', '下载请求总数,', '广告曝光,', '广告点击,', '下载结果,请求数']) {
       expect(csv, `CSV 应包含「${row}」`).toContain(row);
     }
 

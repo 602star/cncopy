@@ -10,6 +10,7 @@ import { CheckCircleIcon } from './icons';
 
 interface RedeemDownloadProps {
   assetId: number;
+  sourceRef?: string;
   /** 兑换码下载直链 origin(含协议),由服务端按 Host 解析,本地开发指向本地 gateway。 */
   downloadOrigin: string;
   /** 兑换码购买入口(外部平台),非空时在「无兑换码」态展示「去购买」引导。 */
@@ -80,6 +81,7 @@ async function copyText(text: string): Promise<void> {
  */
 export default function RedeemDownload({
   assetId,
+  sourceRef,
   downloadOrigin,
   purchaseUrl,
   freeDirect,
@@ -232,7 +234,7 @@ export default function RedeemDownload({
       const res = await fetch('/api/redeem', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': await issuanceKey(assetId, 'redeem', trimmed) },
-        body: JSON.stringify({ asset_id: assetId, code: trimmed }),
+        body: JSON.stringify({ asset_id: assetId, code: trimmed, ref: sourceRef }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ticket) {
@@ -275,6 +277,7 @@ export default function RedeemDownload({
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': await issuanceKey(assetId, 'free') },
         body: JSON.stringify({
           asset_id: assetId,
+          ref: sourceRef,
           ...(fp ? { fp } : {}),
           ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
         }),

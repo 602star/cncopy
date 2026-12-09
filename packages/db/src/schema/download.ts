@@ -1,4 +1,5 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { conversionVisits } from './conversions';
 import { sites } from './tenant';
 import { releaseAssets } from './releases';
 import { redeemCodes, downloadTickets } from './redeem';
@@ -47,6 +48,7 @@ export const downloadEvents = sqliteTable(
     site_id: integer('site_id', { mode: 'number' })
       .notNull()
       .references(() => sites.id),
+    conversion_visit_id: integer('conversion_visit_id').references(() => conversionVisits.id, { onDelete: 'set null' }),
     // 项目级网盘(PAN)跳转没有具体资产,故允许为空。
     asset_id: integer('asset_id', { mode: 'number' }).references(() => releaseAssets.id),
     channel: text('channel').notNull(),
@@ -63,6 +65,7 @@ export const downloadEvents = sqliteTable(
     index('download_events_site_created_idx').on(table.site_id, table.created_at),
     index('download_events_asset_created_idx').on(table.asset_id, table.created_at),
     index('download_events_created_idx').on(table.created_at),
+    index('download_events_conversion_idx').on(table.conversion_visit_id),
   ],
 );
 

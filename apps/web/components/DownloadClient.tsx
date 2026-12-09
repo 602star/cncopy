@@ -26,7 +26,7 @@ interface DownloadClientProps {
   /** 可选：访客免费高速直链公开配置。 */
   freeDirect?: PublicFreeDirectConfig;
   /** SEO 归因来源(如教程 slug)，透传到渠道下载链接 ?ref=，用于转化统计。 */
-  ref?: string;
+  sourceRef?: string;
 }
 
 type PlatformFilter = 'all' | 'windows' | 'macos' | 'linux' | 'android' | 'other';
@@ -81,7 +81,7 @@ export default function DownloadClient({
   downloadOrigin,
   purchaseUrl,
   freeDirect,
-  ref,
+  sourceRef,
 }: DownloadClientProps) {
   // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
   const defaultTag = releases.find((r) => !r.prerelease)?.tag ?? releases[0]?.tag ?? '';
@@ -94,7 +94,7 @@ export default function DownloadClient({
   const [autoApplied, setAutoApplied] = useState(false);
 
   // 从 URL ?tag= / ?ref= 读取：tag 用于定位版本，ref 用于 SEO 归因透传。
-  const [urlRef, setUrlRef] = useState<string | undefined>(ref);
+  const [urlRef, setUrlRef] = useState<string | undefined>(sourceRef);
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     const t = sp.get('tag');
@@ -324,7 +324,7 @@ export default function DownloadClient({
               downloadOrigin={downloadOrigin}
               purchaseUrl={purchaseUrl}
               freeDirect={freeDirect}
-              ref={urlRef}
+              sourceRef={urlRef}
             />
           </div>
 
@@ -349,7 +349,7 @@ export default function DownloadClient({
                     downloadOrigin={downloadOrigin}
                     purchaseUrl={purchaseUrl}
                     freeDirect={freeDirect}
-                    ref={urlRef}
+                    sourceRef={urlRef}
                   />
                 </div>
               ) : null}
@@ -363,7 +363,7 @@ export default function DownloadClient({
           downloadOrigin={downloadOrigin}
           purchaseUrl={purchaseUrl}
           freeDirect={freeDirect}
-          ref={urlRef}
+          sourceRef={urlRef}
         />
       )}
     </div>

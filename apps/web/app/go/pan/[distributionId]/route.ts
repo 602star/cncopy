@@ -1,3 +1,4 @@
+import { guideRef } from '@/lib/conversions';
 import { NextResponse } from 'next/server';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { getPanRedirect } from '@/lib/distributions';
@@ -33,7 +34,7 @@ export async function GET(
     return new NextResponse('not found', { status: 404, headers: NOINDEX });
   }
 
-  recordRedirectEvent({ siteId: site.id, assetId: resolved.assetId, channel: 'pan', provider: resolved.provider, request });
+  recordRedirectEvent({ siteId: site.id, assetId: resolved.assetId, channel: 'pan', provider: resolved.provider, request, ref: guideRef(new URL(request.url).searchParams.get('ref')) ?? undefined });
 
   return NextResponse.redirect(resolved.url, { status: 302, headers: NOINDEX });
 }

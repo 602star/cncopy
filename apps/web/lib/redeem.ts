@@ -20,6 +20,7 @@ export function redeemForSite(input: {
   assetId: number;
   code: string;
   requestKey?: string;
+  conversionVisitId?: number | null;
 }): RedeemOutcome | { kind: 'error'; code: 'UPSTREAM_UNAVAILABLE' } {
   const secrets = redeemSecrets();
   if (!secrets) return { kind: 'error', code: 'UPSTREAM_UNAVAILABLE' };
@@ -33,5 +34,6 @@ export function redeemForSite(input: {
     codePepper: secrets.pepper,
     ticketSecret: secrets.ticketSecret,
     requestKey: input.requestKey,
+    conversionVisitId: input.conversionVisitId,
   });
 }

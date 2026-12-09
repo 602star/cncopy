@@ -1,3 +1,4 @@
+import { conversionAttribution } from '@/lib/conversions';
 import { TicketReplayConflict } from '@cncopy/services';
 import { NextResponse } from 'next/server';
 import { ErrorCode } from '@cncopy/shared';
@@ -58,6 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const body = (await request.json().catch(() => null)) as {
       asset_id?: unknown;
+      ref?: unknown;
       fp?: unknown;
       turnstile_token?: unknown;
     } | null;
@@ -136,6 +138,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       ticketSecret: secrets.ticketSecret,
       identityPepper: secrets.identityPepper,
       requestKey,
+      conversionVisitId: conversionAttribution(request, site.id, body?.ref),
     });
 
     const attachVisitorCookie = (res: NextResponse) => {

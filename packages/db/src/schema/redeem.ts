@@ -1,5 +1,6 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { RedeemScopeType, TicketStatus } from '@cncopy/shared';
+import { conversionVisits } from './conversions';
 import { sites } from './tenant';
 import { releaseAssets } from './releases';
 
@@ -44,6 +45,7 @@ export const downloadTickets = sqliteTable(
   {
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
     token_hash: text('token_hash').notNull(),
+    conversion_visit_id: integer('conversion_visit_id').references(() => conversionVisits.id, { onDelete: 'set null' }),
     // 兑换码签发时指向 redeem_codes.id；免费高速直链签发时为 NULL。
     code_id: integer('code_id', { mode: 'number' }).references(() => redeemCodes.id),
     site_id: integer('site_id', { mode: 'number' })
@@ -63,6 +65,8 @@ export const downloadTickets = sqliteTable(
     index('download_tickets_expires_idx').on(table.expires_at),
     index('download_tickets_status_expires_idx').on(table.status, table.expires_at),
     index('download_tickets_asset_idx').on(table.asset_id),
+    index('download_tickets_conversion_idx').on(table.conversion_visit_id),
+    index('download_tickets_site_created_idx').on(table.site_id, table.created_at),
   ],
 );
 

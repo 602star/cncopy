@@ -1,0 +1,294 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createConnection,
+  createDb,
+  migrationsFolder,
+  projects,
+  sites,
+  releases,
+  releaseAssets,
+  adCampaigns,
+  redeemBatches,
+  redeemCodes,
+  downloadTickets,
+  downloadSessions,
+} from '@cncopy/db';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseStatsRange, StatsRangeError } from './stats-range';
+import { readStats } from './stats';
+import { statsCsv } from './stats-csv';
+
+const now = new Date('2026-12-12T12:00:00Z');
+const start = Date.parse('2026-12-08T16:00:00Z') / 1000;
+const end = start + 86400;
+function fixture() {
+  const pool = createConnection(':memory:');
+  for (const file of readdirSync(migrationsFolder())
+    .filter((file) => file.endsWith('.sql'))
+    .sort()) {
+    pool.exec(readFileSync(path.join(migrationsFolder(), file), 'utf8'));
+  }
+  const db = createDb(pool);
+  db.insert(projects).values({ id: 1, key: 'stats', name: 'Stats' }).run();
+  db.insert(sites)
+    .values([
+      { id: 1, project_id: 1, domain: 'one.test' },
+      { id: 2, project_id: 1, domain: 'two.test' },
+    ])
+    .run();
+  db.insert(releases).values({ id: 1, project_id: 1, tag: 'v1' }).run();
+  db.insert(releaseAssets)
+    .values({
+      id: 1,
+      release_id: 1,
+      project_id: 1,
+      name: 'app.exe',
+      size: 100,
+      browser_download_url: 'https://example.com/app.exe',
+    })
+    .run();
+  db.insert(adCampaigns).values({ id: 1, name: 'ads', creative: {} }).run();
+  const visit = pool.prepare(
+    'INSERT INTO conversion_visits(id,site_id,visitor_hash,guide_slug,guide_title,viewed_at,clicked_at) VALUES(?,?,?, ?,?,?,?)',
+  );
+  const ticket = pool.prepare(
+    'INSERT INTO download_tickets(id,token_hash,site_id,asset_id,conversion_visit_id,created_at,expires_at) VALUES(?,?,?,1,?,?,?)',
+  );
+  const grant = pool.prepare(
+    'INSERT INTO free_quota_grants(site_id,asset_id,ticket_id,visitor_id_hash,ip_hash,created_at) VALUES(?,1,?,?,?,?)',
+  );
+  const attempt = pool.prepare(
+    'INSERT INTO download_attempts(id,ticket_id,state,is_range,bytes_sent,outcome,started_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+  );
+  return { pool, db, visit, ticket, grant, attempt };
+}
+const selected = () =>
+  parseStatsRange(new URLSearchParams('range=custom&from=2026-12-09&to=2026-12-09&site_id=1'), now);
+
+test('Shanghai day boundaries, inclusive end date and invalid inputs are independent of host TZ', () => {
+  const at = new Date('2026-12-09T04:00:00Z');
+  const today = parseStatsRange(new URLSearchParams('range=today'), at);
+  assert.equal(today.from?.toISOString(), '2026-12-08T16:00:00.000Z');
+  assert.equal(
+    parseStatsRange(new URLSearchParams('range=7d'), at).from?.toISOString(),
+    '2026-12-02T16:00:00.000Z',
+  );
+  assert.equal(selected().to.toISOString(), '2026-12-09T16:00:00.000Z');
+  for (const query of [
+    'range=invalid',
+    'range=all&site_id=no',
+    'range=all&site_id=0',
+    'range=custom&from=2026-02-30&to=2026-03-01',
+    'range=custom&from=2026-02-30T00:00:00Z&to=2026-03-01',
+    'range=custom&from=2026-12-10&to=2026-12-09',
+    'range=custom&from=2026-12-09T00:00:00&to=2026-12-10',
+    'range=custom&from=2026-12-09',
+  ]) {
+    assert.throws(() => parseStatsRange(new URLSearchParams(query), now), StatsRangeError, query);
+  }
+});
+
+test('site and upper/lower bounds apply to ads, redirects, daily trend and CSV scope', () => {
+  const { pool, db } = fixture();
+  try {
+    const ad = pool.prepare(
+      "INSERT INTO ad_events(site_id,campaign_id,slot_key,event_type,created_at) VALUES(?,1,'slot','rendered',?)",
+    );
+    for (const [site, time] of [
+      [1, start - 1],
+      [1, start],
+      [1, end - 1],
+      [1, end],
+      [2, start + 1],
+    ])
+      ad.run(site, time);
+    const event = pool.prepare(
+      "INSERT INTO download_events(site_id,channel,created_at) VALUES(?,'github',?)",
+    );
+    event.run(1, start);
+    event.run(1, end);
+    event.run(2, start);
+    const session = pool.prepare(
+      "INSERT INTO download_sessions(site_id,asset_id,started_at,completed_at,created_at,request_count,outcome) VALUES(1,1,?,?,?,1,'success')",
+    );
+    session.run(start, start, start);
+    session.run(end - 1, end - 1, end - 1);
+    session.run(end, end, end);
+    const result = readStats(db, selected());
+    assert.equal(result.ads.views, 2);
+    assert.equal(result.redirectChannels.find((row) => row.channel === 'github')?.count, 1);
+    assert.equal(result.downloads.total, 2);
+    assert.deepEqual(result.trend, [{ date: '2026-12-09', count: 2 }]);
+    assert.equal(readStats(db, { ...selected(), siteId: 2 }).ads.views, 1);
+    const csv = statsCsv(result, '=bad,"title"');
+    assert.ok(csv.startsWith('\uFEFF'));
+    assert.ok(csv.includes('时区,Asia/Shanghai'));
+    assert.ok(csv.includes('结束时间（不含）,2026-12-09T16:00:00.000Z'));
+    assert.ok(csv.includes('"\'=bad,""title"""'));
+  } finally {
+    pool.close();
+  }
+});
+
+test('funnel is a visit cohort, retries deduplicate, Range/zero-byte success do not count as a full file', () => {
+  const { pool, db, visit, ticket, grant, attempt } = fixture();
+  try {
+    visit.run(1, 1, 'v1', 'guide', '实用教程', start + 1, start + 2);
+    visit.run(2, 1, 'v2', 'guide', '实用教程', start + 1, start + 2);
+    visit.run(3, 1, 'v3', 'guide', '实用教程', start + 1, start + 2);
+    visit.run(4, 1, 'v4', 'guide', '实用教程', start + 1, null);
+    visit.run(5, 1, 'old', 'old-guide', '旧队列', start - 1, start + 1);
+    visit.run(6, 2, 'other', 'guide', '其他站点', start + 1, start + 2);
+    ticket.run(1, 't1', 1, 1, start + 3, start + 600);
+    ticket.run(2, 't2', 1, 1, start + 4, start + 600); // same visit: another ticket must not increase people
+    ticket.run(3, 't3', 1, 2, start + 3, start + 600);
+    ticket.run(4, 't4', 1, null, start + 3, start + 600); // expired unused
+    ticket.run(5, 't5', 1, null, end - 10, end + 600); // still valid at observation end
+    ticket.run(6, 'old-ticket', 1, 5, start + 3, start + 600);
+    ticket.run(7, 'other-ticket', 2, 6, start + 3, start + 600);
+    ticket.run(8, 'zero-byte', 1, 3, start + 3, start + 600);
+    for (const id of [1, 3, 4, 5])
+      grant.run(1, id, `visitor-${id}`, 'ip', id === 5 ? end - 10 : start + 3);
+    attempt.run('full', 1, 'ended', 0, 100, 'success', start + 5, start + 6);
+    attempt.run('retry', 2, 'ended', 0, 100, 'success', start + 6, start + 7);
+    attempt.run('range', 3, 'ended', 1, 50, 'success', start + 5, start + 6);
+    attempt.run('old-full', 6, 'ended', 0, 100, 'success', start + 5, start + 6);
+    attempt.run('other-full', 7, 'ended', 0, 100, 'success', start + 5, start + 6);
+    attempt.run('not-modified', 8, 'ended', 0, 0, 'success', start + 5, start + 6);
+    pool
+      .prepare(
+        "INSERT INTO download_events(site_id,channel,conversion_visit_id,created_at) VALUES(1,'github',4,?)",
+      )
+      .run(start + 7);
+    const result = readStats(db, selected());
+    assert.deepEqual(result.conversions.funnel, {
+      visits: 4,
+      clicked: 3,
+      issued: 3,
+      started: 3,
+      succeeded: 1,
+      github: 0,
+      pan: 0,
+    });
+    assert.equal(result.conversions.guides.length, 1);
+    assert.equal(result.conversions.guides[0]?.conversionRate, 0.25);
+    assert.equal(result.conversions.freeDirect.issued, 4);
+    assert.equal(result.conversions.freeDirect.started, 2);
+    assert.equal(result.conversions.freeDirect.succeeded, 1);
+    assert.equal(result.conversions.freeDirect.expiredUnused, 1);
+    assert.equal(result.conversions.freeDirect.pendingUnused, 1);
+    assert.equal(result.conversions.freeDirect.unusedRate, 1 / 3);
+    // External jump only counts when linked to an actual click; it cannot raise the direct-success stage.
+    pool.prepare('UPDATE conversion_visits SET clicked_at=? WHERE id=4').run(start + 2);
+    const external = readStats(db, selected()).conversions.funnel;
+    assert.equal(external.github, 1);
+    assert.equal(external.succeeded, 1);
+  } finally {
+    pool.close();
+  }
+});
+
+test('failure ranking deduplicates gateway/session records, respects observation end, and retention can detach attribution', () => {
+  const { pool, db, visit, ticket, attempt } = fixture();
+  try {
+    visit.run(1, 1, 'v', 'guide', '教程', start, start + 1);
+    ticket.run(1, 't', 1, 1, start + 2, start + 600);
+    attempt.run('failed', 1, 'failed', 0, 0, 'UPSTREAM_ERROR', start + 3, start + 4);
+    pool
+      .prepare(
+        "INSERT INTO download_sessions(site_id,asset_id,ticket_id,request_count,range_count,outcome,started_at,completed_at,created_at) VALUES(1,1,1,1,0,'UPSTREAM_ERROR',?,?,?)",
+      )
+      .run(start + 3, start + 4, start + 4);
+    attempt.run('later', 1, 'failed', 0, 0, 'CLIENT_ABORT', end + 1, end + 2);
+    assert.deepEqual(readStats(db, selected()).conversions.failures, [
+      { reason: 'UPSTREAM_ERROR', count: 1 },
+    ]);
+    pool.prepare('DELETE FROM conversion_visits WHERE id=1').run();
+    assert.equal(
+      (
+        pool.prepare('SELECT conversion_visit_id FROM download_tickets WHERE id=1').get() as {
+          conversion_visit_id: null;
+        }
+      ).conversion_visit_id,
+      null,
+    );
+  } finally {
+    pool.close();
+  }
+});
+
+test('redemption channel metrics use the selected issuance cohort and cannot include later redemptions', () => {
+  const { pool, db } = fixture();
+  try {
+    db.insert(redeemBatches)
+      .values({ id: 1, name: '渠道', quantity: 2, sales_channel: '渠道A' })
+      .run();
+    db.insert(redeemCodes)
+      .values([
+        {
+          id: 1,
+          site_id: 1,
+          code_hash: 'one',
+          code_prefix: 'ONE',
+          batch_id: 1,
+          used_count: 2,
+          created_at: new Date(start * 1000),
+        },
+        {
+          id: 2,
+          site_id: 1,
+          code_hash: 'old',
+          code_prefix: 'OLD',
+          batch_id: 1,
+          used_count: 1,
+          created_at: new Date((start - 1) * 1000),
+        },
+      ])
+      .run();
+    db.insert(downloadTickets)
+      .values([
+        {
+          id: 1,
+          token_hash: 'before-end',
+          site_id: 1,
+          asset_id: 1,
+          code_id: 1,
+          created_at: new Date((start + 10) * 1000),
+          expires_at: new Date((end + 100) * 1000),
+        },
+        {
+          id: 2,
+          token_hash: 'after-end',
+          site_id: 1,
+          asset_id: 1,
+          code_id: 1,
+          created_at: new Date((end + 10) * 1000),
+          expires_at: new Date((end + 100) * 1000),
+        },
+      ])
+      .run();
+    db.insert(downloadSessions)
+      .values({
+        site_id: 1,
+        asset_id: 1,
+        ticket_id: 1,
+        code_id: 1,
+        request_count: 1,
+        bytes_sent: 100,
+        outcome: 'success',
+        started_at: new Date((start + 20) * 1000),
+        completed_at: new Date((start + 21) * 1000),
+        created_at: new Date((start + 21) * 1000),
+      })
+      .run();
+    const channel = readStats(db, selected()).redeemChannels[0]!;
+    assert.equal(channel.totalCodes, 1);
+    assert.equal(channel.redeemedCodes, 1);
+    assert.equal(channel.totalUses, 1);
+    assert.equal(channel.avgBytesPerRedeemed, 100);
+  } finally {
+    pool.close();
+  }
+});

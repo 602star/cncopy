@@ -12,6 +12,7 @@
 |------|------|------|
 | GET | `/api/health` | 健康检查（db 状态） |
 | GET | `/api/site` | 当前 Host 的站点基础数据（Host 解析 + 多租户） |
+| POST | `/api/conversions/visit` | 记录本站已发布教程的匿名浏览会话（30 分钟去重；预览不采集） |
 | GET | `/api/search` | 站内搜索（固定窗口限流 + 结果缓存） |
 | GET | `/sitemap.xml` | 站点地图（可索引 release / 长尾文章） |
 | GET | `/robots.txt` | 爬虫规则 |
@@ -25,6 +26,7 @@
 | POST | `/api/redeem` | 兑换码 → 下载 Ticket；支持 `Idempotency-Key` 防重复核销 |
 | POST | `/api/free-ticket` | 免费领取直链；支持 `Idempotency-Key` 防重复扣配额 |
 | POST | `/api/download/status` | `{ticket, asset_id}` 查询凭证余量与下载请求状态，不扣额度 |
+| GET | `/go/download?ref=<slug>` | 记录已知教程会话的下载入口点击并跳转到本站下载页 |
 | GET | `/go/github/[assetId]` | GitHub 官方渠道跳转（记录事件 + 302） |
 | GET | `/go/pan/[distributionId]` | 网盘（PAN）渠道跳转（防开放重定向 / 跨租户） |
 | GET | `/go/ad/[placementId]` | 广告点击跳转（记录 click + 302） |
@@ -163,3 +165,23 @@
 - 新客户端为每次领取生成随机 `Idempotency-Key`，网络重试复用此键。服务端事务中同时完成核销与加密响应记录，24 小时后清理；绑定不同站点、资产或领取参数时返回 `IDEMPOTENCY_CONFLICT`，过期凭证返回 `ISSUANCE_EXPIRED`，显式重新领取需换键。
 - `/api/download/status` 返回 `valid/reason/expires_at/remaining_requests/state/outcome/is_range` 等字段。状态为 `ready/preparing/transferring/ended/failed/unknown`。这是服务端请求状态，不代表浏览器已保存完整文件；Range 请求单独标记。网关状态写入失败不影响文件传输，失去心跳显示 unknown。
 - 当前标签页用 sessionStorage 恢复未过期凭证，恢复前重新校验站点、资产与余量；不保存明文兑换码。状态查询与 HEAD 探测不计作下载会话。
+
+
+## 统计与转化口径（2026-12-09）
+
+`GET /api/stats?range=today|7d|30d|all|custom&site_id=<id>&from=<date>&to=<date>`：
+
+- 所有指标应用所选站点和同一时间窗口，广告事件也按 `site_id` 过滤。非法范围、站点编号或日期返回 400，不回退成全站统计。
+- `today/7d/30d` 使用上海自然日，近 7/30 天包含今日；`all` 查询全部留存数据。自定义范围必须同时提供 `from/to`。`YYYY-MM-DD` 按上海时区解释，结束日期包含当天；ISO 时间必须包含 `Z` 或明确时区，作为精确边界。
+- 返回 `scope.{from,to,timezone,siteId,range}`，查询为 `[from,to)`，截止当前可观察的秒。趋势分组使用上海日期。返回私有、禁止缓存的响应；CSV 使用相同响应快照，包含范围、时区和转化分析。
+- 既有 `downloads/outcomes/trend` 是服务端记录的**请求级**统计，重试和 Range 会产生多个请求；`completed` 保留兼容键，表示请求成功。`uniqueVisitors` 保留兼容键，实际为去重来源 IP，不等同于独立用户。
+- `conversions.funnel` 以所选时间内首次访问教程的会话为队列，按本站、匿名浏览会话、教程去重。阶段为 `visits/clicked/issued/started/succeeded`，后续行为只观察至窗口结束。领取按 Ticket 关联服务端核销，重放不改写原归因；重试和 Range 不增加阶段人数。
+- 整文件请求成功要求已知正文件大小、非 Range、服务端成功且发送字节不少于文件大小。HEAD、零字节响应和单个分段成功不算整文件完成；也不宣称浏览器已保存文件。
+- `conversions.guides` 按整文件成功会话数排序，最多 20 篇，访问不足 10 个会话标记样本少；保留访问时的教程标题。GitHub/网盘另计跳转会话，不计入直链成功。
+- `conversions.freeDirect` 按所选时间内领取的链接去重。`expiredUnused` 为截至期末已过期且未发起请求；`pendingUnused` 为仍有效且未发起；`unusedRate=expiredUnused/settled`，只对已过期链接计算，无到期样本时返回 null。
+- `conversions.failures` 按窗口内发起并已确认失败的请求汇总，下载尝试与旧版会话回退去重，保留重试的请求级失败次数。
+- 兑换码渠道按本期发行的码统计截至期末已发生的核销，不用生命周期 `used_count` 回填历史范围；选择站点时核销和流量也限定该站点。该表是发行渠道表现，不是财务 ROI。
+
+教程访问由页面实际挂载后上报，仅接受本站已发布教程；普通预取、预览和已识别的爬虫不计入。服务器签发 30 分钟匿名会话 Cookie，数据库只保留按站点 HMAC 的会话摘要，不保存原始 Cookie。统计连接的锁等待设为 50ms，采集或归因失败不阻断页面跳转和下载。漏斗从新版开始采集，历史数据不补造。
+
+迁移 `0022` 增加 `conversion_visits`、Ticket/渠道事件的归因引用和索引。下载尝试留存与下载会话设置对齐；教程会话保留到下载会话和事件两者中更长的留存窗口，清理时将旧归因引用置空。

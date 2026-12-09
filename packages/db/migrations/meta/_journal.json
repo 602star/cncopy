@@ -155,6 +155,13 @@
       "when": 1796823391422,
       "tag": "0021_clear_hardball",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796824385257,
+      "tag": "0022_talented_puck",
+      "breakpoints": true
     }
   ]
 }

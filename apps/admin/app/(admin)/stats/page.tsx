@@ -1,5 +1,9 @@
 'use client';
 
+import ConversionAnalytics from '@/components/ConversionAnalytics';
+import type { readStats } from '@/lib/stats';
+import { statsCsv } from '@/lib/stats-csv';
+
 import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
@@ -16,51 +20,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Badge, Button, Card, Select, Skeleton } from '@cncopy/ui';
+import { Badge, Button, Card, Select, Skeleton, Input } from '@cncopy/ui';
 import { apiGet } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import { SegmentedControl } from '../_components/SegmentedControl';
 
-interface TrendRow { date: string; count: number; }
-interface ChannelRow { channel: string; count: number; }
-interface CacheModeRow { cache_mode: string | null; count: number; }
-interface TopAssetRow { asset_id: number; name: string; count: number; }
-interface OutcomeRow { outcome: string | null; count: number; }
-interface DeviceRow { user_agent_class: string | null; count: number; }
-interface CountryRow { country: string | null; count: number; }
-interface CityRow { city: string | null; count: number; }
-interface AsnOrgRow { asn_org: string | null; count: number; }
-interface ReferrerRow { referrer: string | null; count: number; }
-
-interface RedeemChannelRow {
-  channel: string;
-  totalCodes: number;
-  redeemedCodes: number;
-  totalUses: number;
-  redeemRate: number;
-  bytesSent: number;
-  avgBytesPerRedeemed: number;
-}
-
-interface StatsData {
-  downloads: { total: number; completed: number; bytesSent: number; originBytes: number; cacheHitBytes: number; uniqueVisitors: number };
-  trend: TrendRow[];
-  outcomes: OutcomeRow[];
-  resume: { total: number; resumed: number };
-  redeem: { total: number; viaCode: number };
-  redeemChannels?: RedeemChannelRow[];
-  freeDirect?: { grants: number; uniqueVisitors: number };
-  deviceTypes: DeviceRow[];
-  countries: CountryRow[];
-  cities: CityRow[];
-  asnOrgs: AsnOrgRow[];
-  referrers: ReferrerRow[];
-  ads: { total: number; views: number; clicks: number; viewable: number; rendered: number };
-  redirectChannels: ChannelRow[];
-  cacheModes: CacheModeRow[];
-  hitRate: { total: number; hits: number };
-  topAssets: TopAssetRow[];
-}
+type StatsData = ReturnType<typeof readStats>;
 
 interface SiteOption { id: number; domain: string; name_zh: string | null; }
 
@@ -69,10 +34,14 @@ const RANGES = [
   { value: '7d', label: '近 7 天' },
   { value: '30d', label: '近 30 天' },
   { value: 'all', label: '全部' },
+  { value: 'custom', label: '自定义' },
 ];
 
 const CHANNEL_LABEL: Record<string, string> = {
-  github: 'GitHub 直链',
+  github: 'GitHub 跳转',
+  free_direct: '免费直链领取',
+  direct: '直链请求',
+  free_direct_fail: '免费领取失败',
   pan: '网盘',
   redeem_success: '兑换成功',
   redeem_fail: '兑换失败',
@@ -98,6 +67,7 @@ function mainChannelOf(raw: string): string {
   if (raw.startsWith('pan:')) return 'pan';
   if (raw.startsWith('redeem_success')) return 'redeem_success';
   if (raw.startsWith('redeem_fail')) return 'redeem_fail';
+  if (raw.startsWith('free_direct_fail')) return 'free_direct_fail';
   return raw;
 }
 
@@ -111,7 +81,7 @@ const CACHE_LABEL: Record<string, string> = {
 
 /** 下载结果 outcome → 中文(与 gateway 取值一致)。 */
 const OUTCOME_LABEL: Record<string, string> = {
-  success: '成功',
+  success: '请求成功',
   CLIENT_ABORT: '客户端中断',
   UPSTREAM_ERROR: '上游错误',
   DIGEST_FAIL: '校验失败',
@@ -140,72 +110,13 @@ function formatBytes(n: number): string {
   return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
-function exportCsv(data: StatsData, sites: SiteOption[], siteId: string) {
-  const siteLabel = sites.find((s) => String(s.id) === siteId)?.domain ?? '全部站点';
-  const lines: string[] = [];
-  lines.push(`统计范围,${siteLabel}`);
-  lines.push('指标,值');
-  lines.push(`下载总数,${data.downloads.total}`);
-  lines.push(`独立访客,${data.downloads.uniqueVisitors}`);
-  lines.push(`完成下载,${data.downloads.completed}`);
-  lines.push(`发送字节,${data.downloads.bytesSent}`);
-  lines.push(`缓存节省字节,${data.downloads.cacheHitBytes}`);
-  lines.push(`回源字节,${data.downloads.originBytes}`);
-  lines.push(`完成率,${data.downloads.total ? ((data.downloads.completed / data.downloads.total) * 100).toFixed(1) : '0.0'}%`);
-  lines.push(`断点续传使用率,${data.resume.total ? ((data.resume.resumed / data.resume.total) * 100).toFixed(1) : '0.0'}%`);
-  lines.push(`兑换码下载转化率,${data.redeem.total ? ((data.redeem.viaCode / data.redeem.total) * 100).toFixed(1) : '0.0'}%`);
-  lines.push(`广告曝光,${data.ads.views}`);
-  lines.push(`广告点击,${data.ads.clicks}`);
-  lines.push('');
-  lines.push('下载结果,会话数');
-  for (const o of data.outcomes) lines.push(`${OUTCOME_LABEL[o.outcome ?? ''] ?? o.outcome ?? '未知'},${o.count}`);
-  lines.push('');
-  lines.push('设备类型,会话数');
-  for (const d of data.deviceTypes) lines.push(`${UA_LABEL[d.user_agent_class ?? ''] ?? d.user_agent_class ?? '未知'},${d.count}`);
-  lines.push('');
-  lines.push('国家/地区,会话数');
-  for (const c of data.countries) lines.push(`${c.country ?? '未知'},${c.count}`);
-  lines.push('');
-  lines.push('城市,会话数');
-  for (const c of data.cities) lines.push(`${c.city ?? '未知'},${c.count}`);
-  lines.push('');
-  lines.push('运营商/ASN,会话数');
-  for (const a of data.asnOrgs) lines.push(`${a.asn_org ?? '未知'},${a.count}`);
-  lines.push('');
-  lines.push('来源域名,次数');
-  for (const r of data.referrers) lines.push(`${r.referrer ?? '未知'},${r.count}`);
-  lines.push('');
-  lines.push('日期,下载量');
-  for (const t of data.trend) lines.push(`${t.date},${t.count}`);
-  lines.push('');
-  lines.push('渠道,次数');
-  const channelMap = new Map<string, number>();
-  for (const c of data.redirectChannels) {
-    const main = mainChannelOf(c.channel);
-    channelMap.set(main, (channelMap.get(main) ?? 0) + c.count);
-  }
-  for (const [channel, count] of channelMap) lines.push(`${CHANNEL_LABEL[channel] ?? channel},${count}`);
-  lines.push('');
-  lines.push('网盘供应商,跳转次数');
-  const panMap = new Map<string, number>();
-  for (const c of data.redirectChannels) {
-    if (!c.channel.startsWith('pan:')) continue;
-    const provider = c.channel.slice(4);
-    panMap.set(provider, (panMap.get(provider) ?? 0) + c.count);
-  }
-  for (const [provider, count] of [...panMap.entries()].sort((a, b) => b[1] - a[1])) {
-    lines.push(`${PAN_LABEL[provider] ?? provider},${count}`);
-  }
-  for (const m of data.cacheModes) lines.push(`直链-${CACHE_LABEL[m.cache_mode ?? ''] ?? m.cache_mode ?? '未知'},${m.count}`);
-  lines.push('');
-  lines.push('Top 资产,下载量');
-  for (const a of data.topAssets) lines.push(`"${a.name}",${a.count}`);
-
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+function exportCsv(data: StatsData, sites: SiteOption[]) {
+  const siteLabel = sites.find((s) => s.id === data.scope.siteId)?.domain ?? (data.scope.siteId === null ? '全部站点' : `站点 #${data.scope.siteId}`);
+  const blob = new Blob([statsCsv(data, siteLabel)], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `stats-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `stats-${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -216,6 +127,10 @@ export default function StatsPage() {
   const [sites, setSites] = useState<SiteOption[]>([]);
   const [data, setData] = useState<StatsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [customFrom, setCustomFrom] = useState(() => new Date(Date.now() - 6 * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }));
+  const [customTo, setCustomTo] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }));
 
   useEffect(() => {
     apiGet<{ sites: SiteOption[] }>('/api/sites', { toast: false })
@@ -226,25 +141,29 @@ export default function StatsPage() {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError(null);
+    setData(null);
     const params = new URLSearchParams({ range });
     if (siteId) params.set('site_id', siteId);
+    if (range === 'custom') { params.set('from', customFrom); params.set('to', customTo); }
     apiGet<StatsData>(`/api/stats?${params.toString()}`, { toast: false })
       .then((d) => {
         if (active) setData(d);
       })
-      .catch(() => {})
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : '统计数据加载失败'); })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [range, siteId]);
+  }, [range, siteId, customFrom, customTo, reload]);
 
   // 主渠道分布:将 pan:QUARK 等细分归并为「网盘」,redeem_fail:* 归并为「兑换失败」。
   const channelData = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of data?.redirectChannels ?? []) {
+      if (c.channel !== 'github' && c.channel !== 'pan' && !c.channel.startsWith('pan:')) continue;
       const main = mainChannelOf(c.channel);
       map.set(main, (map.get(main) ?? 0) + c.count);
     }
@@ -336,7 +255,7 @@ export default function StatsPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="数据统计"
-        description="下载 / 广告 / 渠道分布指标"
+        description="上海时区 · 下载请求、教程转化、领取后行为与广告指标"
         actions={
           <>
             <SegmentedControl
@@ -345,12 +264,14 @@ export default function StatsPage() {
               onChange={setRange}
             />
             <Select value={siteId} onChange={(e) => setSiteId(e.target.value)} options={[{ value: '', label: '全部站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain}` }))]} />
-            <Button variant="secondary" onClick={() => data && exportCsv(data, sites, siteId)}>导出 CSV</Button>
+            <Button variant="secondary" disabled={loading || !data || !!error} onClick={() => data && exportCsv(data, sites)}>导出 CSV</Button>
           </>
         }
       />
 
-      {loading || !data ? (
+      {range === 'custom' && <Card className="mb-4"><div className="flex flex-wrap items-end gap-4"><Input type="date" label="开始日期（上海）" value={customFrom} onChange={event => setCustomFrom(event.target.value)} /><Input type="date" label="结束日期（包含当天）" value={customTo} onChange={event => setCustomTo(event.target.value)} /></div></Card>}
+      {data && <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">统计时区：Asia/Shanghai（UTC+8）；近 7 / 30 天均含今日。{data.scope.from ? `起始 ${new Date(data.scope.from).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}` : '全部留存数据'}，截至 {new Date(data.scope.to).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}。</p>}
+      {error ? <Card><p role="alert">{error}</p><Button className="mt-3" onClick={() => setReload(value => value + 1)}>重试加载统计</Button></Card> : loading || !data ? (
         <div className="space-y-4" aria-busy="true">
           <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
             {Array.from({ length: 6 }).map((_, i) => (<Card key={i}><Skeleton variant="text" width="4rem" /><Skeleton variant="title" width="3rem" height="1.75rem" /></Card>))}
@@ -359,19 +280,21 @@ export default function StatsPage() {
         </div>
       ) : (
         <>
+          <ConversionAnalytics data={data.conversions} siteNames={Object.fromEntries(sites.map(site => [site.id, site.domain]))} />
           {/* 下载总览 */}
           <div className="mb-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            <Card><p className="text-sm text-[var(--color-muted-foreground)]">下载会话</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{data.downloads.total}</p></Card>
-            <Card><p className="text-sm text-[var(--color-muted-foreground)]">独立访客</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{data.downloads.uniqueVisitors}</p></Card>
-            <Card><p className="text-sm text-[var(--color-muted-foreground)]">完成下载</p><p className="mt-1 text-2xl font-bold text-[var(--color-success)]">{data.downloads.completed}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">下载请求</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{data.downloads.total}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">独立来源 IP</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{data.downloads.uniqueVisitors}</p></Card>
+            <Card><p className="text-sm text-[var(--color-muted-foreground)]">请求成功</p><p className="mt-1 text-2xl font-bold text-[var(--color-success)]">{data.downloads.completed}</p></Card>
             <Card><p className="text-sm text-[var(--color-muted-foreground)]">发送字节</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{formatBytes(data.downloads.bytesSent)}</p></Card>
             <Card><p className="text-sm text-[var(--color-muted-foreground)]">缓存节省</p><p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">{formatBytes(data.downloads.cacheHitBytes)}</p></Card>
             <Card><p className="text-sm text-[var(--color-muted-foreground)]">回源字节</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{formatBytes(data.downloads.originBytes)}</p></Card>
           </div>
 
+          <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">以下为请求级汇总，重试和 Range 会产生多个请求；独立来源 IP 不等同于独立用户，请求成功不等同于整文件已保存。</p>
           {/* 趋势图 */}
           <Card className="mb-6">
-            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">每日下载趋势</h2>
+            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">每日下载请求趋势</h2>
             {data.trend.length === 0 ? (
               <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
             ) : (
@@ -387,7 +310,7 @@ export default function StatsPage() {
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(d: string) => d.slice(5)} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={36} />
                   <Tooltip />
-                  <Area type="monotone" dataKey="count" name="下载量" stroke="#2563eb" fill="url(#trendFill)" />
+                  <Area type="monotone" dataKey="count" name="请求数" stroke="#2563eb" fill="url(#trendFill)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -406,7 +329,7 @@ export default function StatsPage() {
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={80} />
                     <Tooltip />
-                    <Bar dataKey="value" name="会话数" fill="#10b981" radius={[0, 4, 4, 0]}>
+                    <Bar dataKey="value" name="请求数" fill="#10b981" radius={[0, 4, 4, 0]}>
                       {outcomeData.map((_, i) => (
                         <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                       ))}
@@ -421,7 +344,7 @@ export default function StatsPage() {
               <div className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-[var(--color-muted-foreground)]">完成率</span>
+                    <span className="text-[var(--color-muted-foreground)]">请求成功率</span>
                     <span className="font-semibold text-[var(--color-foreground)]">{data.downloads.total ? ((data.downloads.completed / data.downloads.total) * 100).toFixed(1) : '0.0'}%</span>
                   </div>
                   <div className="mt-1 h-2 rounded-full bg-[var(--color-background)]">
@@ -439,7 +362,7 @@ export default function StatsPage() {
                 </div>
                 <div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-[var(--color-muted-foreground)]">兑换码下载转化</span>
+                    <span className="text-[var(--color-muted-foreground)]">兑换码请求占比</span>
                     <span className="font-semibold text-[var(--color-foreground)]">{data.redeem.total ? ((data.redeem.viaCode / data.redeem.total) * 100).toFixed(1) : '0.0'}%</span>
                   </div>
                   <div className="mt-1 h-2 rounded-full bg-[var(--color-background)]">
@@ -447,7 +370,7 @@ export default function StatsPage() {
                   </div>
                 </div>
                 <p className="border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-muted-foreground)]">
-                  完成 {data.downloads.completed}/{data.downloads.total} · 续传 {data.resume.resumed}/{data.resume.total} · 兑换下载 {data.redeem.viaCode}/{data.redeem.total}
+                  请求成功 {data.downloads.completed}/{data.downloads.total} · 续传 {data.resume.resumed}/{data.resume.total} · 兑换下载 {data.redeem.viaCode}/{data.redeem.total}
                 </p>
               </div>
             </Card>
@@ -456,7 +379,7 @@ export default function StatsPage() {
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             {/* 渠道分布 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">渠道分布</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">外部渠道跳转</h2>
               {channelData.length === 0 ? (
                 <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
@@ -534,7 +457,7 @@ export default function StatsPage() {
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={48} />
                     <Tooltip />
-                    <Bar dataKey="value" name="会话数" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="value" name="请求数" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -556,7 +479,7 @@ export default function StatsPage() {
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={96} />
                     <Tooltip />
-                    <Bar dataKey="value" name="会话数" fill="#ec4899" radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="value" name="请求数" fill="#ec4899" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -575,7 +498,7 @@ export default function StatsPage() {
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={120} />
                     <Tooltip />
-                    <Bar dataKey="value" name="会话数" fill="#f59e0b" radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="value" name="请求数" fill="#f59e0b" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -607,7 +530,7 @@ export default function StatsPage() {
 
             {/* 来源域名 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">来源域名</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">来源页面</h2>
               {referrerData.length === 0 ? (
                 <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据</p>
               ) : (
@@ -665,9 +588,10 @@ export default function StatsPage() {
 
             {/* 兑换码渠道 ROI */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">兑换码渠道 ROI</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">兑换码发行渠道表现</h2>
+              <p className="mb-3 text-xs text-[var(--color-muted-foreground)]">按所选时间内发行的兑换码统计截至期末的核销与流量，不代表财务收益率。</p>
               {!data.redeemChannels || data.redeemChannels.length === 0 ? (
-                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无兑换码批次数据</p>
+                <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">所选时间内暂无发行的兑换码</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -702,18 +626,18 @@ export default function StatsPage() {
 
             {/* 免费高速直链与转化漏斗 */}
             <Card>
-              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">免费直链体验与转化</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">领取与渠道概览</h2>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <p className="text-xs text-[var(--color-muted-foreground)]">免费直链领取</p>
                   <p className="text-xl font-bold text-[var(--color-foreground)]">{data.freeDirect?.grants ?? 0}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-[var(--color-muted-foreground)]">独立体验访客</p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">体验浏览器</p>
                   <p className="text-xl font-bold text-[var(--color-foreground)]">{data.freeDirect?.uniqueVisitors ?? 0}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-[var(--color-muted-foreground)]">兑换码下载会话</p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">兑换码请求数</p>
                   <p className="text-xl font-bold text-[var(--color-foreground)]">{data.redeem.viaCode}</p>
                 </div>
                 <div>

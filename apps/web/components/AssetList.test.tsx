@@ -62,7 +62,7 @@ describe('AssetList 渠道跳转 + SEO 归因', () => {
         assets={[withGithub]}
         githubVisibility={ProjectVisibility.PUBLIC}
         downloadOrigin="https://dl.example.cn"
-        ref="backup-guide"
+        sourceRef="backup-guide"
       />,
     );
     const link = screen.getByRole('link', { name: /GitHub 官方下载/ });

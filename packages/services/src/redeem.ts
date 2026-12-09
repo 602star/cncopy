@@ -1,3 +1,4 @@
+import { validConversionVisitId } from '@cncopy/db';
 import { issueTicketOnce } from './ticket-replay';
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql, type Db } from '@cncopy/db';
 import {
@@ -40,6 +41,7 @@ export interface RedeemInput {
   /** Ticket 签名密钥,仅存于环境/Secret Manager。 */
   ticketSecret: string;
   requestKey?: string;
+  conversionVisitId?: number | null;
   now?: Date;
   ttlMs?: number;
   maxRequests?: number;
@@ -141,6 +143,7 @@ function redeemCodeOnce(input: RedeemInput): RedeemOutcome {
       .insert(downloadTickets)
       .values({
         token_hash: hashTicketToken(ticketSecret, token),
+        conversion_visit_id: validConversionVisitId(tx, siteId, input.conversionVisitId),
         code_id: code.id,
         site_id: siteId,
         asset_id: assetId,

@@ -1,3 +1,4 @@
+import { conversionAttribution } from '@/lib/conversions';
 import { TicketReplayConflict } from '@cncopy/services';
 import { NextResponse } from 'next/server';
 import { ErrorCode } from '@cncopy/shared';
@@ -62,7 +63,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const result = redeemForSite({ projectId: site.projectId, siteId: site.id, assetId, code, requestKey: request.headers.get('Idempotency-Key') ?? undefined });
+    const result = redeemForSite({ conversionVisitId: conversionAttribution(request, site.id, body?.ref), projectId: site.projectId, siteId: site.id, assetId, code, requestKey: request.headers.get('Idempotency-Key') ?? undefined });
     if (result.kind === 'ok') {
       if (!result.replayed) recordRedeemEvent({ siteId: site.id, assetId, outcome: 'success', request });
       return NextResponse.json(
