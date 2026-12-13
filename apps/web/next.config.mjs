@@ -8,6 +8,9 @@ const nextConfig = {
   // Trace workspace dependencies outside apps/<name>.
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   transpilePackages: ['@cncopy/shared', '@cncopy/db', '@cncopy/ui'],
+  outputFileTracingExcludes: {
+    '*': ['./data/**', '../../data/**', './backups/**', '../../backups/**', './.e2e-data/**', '../../.e2e-data/**'],
+  },
 };
 
 // Sentry 为可选接入：未配置 DSN 时完全跳过，不影响常规构建。

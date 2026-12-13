@@ -26,7 +26,13 @@ for (const [base, html] of [[web, home], [admin, loginPage]]) {
   for (const url of new Set(urls)) await request(base, url.replaceAll('&amp;', '&'));
 }
 const login = await request(admin, '/api/auth/login', {
-  method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '223.5.5.5' },
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    'x-forwarded-for': '223.5.5.5',
+    'cf-ipcountry': 'CN',
+    'cf-ipcity': 'Hangzhou',
+  },
   body: JSON.stringify({ username: 'admin', password: process.env.SMOKE_ADMIN_PASSWORD || 'docker-smoke-password' }),
 });
 const cookie = login.headers.get('set-cookie')?.split(';')[0];
@@ -58,5 +64,5 @@ assert.equal(JSON.parse(readFileSync(contentFile, 'utf8')).home.heroTitle, conte
 const updatedHome = await (await request(web, '/', { headers: { host: 'demo.example.cn' } })).text();
 assert.ok(updatedHome.includes(content.home.heroTitle), 'Web must see the content updated by Admin');
 const loginLogs = await (await request(admin, '/api/login-logs', { headers })).json();
-assert.match(JSON.stringify(loginLogs), /中国|China/, 'GeoIP data must load in the Admin image');
+assert.match(JSON.stringify(loginLogs), /CN|中国|China/, 'GeoIP header or optional ip2region must populate login address');
 console.log('Docker HTTP smoke passed.');

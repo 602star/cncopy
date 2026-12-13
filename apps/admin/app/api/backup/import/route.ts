@@ -1,14 +1,12 @@
-import { NextResponse } from 'next/server';
 import { createWriteStream, mkdirSync, statSync } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import path from 'node:path';
-import { createConnection, createDb, resolveDbFile, writeSystemLog } from '@cncopy/db';
-import { getPool } from '@/lib/db';
-import { isAuthenticated, clientIp } from '@/lib/auth';
+import { createConnection, resolveDbFile, writeSystemLog } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
+import { created, defineApi, err } from '@/lib/api';
 
 export const runtime = 'nodejs';
 
@@ -20,145 +18,156 @@ function maxImportBytes(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_IMPORT_BYTES;
 }
 
-function unauthorized(): NextResponse {
-  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-}
-
 /**
  * POST /api/backup/import — 上传一个快照 .db 文件并落为一条新快照。
  *
  * 只做「入库为快照」:不自动恢复,恢复仍走 /api/backup/restore 的二次确认流程,
- * 避免一次误上传直接覆盖线上数据。流式落盘（避免整文件读入内存）并做大小上限与 SQLite 完整性校验。
+ * 避免一次误上传直接覆盖线上数据。
+ * 优先接收原始二进制流（application/octet-stream + x-filename），真正零缓冲直写磁盘，
+ * 避免 request.formData() 把大快照整包吃进 Node 堆内存；同时兼容 multipart/form-data 旧客户端。
  */
-export async function POST(request: Request): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
+export const POST = defineApi({
+  handler: async ({ db, request, ip }) => {
+    const limitBytes = maxImportBytes();
+    const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+    const isMultipart = contentType.includes('multipart/form-data');
 
-  const form = await request.formData().catch(() => null);
-  const file = form?.get('file');
-  if (!(file instanceof File)) {
-    return NextResponse.json({ error: 'validation_failed', message: '缺少上传文件' }, { status: 400 });
-  }
-  if (!file.name.toLowerCase().endsWith('.db')) {
-    return NextResponse.json(
-      { error: 'validation_failed', message: '仅支持 .db 快照文件' },
-      { status: 400 },
-    );
-  }
+    let originalName = 'snapshot.db';
+    let webStream: NodeWebReadableStream<Uint8Array> | null = null;
 
-  const limitBytes = maxImportBytes();
-  if (file.size > limitBytes) {
-    return NextResponse.json(
-      {
-        error: 'file_too_large',
-        message: `快照文件超过大小上限（${Math.round(limitBytes / (1024 * 1024))} MB）`,
-      },
-      { status: 413 },
-    );
-  }
-  if (file.size < 100) {
-    return NextResponse.json(
-      { error: 'validation_failed', message: '不是有效的 SQLite 数据库文件' },
-      { status: 400 },
-    );
-  }
-
-  const dbFile = resolveDbFile();
-  const dir = path.join(path.dirname(dbFile), 'backups');
-  mkdirSync(dir, { recursive: true });
-
-  // 文件名统一为 cncopy-import-<stamp>.db,避免覆盖已有快照,也避免用户文件名带路径/非法字符。
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const target = path.join(dir, `cncopy-import-${stamp}.db`);
-
-  // 流式写盘并实时计量，避免大快照占满 Node 堆内存
-  try {
-    let written = 0;
-    const webStream = file.stream() as unknown as NodeWebReadableStream<Uint8Array>;
-    const nodeStream = Readable.fromWeb(webStream);
-    nodeStream.on('data', (chunk: Buffer) => {
-      written += chunk.length;
-      if (written > limitBytes) {
-        nodeStream.destroy(new Error('FILE_TOO_LARGE'));
-      }
-    });
-    await pipeline(nodeStream, createWriteStream(target, { flags: 'wx', mode: 0o600 }));
-  } catch (err) {
-    await rm(target, { force: true }).catch(() => undefined);
-    if (err instanceof Error && err.message === 'FILE_TOO_LARGE') {
-      return NextResponse.json(
-        {
-          error: 'file_too_large',
+    if (isMultipart) {
+      const contentLen = Number(request.headers.get('content-length') ?? '0');
+      if (Number.isFinite(contentLen) && contentLen > limitBytes + 1024 * 1024) {
+        return err('file_too_large', 413, {
           message: `快照文件超过大小上限（${Math.round(limitBytes / (1024 * 1024))} MB）`,
-        },
-        { status: 413 },
-      );
-    }
-    return NextResponse.json(
-      { error: 'upload_failed', message: '快照写入失败' },
-      { status: 500 },
-    );
-  }
-
-  // 快速魔数校验:SQLite 文件头必须是 "SQLite format 3\0"。
-  const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'ascii');
-  try {
-    const fh = await open(target, 'r');
-    try {
-      const header = Buffer.alloc(16);
-      const { bytesRead } = await fh.read(header, 0, 16, 0);
-      if (bytesRead < 16 || !header.equals(SQLITE_HEADER)) {
-        await rm(target, { force: true }).catch(() => undefined);
-        return NextResponse.json(
-          { error: 'validation_failed', message: '不是有效的 SQLite 数据库文件' },
-          { status: 400 },
-        );
+        });
       }
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    await rm(target, { force: true }).catch(() => undefined);
-    return NextResponse.json(
-      { error: 'validation_failed', message: '无法读取上传文件' },
-      { status: 400 },
-    );
-  }
-
-  // 用 better-sqlite3 打开做完整 integrity_check,坏文件直接拒绝并删除。
-  try {
-    const probe = createConnection(target);
-    try {
-      const ok = probe.prepare('PRAGMA integrity_check').get() as { integrity_check?: string };
-      if (!ok || ok.integrity_check !== 'ok') {
-        throw new Error('数据库完整性校验失败(integrity_check 未返回 ok)');
+      const form = await request.formData().catch(() => null);
+      const file = form?.get('file');
+      if (!(file instanceof File)) {
+        return err('validation_failed', 400, { message: '缺少上传文件' });
       }
-    } finally {
-      probe.close();
+      originalName = file.name;
+      if (file.size > limitBytes) {
+        return err('file_too_large', 413, {
+          message: `快照文件超过大小上限（${Math.round(limitBytes / (1024 * 1024))} MB）`,
+        });
+      }
+      if (file.size < 100) {
+        return err('validation_failed', 400, { message: '不是有效的 SQLite 数据库文件' });
+      }
+      webStream = file.stream() as unknown as NodeWebReadableStream<Uint8Array>;
+    } else {
+      const rawName = request.headers.get('x-filename');
+      if (rawName) {
+        try {
+          originalName = decodeURIComponent(rawName);
+        } catch {
+          originalName = rawName;
+        }
+      }
+      const contentLen = Number(request.headers.get('content-length') ?? '0');
+      if (Number.isFinite(contentLen) && contentLen > limitBytes) {
+        return err('file_too_large', 413, {
+          message: `快照文件超过大小上限（${Math.round(limitBytes / (1024 * 1024))} MB）`,
+        });
+      }
+      if (!request.body) {
+        return err('validation_failed', 400, { message: '缺少上传文件' });
+      }
+      webStream = request.body as unknown as NodeWebReadableStream<Uint8Array>;
     }
-  } catch (err) {
-    await rm(target, { force: true }).catch(() => undefined);
-    return NextResponse.json(
-      { error: 'validation_failed', message: err instanceof Error ? err.message : String(err) },
-      { status: 400 },
-    );
-  }
 
-  const st = statSync(target);
-  const snapshot = { name: path.basename(target), size: st.size, created_at: st.mtime.toISOString() };
+    if (!originalName.toLowerCase().endsWith('.db')) {
+      return err('validation_failed', 400, { message: '仅支持 .db 快照文件' });
+    }
 
-  await writeAudit({
-    action: 'backup.import',
-    entity_type: 'system',
-    after: { name: snapshot.name, size: snapshot.size, original_name: file.name },
-    ip: clientIp(request),
-  });
+    const dbFile = resolveDbFile();
+    const dir = path.join(path.dirname(dbFile), 'backups');
+    mkdirSync(dir, { recursive: true });
 
-  await writeSystemLog(createDb(getPool()), {
-    service: 'admin',
-    level: 'info',
-    message: 'database snapshot imported',
-    context: { name: snapshot.name, size: snapshot.size, original_name: file.name },
-  });
+    // 文件名统一为 cncopy-import-<stamp>.db,避免覆盖已有快照,也避免用户文件名带路径/非法字符。
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const target = path.join(dir, `cncopy-import-${stamp}.db`);
 
-  return NextResponse.json(snapshot, { status: 201 });
-}
+    // 真正流式写盘并实时计量，内存占用恒定
+    let written = 0;
+    try {
+      const nodeStream = Readable.fromWeb(webStream);
+      nodeStream.on('data', (chunk: Buffer) => {
+        written += chunk.length;
+        if (written > limitBytes) {
+          nodeStream.destroy(new Error('FILE_TOO_LARGE'));
+        }
+      });
+      await pipeline(nodeStream, createWriteStream(target, { flags: 'wx', mode: 0o600 }));
+    } catch (e) {
+      await rm(target, { force: true }).catch(() => undefined);
+      if (e instanceof Error && e.message === 'FILE_TOO_LARGE') {
+        return err('file_too_large', 413, {
+          message: `快照文件超过大小上限（${Math.round(limitBytes / (1024 * 1024))} MB）`,
+        });
+      }
+      return err('upload_failed', 500, { message: '快照写入失败' });
+    }
+
+    if (written < 100) {
+      await rm(target, { force: true }).catch(() => undefined);
+      return err('validation_failed', 400, { message: '不是有效的 SQLite 数据库文件' });
+    }
+
+    // 快速魔数校验:SQLite 文件头必须是 "SQLite format 3\0"。
+    const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'ascii');
+    try {
+      const fh = await open(target, 'r');
+      try {
+        const header = Buffer.alloc(16);
+        const { bytesRead } = await fh.read(header, 0, 16, 0);
+        if (bytesRead < 16 || !header.equals(SQLITE_HEADER)) {
+          await rm(target, { force: true }).catch(() => undefined);
+          return err('validation_failed', 400, { message: '不是有效的 SQLite 数据库文件' });
+        }
+      } finally {
+        await fh.close();
+      }
+    } catch {
+      await rm(target, { force: true }).catch(() => undefined);
+      return err('validation_failed', 400, { message: '无法读取上传文件' });
+    }
+
+    // 用 better-sqlite3 打开做完整 integrity_check,坏文件直接拒绝并删除。
+    try {
+      const probe = createConnection(target);
+      try {
+        const check = probe.prepare('PRAGMA integrity_check').get() as { integrity_check?: string };
+        if (!check || check.integrity_check !== 'ok') {
+          throw new Error('数据库完整性校验失败(integrity_check 未返回 ok)');
+        }
+      } finally {
+        probe.close();
+      }
+    } catch (e) {
+      await rm(target, { force: true }).catch(() => undefined);
+      return err('validation_failed', 400, { message: e instanceof Error ? e.message : String(e) });
+    }
+
+    const st = statSync(target);
+    const snapshot = { name: path.basename(target), size: st.size, created_at: st.mtime.toISOString() };
+
+    await writeAudit({
+      action: 'backup.import',
+      entity_type: 'system',
+      after: { name: snapshot.name, size: snapshot.size, original_name: originalName },
+      ip,
+    });
+
+    await writeSystemLog(db, {
+      service: 'admin',
+      level: 'info',
+      message: 'database snapshot imported',
+      context: { name: snapshot.name, size: snapshot.size, original_name: originalName },
+    });
+
+    return created(snapshot);
+  },
+});

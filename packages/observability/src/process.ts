@@ -68,8 +68,11 @@ export interface ProcessStats {
   cores: number;
 }
 
-/** 采样间隔（毫秒）。CPU 占用率是增量指标，窗口太窄会剧烈跳动。 */
-const PROCESS_SAMPLE_INTERVAL_MS = 5_000;
+/** 采样间隔（毫秒）。默认 15s（可由 OBSERVABILITY_PROCESS_SAMPLE_MS 覆盖），降低 SQLite 写放大。 */
+const PROCESS_SAMPLE_INTERVAL_MS = (() => {
+  const raw = Number(process.env.OBSERVABILITY_PROCESS_SAMPLE_MS);
+  return Number.isFinite(raw) && raw >= 1_000 ? raw : 15_000;
+})();
 
 /** 归一化用的核心数：优先 availableParallelism（尊重 cgroup/亲和性限制）。 */
 function coreCount(): number {

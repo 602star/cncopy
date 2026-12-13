@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
-import { auditLogs, createDb, desc, listLoginLogs, listSystemLogs } from '@cncopy/db';
-import { clientIp, isAuthenticated } from '@/lib/auth';
-import { getPool } from '@/lib/db';
+import { auditLogs, desc, listLoginLogs, listSystemLogs } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
+import { badRequest, defineApi, rawResponse } from '@/lib/api';
 
 export const runtime = 'nodejs';
 
@@ -30,22 +29,18 @@ function toCsv(headers: string[], rows: unknown[][]): string {
  * GET /api/logs/export?type=system|login|audit&limit=1000
  * 受管理员会话保护、上限 5000 条、防 CSV 公式注入，且强制写入导出审计日志。
  */
-export async function GET(request: Request): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  }
+export const GET = defineApi({
+  handler: async ({ db, request, ip }) => {
+    const url = new URL(request.url);
+    const type = url.searchParams.get('type') ?? 'system';
+    const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit') || 1000) || 1000));
 
-  const url = new URL(request.url);
-  const type = url.searchParams.get('type') ?? 'system';
-  const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get('limit') || 1000) || 1000));
+    if (type !== 'system' && type !== 'login' && type !== 'audit') {
+      return badRequest('invalid_export_type');
+    }
 
-  if (type !== 'system' && type !== 'login' && type !== 'audit') {
-    return NextResponse.json({ error: 'invalid_export_type' }, { status: 400 });
-  }
-
-  const db = createDb(getPool());
-  let csv = '';
-  let exportedCount = 0;
+    let csv = '';
+    let exportedCount = 0;
 
   if (type === 'system') {
     const rows = await listSystemLogs(db, {
@@ -115,16 +110,19 @@ export async function GET(request: Request): Promise<NextResponse> {
     action: 'logs.export',
     entity_type: 'system',
     after: { type, count: exportedCount },
-    ip: clientIp(request),
+    ip,
   });
 
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  return new NextResponse(csv, {
-    status: 200,
-    headers: {
-      'content-type': 'text/csv; charset=utf-8',
-      'content-disposition': `attachment; filename="cncopy-${type}-logs-${stamp}.csv"`,
-      'cache-control': 'no-store',
-    },
-  });
-}
+  return rawResponse(
+    new NextResponse(csv, {
+      status: 200,
+      headers: {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="cncopy-${type}-logs-${stamp}.csv"`,
+        'cache-control': 'no-store',
+      },
+    }),
+  );
+  },
+});

@@ -5,7 +5,7 @@
 
 | 包 | 依赖的内部包 |
 |---:|---|
-| @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/maintenance, @cncopy/observability, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/site-resolver, @cncopy/ui, @cncopy/updater |
+| @cncopy/admin | @cncopy/db, @cncopy/github-sync, @cncopy/maintenance, @cncopy/observability, @cncopy/services, @cncopy/shared, @cncopy/site-bundle, @cncopy/ui, @cncopy/updater |
 | @cncopy/config | — |
 | @cncopy/db | @cncopy/shared |
 | @cncopy/github-sync | @cncopy/db, @cncopy/seo-submit, @cncopy/shared |

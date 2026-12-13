@@ -1,6 +1,7 @@
 import { and, createDb, eq, inArray, projects, syncJobs, writeSystemLog } from '@cncopy/db';
-import { syncProject } from '@cncopy/github-sync';
 import { getPool } from './db';
+
+type SyncResult = Awaited<ReturnType<typeof import('@cncopy/github-sync').syncProject>>;
 
 /**
  * 异步同步执行器（模块 A「补法 1」）。
@@ -50,7 +51,7 @@ export async function enqueueSyncJob(projectId: number, trigger: 'manual' | 'aut
   return inserted[0]!.id;
 }
 
-function finalStatus(result: Awaited<ReturnType<typeof syncProject>>): JobStatus {
+function finalStatus(result: SyncResult): JobStatus {
   if (result.kind === 'ok') return 'ok';
   if (result.kind === 'not_modified') return 'not_modified';
   return 'error';
@@ -79,6 +80,7 @@ export async function runSyncJob(jobId: number): Promise<void> {
     return;
   }
 
+  const { syncProject } = await import('@cncopy/github-sync');
   const result = await syncProject(db, project);
   const status = finalStatus(result);
 

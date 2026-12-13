@@ -45,7 +45,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!userOk || !passOk) {
     const locked = recordLoginFailure(ip, maxAttempts, lockoutMs);
     const status = locked ? 'lockout' : 'fail';
-    const address = await lookupAddress(ip);
+    const address = await lookupAddress(ip, request.headers);
 
     await writeAudit({
       action: locked ? 'auth.login.lockout' : 'auth.login.fail',
@@ -73,7 +73,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   // 3. 成功：清计数 + 审计 + 登录日志 + 签发会话。
   recordLoginSuccess(ip);
-  const address = await lookupAddress(ip);
+  const address = await lookupAddress(ip, request.headers);
   await writeAudit({ action: 'auth.login.success', entity_type: 'system', ip, actor: username });
   await writeLoginLog(createDb(getPool()), {
     username,

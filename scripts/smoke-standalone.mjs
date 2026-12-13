@@ -66,9 +66,6 @@ try {
     assert.equal(nativeDb.prepare('SELECT 1 AS ok').get().ok, 1);
     nativeDb.close();
     if (app === 'admin') {
-      const ipModule = runtimePackage('ip2region');
-      const IpRegion = ipModule.default ?? ipModule;
-      assert.ok(new IpRegion().search('223.5.5.5')?.country, 'ip2region database must be usable');
       assert.equal(typeof runtimePackage('nodemailer').createTransport, 'function');
       // Verify standalone runtime migrator works in isolation without drizzle-kit/tsx.
       const isolatedDb = path.join(fixture, 'data', 'migrator-check.db');

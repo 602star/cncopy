@@ -1,40 +1,22 @@
-import { NextResponse } from 'next/server';
-import { createDb, eq, redeemBatches, redeemCodes, sites, releases, releaseAssets, sql } from '@cncopy/db';
-import { getPool } from '@/lib/db';
-import { isAuthenticated } from '@/lib/auth';
+import { eq, redeemBatches, redeemCodes, sites, releases, releaseAssets, sql } from '@cncopy/db';
+import { defineIdApi, notFound, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
-
-function unauthorized(): NextResponse {
-  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-}
 
 /**
  * GET /api/redeem-batches/[id]/detail
  * 批次详情 + 码列表(含 scope 解析:将 scope_type + scope_id 映射为人类可读名称)。
  * 绝不返回完整明文码(§21.3)。
  */
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
-
-  const { id } = await params;
-  const batchId = Number(id);
-  if (!Number.isInteger(batchId) || batchId <= 0) {
-    return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
-  }
-
-  const db = createDb(getPool());
-  const batch = await db
-    .select()
-    .from(redeemBatches)
-    .where(eq(redeemBatches.id, batchId))
-    .limit(1);
-  if (!batch[0]) {
-    return NextResponse.json({ error: 'not_found' }, { status: 404 });
-  }
+export const GET = defineIdApi({
+  positive: true,
+  handler: async ({ db }, batchId) => {
+    const batch = await db
+      .select()
+      .from(redeemBatches)
+      .where(eq(redeemBatches.id, batchId))
+      .limit(1);
+    if (!batch[0]) return notFound();
 
   const codes = await db
     .select({
@@ -134,5 +116,6 @@ export async function GET(
     };
   });
 
-  return NextResponse.json({ batch: batch[0], codes: codesWithScope });
-}
+    return ok({ batch: batch[0], codes: codesWithScope });
+  },
+});

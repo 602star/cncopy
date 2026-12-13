@@ -112,16 +112,18 @@ export default function OpsPage() {
     }
   }
 
-  /** 导入:上传 .db 文件落为一条新快照(不自动恢复,恢复仍需在列表中二次确认)。 */
+  /** 导入:直接二进制流上传 .db 文件落为一条新快照（避免 FormData 整包缓冲进内存）。 */
   async function confirmImport() {
     if (!importFile) return;
     setImporting(true);
     try {
-      const form = new FormData();
-      form.append('file', importFile);
       const snapshot = await apiPost<Snapshot>('/api/backup/import', undefined, {
         method: 'POST',
-        body: form,
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-filename': encodeURIComponent(importFile.name),
+        },
+        body: importFile,
       });
       showToast(`快照已导入:${snapshot?.name ?? '完成'}`, 'success');
       setImportOpen(false);

@@ -37,13 +37,20 @@ export interface ApiContext {
 }
 
 export type ApiResponse =
-  | { kind: 'ok'; data: unknown; status?: number }
-  | { kind: 'error'; error: string; status: number; details?: unknown; message?: string };
+  | { kind: 'ok'; data: unknown; status?: number; headers?: Record<string, string> }
+  | { kind: 'error'; error: string; status: number; details?: unknown; message?: string }
+  | { kind: 'raw'; response: NextResponse };
 
 // ---- 结果构造 ----
 
-export const ok = (data: unknown, status = 200): ApiResponse => ({ kind: 'ok', data, status });
+export const ok = (data: unknown, status = 200, headers?: Record<string, string>): ApiResponse => ({
+  kind: 'ok',
+  data,
+  status,
+  headers,
+});
 export const created = (data: unknown): ApiResponse => ({ kind: 'ok', data, status: 201 });
+export const rawResponse = (response: NextResponse): ApiResponse => ({ kind: 'raw', response });
 export const badRequest = (error: string, details?: unknown): ApiResponse => ({
   kind: 'error',
   error,
@@ -67,7 +74,10 @@ export const err = (
 // ---- 响应序列化 ----
 
 export function toResponse(res: ApiResponse): NextResponse {
-  if (res.kind === 'ok') return NextResponse.json(res.data, { status: res.status ?? 200 });
+  if (res.kind === 'raw') return res.response;
+  if (res.kind === 'ok') {
+    return NextResponse.json(res.data, { status: res.status ?? 200, headers: res.headers });
+  }
   const body: Record<string, unknown> = { error: res.error };
   if (res.message !== undefined) body.message = res.message;
   if (res.details !== undefined) body.details = res.details;
@@ -160,7 +170,25 @@ export function defineApi<TBody = undefined>(opts: {
   };
 }
 
-/** 带 [id] 路径参数的 handler 包装(详情/更新/删除等)。 */
+/** 带自定义路径参数的 handler 包装（如 [key] / [name] / [projectId] 等）。 */
+export function defineParamApi<TParams extends Record<string, string>, TBody = undefined>(opts: {
+  body?: z.ZodType<TBody>;
+  handler: (ctx: ApiContext, params: TParams, body: TBody) => Promise<ApiResponse> | ApiResponse;
+}): (
+  request: Request,
+  context: { params: Promise<TParams> },
+) => Promise<NextResponse> {
+  return async (
+    request: Request,
+    context: { params: Promise<TParams> },
+  ): Promise<NextResponse> => {
+    const route = new URL(request.url).pathname;
+    return runAuthenticated(request, route, opts.body, async (ctx, body) => {
+      const params = await context.params;
+      return opts.handler(ctx, params, body);
+    });
+  };
+}
 export function defineIdApi<TBody = undefined>(opts: {
   body?: z.ZodType<TBody>;
   /** 为 true 时额外拒绝 id <= 0(与部分路由的严格校验一致)。 */

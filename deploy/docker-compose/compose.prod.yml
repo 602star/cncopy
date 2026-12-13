@@ -33,6 +33,7 @@ services:
       RELEASE_TOKEN_FILE: /run/secrets/release_read_token
       UPDATE_PUBLIC_KEY_FILE: /app/update-public-key.pem
       MAINTENANCE_INTERVAL_MS: ${MAINTENANCE_INTERVAL_MS:-300000}
+      NODE_OPTIONS: ${ADMIN_NODE_OPTIONS:---max-old-space-size=256}
     user: "0:0"
     secrets:
       - release_read_token
@@ -70,6 +71,7 @@ services:
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
       APP_RUNTIME_DIR: /app/runtime
+      NODE_OPTIONS: ${WEB_NODE_OPTIONS:---max-old-space-size=256}
     user: "0:0"
     volumes:
       - app_runtime:/app/runtime:ro

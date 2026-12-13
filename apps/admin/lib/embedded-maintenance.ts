@@ -1,6 +1,7 @@
-import { createConnection, createDb } from '@cncopy/db';
+import { createDb } from '@cncopy/db';
 import { maintenanceIntervalMs, runMaintenance } from '@cncopy/maintenance';
 import { createLogger } from '@cncopy/shared';
+import { getPool } from './db';
 
 const logger = createLogger('embedded-maintenance');
 
@@ -31,16 +32,11 @@ export function startEmbeddedMaintenance(options?: {
   const execute =
     options?.runCycle ??
     (async () => {
-      const conn = createConnection();
-      try {
-        const report = await runMaintenance(createDb(conn));
-        logger.info('maintenance_cycle_completed', {
-          durationMs: report.durationMs,
-          tasks: report.results.map((r) => ({ task: r.task, status: r.status })),
-        });
-      } finally {
-        conn.close();
-      }
+      const report = await runMaintenance(createDb(getPool()));
+      logger.info('maintenance_cycle_completed', {
+        durationMs: report.durationMs,
+        tasks: report.results.map((r) => ({ task: r.task, status: r.status })),
+      });
     });
 
   const tick = async () => {

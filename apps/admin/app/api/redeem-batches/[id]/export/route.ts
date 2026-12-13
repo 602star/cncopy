@@ -1,14 +1,9 @@
 import { NextResponse } from 'next/server';
-import { createDb, eq, redeemBatches, redeemCodes } from '@cncopy/db';
-import { getPool } from '@/lib/db';
-import { isAuthenticated, clientIp } from '@/lib/auth';
+import { eq, redeemBatches, redeemCodes } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
+import { defineIdApi, notFound, rawResponse } from '@/lib/api';
 
 export const runtime = 'nodejs';
-
-function unauthorized(): NextResponse {
-  return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-}
 
 const SCOPE_LABEL: Record<string, string> = {
   site: '站点',
@@ -27,21 +22,11 @@ function csvCell(v: unknown): string {
  * GET /api/redeem-batches/[id]/export
  * 导出批次码 CSV。明文码只在生成时一次性返回,已入库仅能导出前缀+状态(§21.3)。
  */
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-): Promise<NextResponse> {
-  if (!(await isAuthenticated(request))) return unauthorized();
-
-  const { id } = await params;
-  const batchId = Number(id);
-  if (!Number.isInteger(batchId) || batchId <= 0) {
-    return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
-  }
-
-  const db = createDb(getPool());
-  const batch = await db.select().from(redeemBatches).where(eq(redeemBatches.id, batchId)).limit(1);
-  if (!batch[0]) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+export const GET = defineIdApi({
+  positive: true,
+  handler: async ({ db, ip }, batchId) => {
+    const batch = await db.select().from(redeemBatches).where(eq(redeemBatches.id, batchId)).limit(1);
+    if (!batch[0]) return notFound();
 
   const codes = await db
     .select({
@@ -75,19 +60,22 @@ export async function GET(
   const csv = [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   const filename = `redeem-batch-${batchId}.csv`;
 
-  await writeAudit({
-    action: 'redeem_batch.export',
-    entity_type: 'redeem_batch',
-    entity_id: batchId,
-    after: { count: codes.length },
-    ip: clientIp(request),
-  });
+    await writeAudit({
+      action: 'redeem_batch.export',
+      entity_type: 'redeem_batch',
+      entity_id: batchId,
+      after: { count: codes.length },
+      ip,
+    });
 
-  return new NextResponse(`\uFEFF${csv}`, {
-    headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'X-Robots-Tag': 'noindex, nofollow',
-    },
-  });
-}
+    return rawResponse(
+      new NextResponse(`\uFEFF${csv}`, {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      }),
+    );
+  },
+});

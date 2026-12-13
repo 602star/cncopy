@@ -27,6 +27,8 @@ export function getPool(): Pool {
     g.__cncopyWebPool = attachObservability(pool, 'web', {
       readSetting,
       dbPath: resolveDbFile(),
+      // 与 admin 共享同一 SQLite 控制库，大表 COUNT 由 admin 单侧采样即可，避免双进程重复扫表。
+      sampleTables: false,
       // 上报进程内业务水位（供 Prometheus 从 web /api/metrics 抓取）。
       // 惰性 import 业务模块，避免 db.ts ↔ events.ts/site-resolver.ts 顶层循环依赖。
       onSample: async () => {

@@ -37,6 +37,8 @@ export function attachObservability(
     dbPath: string;
     /** 是否启用后台采样（默认 true；测试可关）。 */
     enableSampling?: boolean;
+    /** 是否采样大表行数 COUNT(*)（默认 true；多进程共享同库时仅需 admin 开启）。 */
+    sampleTables?: boolean;
     /**
      * 每轮采样时额外上报业务 gauge（限流键数 / 事件缓冲 / 站点缓存等）。
      * 供 web 进程注入，把进程内业务水位写入 prom-client（供 Prometheus 抓取）。
@@ -69,13 +71,15 @@ export function attachObservability(
       // 业务 gauge 上报失败不影响观测循环。
     }
     // 大表 COUNT 是同步的，用 setImmediate 让出事件循环，避免长时间阻塞。
-    setImmediate(() => {
-      try {
-        sampleTableRows(db, service);
-      } catch {
-        // 采样失败不影响业务。
-      }
-    });
+    if (opts.sampleTables !== false) {
+      setImmediate(() => {
+        try {
+          sampleTableRows(db, service);
+        } catch {
+          // 采样失败不影响业务。
+        }
+      });
+    }
   };
 
   void tick(); // 启动后先采样一轮
