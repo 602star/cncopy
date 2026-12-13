@@ -99,9 +99,14 @@ echo "[entrypoint] Starting $SERVICE from $RUN_DIR (generation=${START_GEN:-0})"
 STOP_REQUESTED=0
 
 # admin 崩溃循环自动回滚保护（仅在有 pendingVersion 且 30 秒内异常退出时触发；
-# 同时覆盖迁移失败与主进程异常退出两种路径）
+# 同时覆盖迁移失败与主进程异常退出两种路径；若 generation 已变化则为计划重启，不计崩溃）
 maybe_auto_rollback() {
   local exit_code="$1"
+  local now_gen
+  now_gen="$(read_generation "$RUNTIME_DIR")"
+  if [ -n "$now_gen" ] && [ "$now_gen" != "$START_GEN" ]; then
+    return 0
+  fi
   if [ "$SERVICE" = "admin" ] && [ "$STOP_REQUESTED" = "0" ] && [ "$exit_code" -ne 0 ] && [ -e "$PREVIOUS_LINK" ]; then
     local elapsed=$(( $(date +%s) - START_TS ))
     if [ "$elapsed" -lt 30 ] && [ -f "$RUNTIME_DIR/update-state.json" ]; then
@@ -183,12 +188,53 @@ esac
 ) &
 WATCHER_PID=$!
 
+# admin 稳定运行满 35 秒且通过本地健康检查后，清除 pendingVersion 与 crashCount，
+# 避免日后正常重启偶发崩溃时误回滚到久远版本。
+CONFIRMER_PID=""
+if [ "$SERVICE" = "admin" ]; then
+  (
+    sleep 35
+    if ! kill -0 "$CHILD_PID" 2>/dev/null; then
+      exit 0
+    fi
+    NOW_GEN="$(read_generation "$RUNTIME_DIR")"
+    if [ -n "$NOW_GEN" ] && [ "$NOW_GEN" != "$START_GEN" ]; then
+      exit 0
+    fi
+    node -e '
+      const fs = require("node:fs");
+      const path = require("node:path");
+      const dir = process.argv[1];
+      const port = process.env.PORT || "3001";
+      const statePath = path.join(dir, "update-state.json");
+      if (!fs.existsSync(statePath)) process.exit(0);
+      fetch("http://127.0.0.1:" + port + "/api/health")
+        .then((r) => {
+          if (!r.ok) process.exit(0);
+          const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+          if (!state.pendingVersion && !state.crashCount) process.exit(0);
+          delete state.pendingVersion;
+          state.crashCount = 0;
+          state.lastBootAt = new Date().toISOString();
+          fs.writeFileSync(statePath + ".tmp." + process.pid, JSON.stringify(state, null, 2) + "\n");
+          fs.renameSync(statePath + ".tmp." + process.pid, statePath);
+          console.log("[entrypoint] Confirmed healthy boot for v" + (state.currentVersion || "unknown"));
+        })
+        .catch(() => {});
+    ' "$RUNTIME_DIR" || true
+  ) &
+  CONFIRMER_PID=$!
+fi
+
 set +e
 wait "$CHILD_PID"
 EXIT_CODE=$?
 set -e
 
 kill "$WATCHER_PID" 2>/dev/null || true
+if [ -n "$CONFIRMER_PID" ]; then
+  kill "$CONFIRMER_PID" 2>/dev/null || true
+fi
 
 maybe_auto_rollback "$EXIT_CODE"
 

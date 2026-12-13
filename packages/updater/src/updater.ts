@@ -94,7 +94,8 @@ export function createDefaultUpdater(overrides?: Partial<SystemUpdaterConfig>): 
   if (repoSlug.includes('/')) {
     const [owner, repo] = repoSlug.split('/', 2);
     if (owner && repo) {
-      provider = new GitHubReleaseProvider({ owner, repo });
+      const apiBaseUrl = (process.env.UPDATE_GITHUB_API_URL ?? '').trim() || undefined;
+      provider = new GitHubReleaseProvider({ owner, repo, apiBaseUrl });
     }
   }
 
@@ -107,7 +108,9 @@ export function createDefaultUpdater(overrides?: Partial<SystemUpdaterConfig>): 
         version?: string;
         commit?: string;
       };
-      if (!currentVersion && meta.version) currentVersion = meta.version;
+      // 持久化 runtime/current/meta.json 代表 Web 一键更新后的真实运行版本，
+      // 必须优先于镜像构建期固化的 ENV APP_VERSION。
+      if (meta.version) currentVersion = meta.version;
       if (meta.commit) currentCommit = meta.commit;
     } catch {
       // ignore

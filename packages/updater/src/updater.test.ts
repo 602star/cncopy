@@ -18,6 +18,7 @@ import {
   assertTrustedUrl,
   atomicSwitchCurrent,
   compareSemver,
+  createDefaultUpdater,
   listInstalledVersions,
   pruneOldReleases,
   sha256File,
@@ -226,6 +227,33 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
       assert.equal(restarted, 2);
       assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.0.0');
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prefers runtime/current/meta.json version over ENV APP_VERSION', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'cncopy-updater-ver-'));
+    const prevVersion = process.env.APP_VERSION;
+    const prevRuntimeDir = process.env.APP_RUNTIME_DIR;
+    try {
+      const relDir = path.join(root, 'releases', 'v1.2.3');
+      mkdirSync(relDir, { recursive: true });
+      writeFileSync(
+        path.join(relDir, 'meta.json'),
+        JSON.stringify({ version: '1.2.3', commit: 'newcommit' }),
+      );
+      atomicSwitchCurrent(root, 'v1.2.3');
+
+      process.env.APP_VERSION = '1.0.0';
+      process.env.APP_RUNTIME_DIR = root;
+      const cfg = createDefaultUpdater();
+      assert.equal(cfg.currentVersion, '1.2.3');
+      assert.equal(cfg.currentCommit, 'newcommit');
+    } finally {
+      if (prevVersion === undefined) delete process.env.APP_VERSION;
+      else process.env.APP_VERSION = prevVersion;
+      if (prevRuntimeDir === undefined) delete process.env.APP_RUNTIME_DIR;
+      else process.env.APP_RUNTIME_DIR = prevRuntimeDir;
       rmSync(root, { recursive: true, force: true });
     }
   });

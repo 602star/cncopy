@@ -83,8 +83,11 @@ rmSync(stageDir, { recursive: true, force: true });
 mkdirSync(stageDir, { recursive: true });
 
 try {
-  cpSync(webStandalone, path.join(stageDir, 'web'), { recursive: true, dereference: true });
-  cpSync(adminStandalone, path.join(stageDir, 'admin'), { recursive: true, dereference: true });
+  // 保留 pnpm standalone 内的相对软链（verbatimSymlinks: true），避免 Node.js cpSync
+  // 在 Linux/Alpine 下把相对软链改写成构建机绝对路径（/workspace/...）从而触发解压安全拦截，
+  // 同时避免 dereference 导致 node_modules 体积膨胀。
+  cpSync(webStandalone, path.join(stageDir, 'web'), { recursive: true, verbatimSymlinks: true });
+  cpSync(adminStandalone, path.join(stageDir, 'admin'), { recursive: true, verbatimSymlinks: true });
 
   if (gatewayBin) {
     const resolvedGateway = path.resolve(root, gatewayBin);

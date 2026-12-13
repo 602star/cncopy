@@ -54,8 +54,9 @@ echo "$WEB_PID" > "$PID_DIR/web.pid"
 info "  Web PID: $WEB_PID"
 
 # ---- 启动 Admin (Next.js) ----
+# start-services.sh 已独立启动 maintenance worker，关闭 admin 内嵌维护循环避免双跑
 info "Starting admin (port $ADMIN_PORT)..."
-pnpm --filter @cncopy/admin start > /tmp/cncopy-admin.log 2>&1 &
+EMBEDDED_MAINTENANCE=false pnpm --filter @cncopy/admin start > /tmp/cncopy-admin.log 2>&1 &
 ADMIN_PID=$!
 echo "$ADMIN_PID" > "$PID_DIR/admin.pid"
 info "  Admin PID: $ADMIN_PID"

@@ -39,6 +39,11 @@ UMAMI_HOST="${UMAMI_HOST:-}"
 TRUST_PROXY_MODE="${TRUST_PROXY_MODE:-auto}"
 TRUSTED_PROXY_CIDRS="${TRUSTED_PROXY_CIDRS:-}"
 REAL_IP_HEADER="${REAL_IP_HEADER:-}"
+# 上游地址默认指向宿主机本地端口（适配 compose.prod.yml 127.0.0.1 绑定与裸机部署）；
+# 若 Nginx 与应用同处 Docker 网络，可覆盖为 web:3000 / admin:3001 / gateway:8080
+NGINX_WEB_UPSTREAM="${NGINX_WEB_UPSTREAM:-127.0.0.1:3000}"
+NGINX_ADMIN_UPSTREAM="${NGINX_ADMIN_UPSTREAM:-127.0.0.1:3001}"
+NGINX_GATEWAY_UPSTREAM="${NGINX_GATEWAY_UPSTREAM:-127.0.0.1:8080}"
 
 # ---- 输出目录 ----
 mkdir -p "$OUT_DIR"
@@ -161,9 +166,19 @@ server {
 
     include /etc/nginx/security-headers.conf;
 
+    # 允许后台手动上传资产包 / 导入站点定义包 / 恢复 SQLite 快照（避免 Nginx 默认 1m 报 413）
+    client_max_body_size 512m;
+
+    # Prometheus 指标仅限内网抓取，禁止通过反向代理对外暴露
+    location = /api/metrics {
+        return 404;
+    }
+
     location / {
-        proxy_pass http://admin:3001;
+        proxy_pass http://${NGINX_ADMIN_UPSTREAM};
         proxy_http_version 1.1;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
@@ -217,8 +232,11 @@ for (const site of sites) {
   output += '    listen [::]:80;\n';
   output += '    server_name ' + serverName + ';\n\n';
   output += '    include /etc/nginx/security-headers.conf;\n\n';
+  output += '    location = /api/metrics {\n';
+  output += '        return 404;\n';
+  output += '    }\n\n';
   output += '    location / {\n';
-  output += '        proxy_pass http://web:3000;\n';
+  output += '        proxy_pass http://' + process.argv[2] + ';\n';
   output += '        proxy_http_version 1.1;\n';
   output += '        proxy_set_header Host \$host;\n';
   output += '        proxy_set_header X-Real-IP \$remote_addr;\n';
@@ -229,7 +247,7 @@ for (const site of sites) {
 }
 
 process.stdout.write(output);
-" "$SITES_JSON" >> "$SITE_CONF"
+" "$SITES_JSON" "$NGINX_WEB_UPSTREAM" >> "$SITE_CONF"
 
 # ---- 生成 download.conf ----
 echo "[nginx-gen] generating download.conf..."
@@ -248,8 +266,14 @@ for (const site of sites) {
   output += '    listen [::]:80;\n';
   output += '    server_name ' + site.download_domain + ';\n\n';
   output += '    include /etc/nginx/security-headers.conf;\n\n';
+  output += '    location = /metrics {\n';
+  output += '        return 404;\n';
+  output += '    }\n';
+  output += '    location ^~ /internal/ {\n';
+  output += '        return 404;\n';
+  output += '    }\n\n';
   output += '    location / {\n';
-  output += '        proxy_pass http://gateway:8080;\n';
+  output += '        proxy_pass http://' + process.argv[2] + ';\n';
   output += '        proxy_http_version 1.1;\n';
   output += '        proxy_set_header Host \$host;\n';
   output += '        proxy_set_header X-Real-IP \$remote_addr;\n';
@@ -265,7 +289,7 @@ for (const site of sites) {
 }
 
 process.stdout.write(output);
-" "$SITES_JSON" >> "$DOWNLOAD_CONF"
+" "$SITES_JSON" "$NGINX_GATEWAY_UPSTREAM" >> "$DOWNLOAD_CONF"
 
 # ---- 生成 nginx.conf ----
 echo "[nginx-gen] generating nginx.conf..."

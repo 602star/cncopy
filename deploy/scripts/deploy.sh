@@ -32,24 +32,36 @@ error() { echo -e "${RED}[ERROR]${NC} $*"; exit 1; }
 SKIP_BUILD=false; SKIP_MIGRATE=false; SKIP_SEED=false
 INSTALL_SERVICES=false; GEN_NGINX=false
 DEPLOY_MODE="full"
+PASSTHROUGH_ARGS=()
 
-for arg in "$@"; do
-  case "$arg" in
-    --mode)       DEPLOY_MODE="$2"; shift 2 ;;
-    --mode=*)     DEPLOY_MODE="${arg#*=}"; shift ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --mode)
+      [ $# -ge 2 ] || error "Missing value for --mode"
+      DEPLOY_MODE="$2"
+      shift 2
+      ;;
+    --mode=*)       DEPLOY_MODE="${1#*=}"; shift ;;
     --skip-build)   SKIP_BUILD=true; shift ;;
     --skip-migrate) SKIP_MIGRATE=true; shift ;;
     --skip-seed)    SKIP_SEED=true; shift ;;
     --services)     INSTALL_SERVICES=true; shift ;;
     --nginx)        GEN_NGINX=true; shift ;;
-    *)              error "Unknown option: $arg" ;;
+    *)
+      if [ "$DEPLOY_MODE" = "gateway" ]; then
+        PASSTHROUGH_ARGS+=("$1")
+        shift
+      else
+        error "Unknown option: $1"
+      fi
+      ;;
   esac
 done
 
 # --mode gateway: delegate to standalone gateway deployer
 if [ "$DEPLOY_MODE" = "gateway" ]; then
   info "Deploy mode: gateway-only → delegating to deploy-gateway.sh"
-  exec bash "$REPO_ROOT/deploy/scripts/deploy-gateway.sh" "$@"
+  exec bash "$REPO_ROOT/deploy/scripts/deploy-gateway.sh" "${PASSTHROUGH_ARGS[@]}"
 fi
 
 BUILD_GATEWAY=true
