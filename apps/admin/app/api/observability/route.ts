@@ -1,3 +1,4 @@
+import { sqliteReport } from '@/lib/sqlite-monitor';
 import { getSystemLogSinkStats, listJobHeartbeats } from '@cncopy/db';
 import { observabilitySnapshot, readContainerMemory, readServiceUsage } from '@cncopy/observability';
 import { getPool } from '@/lib/db';
@@ -21,6 +22,7 @@ export const GET = defineApi({
     ]);
     return ok({
       ...snapshot,
+      sqlite: sqliteReport(),
       sampledAt: new Date().toISOString(),
       container: readContainerMemory(),
       heartbeats,

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, Skeleton } from '@cncopy/ui';
 import { apiGet } from '@/lib/api-client';
+import type { SqliteReport } from '@/lib/sqlite-monitor';
+import { SqlitePanel } from './SqlitePanel';
 import { PageHeader } from '../_components/PageHeader';
 
 interface ServiceUsage {
@@ -18,6 +20,7 @@ interface ServiceUsage {
 }
 
 interface ObsSnapshot {
+  sqlite: SqliteReport | null;
   slowQueryThresholdMs: number;
   sqliteQueries: { op: string; total: number }[];
   sqliteSlowQueries: { op: string; total: number }[];
@@ -175,7 +178,8 @@ export default function ObservabilityPage() {
         </Card>
       ) : !data ? null : (
         <>
-          {/* 概览卡片 */}
+          <SqlitePanel report={data.sqlite} formatBytes={formatBytes} />
+          <h2 className="mb-3 font-semibold">Admin 进程累计统计</h2>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <p className="text-sm text-[var(--color-muted-foreground)]">SQLite 查询总量</p>
@@ -209,7 +213,7 @@ export default function ObservabilityPage() {
           <Card className="mb-6">
             <h2 className="mb-1 text-sm font-semibold text-[var(--color-muted-foreground)]">服务进程占用</h2>
             <p className="mb-3 text-xs text-[var(--color-muted-foreground)]">
-              各服务自身上报的进程水位，每 5 秒写入控制库。CPU 按核心数归一：100% = 占满本机全部核心。
+              各服务自身上报的进程水位，默认每 15 秒写入控制库。CPU 按核心数归一：100% = 占满本机全部核心。
             </p>
             {data.services.length === 0 ? (
               <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">暂无数据（等待各服务首次上报）</p>
@@ -274,7 +278,7 @@ export default function ObservabilityPage() {
           {/* 慢查询 / 锁竞争明细 */}
           {(data.sqliteSlowQueries.length > 0 || data.sqliteLocks.length > 0) && (
             <Card className="mb-6">
-              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">SQLite 异常操作</h2>
+              <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">Admin SQLite 异常操作</h2>
               <div className="space-y-3">
                 {data.sqliteSlowQueries.map((q) => (
                   <div key={`slow-${q.op}`} className="flex items-center justify-between text-sm">

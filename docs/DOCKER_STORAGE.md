@@ -90,3 +90,12 @@ python3 tools/sqlite-capacity.py database/cncopy.db --writers 8 --seconds 20 --r
 评估范围包括 Node 端 Drizzle 和 better-sqlite3、Go 网关 SQL、事务与幂等语义、历史数据校验和备份恢复工具。网关本地缓存仍可保留 SQLite。更换连接字符串无法单独完成迁移。
 
 参考 [SQLite WAL 并发模型](https://sqlite.org/wal.html)、[SQLite 官方选型建议](https://www.sqlite.org/whentouse.html) 和 [PostgreSQL 并发控制](https://www.postgresql.org/docs/current/mvcc-intro.html)。
+
+### 在后台核对容量指标（v0.0.3 起）
+
+登录后台后进入「可观测性」的「SQLite 主库性能」。Admin 每 5 秒独立采样，关闭页面后继续采集。趋势保留最近 15 分钟，主库文件大小每 5 分钟留一个基线，最多回看 24 小时。两者都在 Admin 内存中，重启后从头积累。登录后的 `GET /api/observability` 同步提供 `sqlite` 数据。超过 15 秒未收到样本显示不可用。
+
+- 写入速率用 [SQLite WAL 索引](https://www.sqlite.org/walformat.html) 的提交计数差除以采样时间，涵盖三个服务及维护任务对主库的写事务。一笔批量事务只计一次，事件缓冲库独立统计。遇到无法校验的索引、计数倒退、文件切换或长时间断采会跳过该区间。有效采样至少 14 分钟后才按窗口均值提示容量规划。
+- 写锁探测由独立的 Python 3 进程执行一次 `BEGIN IMMEDIATE` 后立即回滚，短暂占用写锁。等待预算 50 ms，P99 仅统计成功探测，超时另计。判断业务影响还应检查真实请求耗时和锁失败。Docker 自带 Python 3，裸机需安装带 sqlite3 模块的 Python 3。
+- Web 每轮观测（默认 60 秒）原子替换数据库旁的 `cncopy.db.web-metrics.json`，只含时间和数字，可随时重建。Web 与 Admin 查询数、慢查询及锁失败分别从各自进程启动后累计，仅覆盖已接入计时的语句。网关的写事务计入主库曲线，语句耗时未纳入 Node 计时。
+- 队列显示待处理、队首入队时长与隔离数，重放的旧事件可能排在队尾。进入「运维」复核最老事件及隔离原因。主库文件增长不含 WAL，结合下方文件大小与备份耗时评估磁盘容量。

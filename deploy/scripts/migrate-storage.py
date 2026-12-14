@@ -144,6 +144,9 @@ def migrate(root, template, apply):
             require(not item.is_symlink(), f'Unexpected symlink {item.name}')
             if item.name in ('uploads','backups','full-backups','audit-archive'):
                 continue
+            # Temporary Web counters are regenerated on startup.
+            if re.fullmatch(r'cncopy\.db\.web-metrics\.json(?:\.[a-f0-9-]{36})?', item.name):
+                continue
             if item.name.endswith(('-wal','-shm','-journal')):
                 continue
             if item.name == 'cncopy.db' or re.fullmatch(r'cncopy\.db\.(web-ad|web-download|gateway-[a-f0-9]{16})\.db',item.name):

@@ -1,3 +1,4 @@
+import { startSqliteMonitor } from './sqlite-monitor';
 import { createConnection, resolveDbFile, createDb, settings, eq, sql, syncJobs } from '@cncopy/db';
 import { attachObservability, setSyncJobs } from '@cncopy/observability';
 
@@ -25,6 +26,7 @@ export function getPool(): Pool {
       }
     }
 
+    startSqliteMonitor(resolveDbFile());
     g.__cncopyAdminPool = attachObservability(pool, 'admin', {
       readSetting,
       dbPath: resolveDbFile(),

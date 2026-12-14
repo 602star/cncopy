@@ -21,6 +21,7 @@ COPY --from=deps /app/apps ./apps
 COPY package.json pnpm-workspace.yaml turbo.json tsconfig.base.json ./
 COPY content ./content
 COPY deploy/scripts/snapshot.py ./deploy/scripts/snapshot.py
+COPY deploy/scripts/sqlite-monitor.py ./deploy/scripts/sqlite-monitor.py
 COPY scripts/prepare-standalone.mjs ./scripts/prepare-standalone.mjs
 COPY scripts/run-migrate.mjs ./scripts/run-migrate.mjs
 RUN pnpm --filter @cncopy/admin build \

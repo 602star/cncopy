@@ -1,5 +1,13 @@
 import { createPool, createDb, resolveDbFile, settings, eq } from '@cncopy/db';
-import { attachObservability, setRateLimitKeys, setEventBufferDepth, setSiteCacheEntries } from '@cncopy/observability';
+import { randomUUID } from 'node:crypto';
+import { rename, unlink, writeFile } from 'node:fs/promises';
+import {
+  sqliteTotals,
+  attachObservability,
+  setRateLimitKeys,
+  setEventBufferDepth,
+  setSiteCacheEntries,
+} from '@cncopy/observability';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -24,6 +32,7 @@ export function getPool(): Pool {
       }
     }
 
+    const file = resolveDbFile() + '.web-metrics.json';
     g.__cncopyWebPool = attachObservability(pool, 'web', {
       readSetting,
       dbPath: resolveDbFile(),
@@ -32,6 +41,17 @@ export function getPool(): Pool {
       // 上报进程内业务水位（供 Prometheus 从 web /api/metrics 抓取）。
       // 惰性 import 业务模块，避免 db.ts ↔ events.ts/site-resolver.ts 顶层循环依赖。
       onSample: async () => {
+        // 跨进程只交换最新一份汇总。独占创建再原子替换，避免给主库增加写事务。
+        const tmp = file + '.' + randomUUID();
+        try {
+          await writeFile(tmp, JSON.stringify(await sqliteTotals('web')), {
+            flag: 'wx',
+            mode: 0o600,
+          });
+          await rename(tmp, file);
+        } catch {
+          await unlink(tmp).catch(() => {});
+        }
         const { rateLimitKeyCount } = await import('./rate-limit');
         const { adEventBufferDepth } = await import('./ad-events');
         const { eventBufferDepth } = await import('./events');

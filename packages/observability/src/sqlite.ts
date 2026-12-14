@@ -195,3 +195,14 @@ export function reportDbSize(service: string, mainPath: string): void {
     }
   }
 }
+
+// 仅跨进程传输累计计数，不传 SQL、参数或请求信息。
+export async function sqliteTotals(service: string) {
+  const count = async (counter: Counter) =>
+    (await counter.get()).values.reduce(
+      (sum, v) => sum + (v.labels.service === service ? v.value : 0),
+      0,
+    );
+  const [queries, slow, locks] = await Promise.all([queryTotal, slowTotal, lockedTotal].map(count));
+  return { at: Date.now(), queries, slow, locks, threshold: slowQueryThresholdMs() };
+}

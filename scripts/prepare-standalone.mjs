@@ -24,6 +24,7 @@ const copies = [
 if (app === 'admin') {
   copies.push(
     [path.join(root, 'deploy', 'scripts', 'snapshot.py'), path.join(output, 'deploy', 'scripts', 'snapshot.py')],
+    [path.join(root, 'deploy', 'scripts', 'sqlite-monitor.py'), path.join(output, 'deploy', 'scripts', 'sqlite-monitor.py')],
     [path.join(root, 'packages', 'db', 'migrations'), path.join(output, 'packages', 'db', 'migrations')],
     [path.join(root, 'scripts', 'run-migrate.mjs'), path.join(targetApp, 'run-migrate.mjs')],
   );
