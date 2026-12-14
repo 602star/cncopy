@@ -16,6 +16,9 @@ E2E_DIR="$REPO_ROOT/.e2e-data"
 export DATABASE_URL="file:./.e2e-data/cncopy.db"
 export GATEWAY_INTERNAL_TOKEN="e2e-gw-$(node -p 'crypto.randomUUID()')"
 export ALERTMANAGER_WEBHOOK_TOKEN="e2e-am-$(node -p 'crypto.randomUUID()')"
+# 非 root CI runner 无权在 /var/cache 创建目录，缓存和测试库使用同一隔离目录。
+export CACHE_ROOT="$E2E_DIR/gateway-cache"
+export CACHE_META_DB="$CACHE_ROOT/cache.db"
 export CACHE_PREWARM_ENABLED=false
 export ADMIN_PASSWORD="e2e-admin-password"
 export SESSION_SECRET="e2e-session-secret-0123456789abcdef"
@@ -86,6 +89,7 @@ wait_for() {
     tries=$((tries + 1))
     if [ "$tries" -ge 60 ]; then
       echo "FAIL: $name ($url) not ready"
+      if [ "$name" = gateway ]; then tail -n 20 /tmp/e2e-gateway.log >&2; fi
       return 1
     fi
     sleep 1
