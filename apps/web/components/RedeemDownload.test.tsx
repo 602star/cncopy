@@ -52,7 +52,8 @@ it('查余量不消耗兑换码，签发时携带来源并在刷新后恢复相�
     code: 'demo-code',
     ref: 'guide',
   });
-  expect(readDownloadSession(1)?.ticket).toBe(ticket);
+  // 兑换成功先渲染，随后 useEffect 才会将票据写入 sessionStorage。
+  await waitFor(() => expect(readDownloadSession(1)?.ticket).toBe(ticket));
   view.unmount();
   reply({
     valid: true,
