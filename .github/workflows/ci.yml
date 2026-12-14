@@ -65,6 +65,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
+          cache-dependency-path: apps/download-gateway/go.sum
       - name: Contract golden (Go, internal/contract ↔ contracts/*.json)
         run: go test ./internal/contract/ -v
       - run: go test -race ./...
@@ -90,6 +91,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
+          cache-dependency-path: apps/download-gateway/go.sum
       - run: pnpm install --frozen-lockfile
       - name: Migrate
         run: pnpm --filter @cncopy/db migrate
@@ -167,6 +169,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
+          cache-dependency-path: apps/download-gateway/go.sum
       - run: pnpm install --frozen-lockfile
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium
