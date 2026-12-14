@@ -31,6 +31,7 @@ import type {
   InstalledVersionInfo,
   PlatformKey,
   ReleaseManifest,
+  RollbackPreview,
   UpdateProvider,
   UpdateRuntimeState,
   UpdateTaskState,
@@ -51,6 +52,7 @@ export interface SystemUpdaterConfig {
   onRestartRequested?: () => void;
   /** 可注入用于单测；默认使用 @cncopy/db 的 snapshotDbTo。 */
   backupDatabase?: (version: string) => Promise<string | undefined>;
+  checkRollbackDatabase?: (dirName: string) => Promise<RollbackPreview>;
   /** 可注入用于单测；默认执行新版本中的 admin/run-migrate.mjs。 */
   runReleaseMigrations?: (releaseDir: string) => Promise<void>;
 }
@@ -248,7 +250,7 @@ export class SystemUpdater {
     const persistTask = (patch: Partial<UpdateTaskState>, statePatch?: Partial<UpdateRuntimeState>) => {
       const current = readUpdateState(this.cfg.runtimeDir, this.cfg.currentVersion);
       const nextTask: UpdateTaskState = {
-        ...(current.task ?? initialTask),
+        ...(current.task?.id === taskId ? current.task : initialTask),
         ...patch,
       };
       writeUpdateState(this.cfg.runtimeDir, {
@@ -260,6 +262,7 @@ export class SystemUpdater {
     };
 
     try {
+      this.ensureIdle();
       persistTask(initialTask);
     } catch (err) {
       lock.release();
@@ -384,6 +387,8 @@ export class SystemUpdater {
         }
 
         if (existsSync(path.join(this.cfg.runtimeDir, 'image-id'))) {
+          const meta = JSON.parse(readFileSync(path.join(stageDir, 'meta.json'), 'utf8'));
+          if (meta.version !== resolvedVersion) throw new Error('Release version does not match signed manifest');
           for (const entry of ['gateway/gateway', 'meta.json', 'admin/apps/admin/run-migrate.mjs']) {
             if (!existsSync(path.join(stageDir, entry))) throw new Error(`Release package missing ${entry}`);
           }
@@ -441,9 +446,8 @@ export class SystemUpdater {
         const doneTask = persistTask(
           {
             status: 'restarting',
-            progress: 100,
+            progress: 96,
             message: `已安装 v${resolvedVersion}，正在重启服务生效…`,
-            finishedAt: new Date().toISOString(),
             backupPath,
           },
           {
@@ -489,7 +493,7 @@ export class SystemUpdater {
   /**
    * 手动回滚到已安装的某个历史版本。
    */
-  async startRollback(targetVersion: string): Promise<UpdateTaskState> {
+  private rollbackTarget(targetVersion: string): InstalledVersionInfo {
     const clean = normalizeVersion(targetVersion);
     const installed = this.listVersions();
     const target = installed.find((v) => v.dirName === targetVersion)
@@ -502,8 +506,46 @@ export class SystemUpdater {
       throw new Error(`Target release ${target.dirName} is incomplete and cannot be rolled back`);
     }
 
+    if (target.isCurrent) throw new Error('不能回滚到当前运行版本');
+    return target;
+  }
+
+  private ensureIdle(): void {
+    const task = this.getStatus().task;
+    if (task?.status === 'restarting') throw new Error('Service verification in progress');
+  }
+
+  async previewRollback(targetVersion: string): Promise<RollbackPreview> {
+    const target = this.rollbackTarget(targetVersion);
+    if (this.cfg.checkRollbackDatabase) return this.cfg.checkRollbackDatabase(target.dirName);
+    const controller = process.env.CNCOPY_RUNTIME_CONTROL;
+    if (!controller || !existsSync(controller)) {
+      throw new Error('请先更新 Docker 启动脚本以启用数据库兼容性检查');
+    }
+    try {
+      const { stdout } = await execFileAsync('python3', [controller, 'preview', target.dirName], {
+        env: { ...process.env, APP_RUNTIME_DIR: this.cfg.runtimeDir },
+        timeout: 120_000,
+      });
+      return JSON.parse(stdout) as RollbackPreview;
+    } catch {
+      throw new Error('无法验证目标版本的迁移文件或数据库，请检查版本完整性');
+    }
+  }
+
+  async startRollback(targetVersion: string, restoreSha256?: string): Promise<UpdateTaskState> {
     const lock = acquireUpdateLock(this.cfg.runtimeDir);
     try {
+      this.ensureIdle();
+      const target = this.rollbackTarget(targetVersion);
+      const preview = await this.previewRollback(target.dirName);
+      if (restoreSha256 !== undefined) {
+        if (!preview.snapshot || preview.snapshot.sha256 !== restoreSha256) {
+          throw new Error('快照已变更或不可用，请重新检查');
+        }
+      } else if (!preview.compatible) {
+        throw new Error('当前数据库无法保留：' + preview.reason);
+      }
       const prevState = readUpdateState(this.cfg.runtimeDir, this.cfg.currentVersion);
       atomicSwitchCurrent(this.cfg.runtimeDir, target.dirName);
 
@@ -514,10 +556,10 @@ export class SystemUpdater {
         targetVersion: target.version,
         fromVersion: this.cfg.currentVersion,
         status: 'restarting',
-        progress: 100,
-        message: `已回滚到 v${target.version}，正在重启服务生效…`,
+        progress: 96,
+        message: `正在回滚到 v${target.version}，等待服务验收…`,
         startedAt: new Date().toISOString(),
-        finishedAt: new Date().toISOString(),
+        restoreSnapshot: restoreSha256 !== undefined ? preview.snapshot! : undefined,
       };
 
       writeUpdateState(this.cfg.runtimeDir, {
@@ -547,6 +589,8 @@ export class SystemUpdater {
    * 触发优雅重启（递增 generation 让 web/gateway 同步重启，并安排当前进程退出交由 Docker 拉起）。
    */
   requestRestart(): { generation: number } {
+    this.ensureIdle();
+    if (existsSync(path.join(this.cfg.runtimeDir, 'update.lock'))) throw new Error('Update in progress');
     const prevState = readUpdateState(this.cfg.runtimeDir, this.cfg.currentVersion);
     const nextGeneration = prevState.generation + 1;
     if (existsSync(this.cfg.runtimeDir)) {

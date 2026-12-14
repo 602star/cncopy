@@ -67,8 +67,25 @@ if [ "$(cat "$RUNTIME_DIR/image-id")" != "$BOOTSTRAP_VERSION:${APP_COMMIT:-dev}"
   echo "[entrypoint] Image mismatch, recreate admin, web and gateway with the same tag" >&2
   exit 1
 fi
-RUN_DIR="$CURRENT_LINK/$SERVICE"
 START_GEN="$(read_generation "$RUNTIME_DIR")"
+# Pin the actual launch directory. Never infer a running process's version from a moving symlink.
+RELEASE="$(readlink -f "$CURRENT_LINK")"
+RUN_DIR="$RELEASE/$SERVICE"
+IDENTITY="$START_GEN ${RELEASE##*/} $(sha256sum "$RELEASE/meta.json" | cut -d' ' -f1)"
+GATE="$RUNTIME_DIR/boot-ready"
+RECEIPT="/data/.cncopy-boot-$SERVICE"
+export CNCOPY_RUNTIME_CONTROL=/app/runtime_control.py
+if [ "$SERVICE" = admin ]; then
+  python3 "$CNCOPY_RUNTIME_CONTROL" prepare
+else
+  while [ "$(cat "$GATE" 2>/dev/null || true)" != "$IDENTITY" ]; do
+    [ "$(read_generation "$RUNTIME_DIR")" = "$START_GEN" ] || exit 1
+    sleep 1
+  done
+fi
+exec 9>>/data/.cncopy-runtime.lock
+flock -s 9
+[ "$(read_generation "$RUNTIME_DIR")" = "$START_GEN" ] && [ "$(readlink -f "$CURRENT_LINK")" = "$RELEASE" ] || exit 1
 START_TS="$(date +%s)"
 
 echo "[entrypoint] Starting $SERVICE from $RUN_DIR (generation=${START_GEN:-0})"
@@ -87,34 +104,7 @@ maybe_auto_rollback() {
   if [ "$SERVICE" = "admin" ] && [ "$STOP_REQUESTED" = "0" ] && [ "$exit_code" -ne 0 ] && [ -e "$PREVIOUS_LINK" ]; then
     local elapsed=$(( $(date +%s) - START_TS ))
     if [ "$elapsed" -lt 30 ] && [ -f "$RUNTIME_DIR/update-state.json" ]; then
-      node -e '
-        const fs = require("node:fs");
-        const path = require("node:path");
-        const dir = process.argv[1];
-        const statePath = path.join(dir, "update-state.json");
-        const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
-        if (!state.pendingVersion) process.exit(0);
-        state.crashCount = (state.crashCount || 0) + 1;
-        if (state.crashCount >= 3) {
-          const prevTarget = fs.readlinkSync(path.join(dir, "previous"));
-          const tmp = path.join(dir, "current.rollback." + process.pid);
-          fs.symlinkSync(prevTarget, tmp);
-          fs.renameSync(tmp, path.join(dir, "current"));
-          state.autoRolledBackFrom = state.pendingVersion;
-          if (state.task?.status === "restarting") {
-            state.task.status = "failed";
-            state.task.message = state.task.error = "新版本启动失败，已自动回滚";
-            state.task.finishedAt = new Date().toISOString();
-          }
-          state.currentVersion = state.previousVersion || path.basename(prevTarget).replace(/^v/, "");
-          state.pendingVersion = undefined;
-          state.crashCount = 0;
-          state.generation = (state.generation || 0) + 1;
-          console.error("[entrypoint] Auto-rolled back from failed v" + state.autoRolledBackFrom + " to " + prevTarget);
-        }
-        fs.writeFileSync(statePath + ".tmp", JSON.stringify(state, null, 2) + "\n");
-        fs.renameSync(statePath + ".tmp", statePath);
-      ' "$RUNTIME_DIR" || true
+      python3 "$CNCOPY_RUNTIME_CONTROL" crash "$START_GEN" || true
     fi
   fi
 }
@@ -129,6 +119,8 @@ if [ "$SERVICE" = "admin" ]; then
     maybe_auto_rollback "$MIGRATE_EXIT"
     exit "$MIGRATE_EXIT"
   fi
+  echo "$IDENTITY" > "$GATE.tmp"
+  mv "$GATE.tmp" "$GATE"
 fi
 
 CHILD_PID=""
@@ -156,6 +148,9 @@ case "$SERVICE" in
     ;;
 esac
 
+echo "$IDENTITY" > "$RECEIPT.tmp"
+mv "$RECEIPT.tmp" "$RECEIPT"
+
 # 后台监听 update-state.json 的 generation 变化，触发全服务同步优雅重启
 (
   while kill -0 "$CHILD_PID" 2>/dev/null; do
@@ -170,48 +165,10 @@ esac
 ) &
 WATCHER_PID=$!
 
-# admin 稳定运行满 35 秒且通过本地健康检查后，清除 pendingVersion 与 crashCount，
-# 避免日后正常重启偶发崩溃时误回滚到久远版本。
+# Admin verifies live readiness and the pinned launch identity of each required service.
 CONFIRMER_PID=""
 if [ "$SERVICE" = "admin" ]; then
-  (
-    sleep 35
-    if ! kill -0 "$CHILD_PID" 2>/dev/null; then
-      exit 0
-    fi
-    NOW_GEN="$(read_generation "$RUNTIME_DIR")"
-    if [ -n "$NOW_GEN" ] && [ "$NOW_GEN" != "$START_GEN" ]; then
-      exit 0
-    fi
-    node -e '
-      const fs = require("node:fs");
-      const path = require("node:path");
-      const dir = process.argv[1];
-      const port = process.env.PORT || "3001";
-      const statePath = path.join(dir, "update-state.json");
-      if (!fs.existsSync(statePath)) process.exit(0);
-      fetch("http://127.0.0.1:" + port + "/api/health")
-        .then((r) => {
-          if (!r.ok) process.exit(0);
-          const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
-          if (state.generation !== Number(process.argv[2])) process.exit(0);
-          if (state.task?.status === "restarting" && state.task.targetVersion === state.currentVersion) {
-            state.task.status = "completed";
-            state.task.message = "服务已重启并运行在 v" + state.currentVersion;
-            state.task.finishedAt = new Date().toISOString();
-          } else if (!state.pendingVersion && !state.crashCount) {
-            process.exit(0);
-          }
-          delete state.pendingVersion;
-          state.crashCount = 0;
-          state.lastBootAt = new Date().toISOString();
-          fs.writeFileSync(statePath + ".tmp." + process.pid, JSON.stringify(state, null, 2) + "\n");
-          fs.renameSync(statePath + ".tmp." + process.pid, statePath);
-          console.log("[entrypoint] Confirmed healthy boot for v" + (state.currentVersion || "unknown"));
-        })
-        .catch(() => {});
-    ' "$RUNTIME_DIR" "$START_GEN" || true
-  ) &
+  python3 "$CNCOPY_RUNTIME_CONTROL" confirm "$START_GEN" &
   CONFIRMER_PID=$!
 fi
 
@@ -220,6 +177,7 @@ wait "$CHILD_PID"
 EXIT_CODE=$?
 set -e
 
+rm -f "$RECEIPT"
 kill "$WATCHER_PID" 2>/dev/null || true
 if [ -n "$CONFIRMER_PID" ]; then
   kill "$CONFIRMER_PID" 2>/dev/null || true

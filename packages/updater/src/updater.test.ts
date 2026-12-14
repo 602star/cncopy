@@ -26,6 +26,7 @@ import {
   signManifest,
   SystemUpdater,
   verifyManifestSignature,
+  writeUpdateState,
   type ReleaseManifest,
   type ReleaseMetadata,
   type UpdateProvider,
@@ -221,7 +222,11 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
 
       let restarted = 0;
       let migratedDir = '';
+      let compatible = false;
       const updater = new SystemUpdater({
+        checkRollbackDatabase: async () => ({
+          compatible, reason: compatible ? '' : 'schema mismatch', snapshot: null, snapshotError: 'no backup',
+        }),
         runtimeDir,
         currentVersion: '1.0.0',
         currentCommit: 'abc123',
@@ -253,6 +258,12 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
       assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.2.0');
 
       // Rollback to v1.0.0
+      await assert.rejects(updater.startRollback('1.0.0'), /in progress/);
+      writeUpdateState(runtimeDir, { ...updater.getStatus(), task: { ...task, status: 'completed' } });
+      await assert.rejects(updater.startRollback('1.0.0'), /schema mismatch/);
+      await assert.rejects(updater.startRollback('1.0.0', 'f'.repeat(64)), /快照/);
+      assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.2.0');
+      compatible = true;
       const rb = await updater.startRollback('1.0.0');
       assert.equal(rb.status, 'restarting');
       assert.equal(restarted, 2);

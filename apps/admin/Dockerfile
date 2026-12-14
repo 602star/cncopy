@@ -55,7 +55,7 @@ COPY --from=build /app/content /app/content
 COPY deploy/runtime/bootstrap-entrypoint.sh /app/bootstrap-entrypoint.sh
 COPY --from=web-build /app/apps/web/.next/standalone /app/bootstrap/web
 COPY --from=gateway-build /out/gateway /app/bootstrap/gateway/gateway
-COPY deploy/runtime/update-public-key.pem deploy/runtime/init-runtime.mjs /app/
+COPY deploy/runtime/update-public-key.pem deploy/runtime/init-runtime.mjs deploy/runtime/runtime_control.py /app/
 RUN chmod +x /app/bootstrap-entrypoint.sh \
   && rm -rf /app/bootstrap/web/content /app/bootstrap/admin/content \
   && ln -s /app/content /app/bootstrap/web/content \

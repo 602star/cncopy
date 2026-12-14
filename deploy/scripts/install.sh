@@ -111,6 +111,14 @@ if [[ "${ENABLE_GATEWAY:-N}" =~ ^[Yy]$ ]]; then
   COMPOSE_ARGS+=(--profile download)
 fi
 
+# Fail closed for three-service deployments. Core-only installations explicitly opt out.
+gateway_required=0
+if [[ "${ENABLE_GATEWAY:-N}" =~ ^[Yy]$ ]]; then gateway_required=1; fi
+env_tmp="$(mktemp "$INSTALL_DIR/.env.XXXXXX")"
+sed '/^UPDATE_REQUIRE_GATEWAY=/d' "$INSTALL_DIR/.env" > "$env_tmp"
+printf 'UPDATE_REQUIRE_GATEWAY=%s\n' "$gateway_required" >> "$env_tmp"
+mv "$env_tmp" "$INSTALL_DIR/.env"
+
 info "正在拉取镜像并启动服务..."
 docker compose "${COMPOSE_ARGS[@]}" pull
 info "等待所有启用的服务就绪..."

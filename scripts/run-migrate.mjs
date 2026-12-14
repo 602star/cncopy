@@ -12,6 +12,13 @@ import { fileURLToPath, URL } from 'node:url';
  * 均可直接通过 `node` 执行；供 admin 容器启动前与 Web 一键更新切换版本前调用。
  */
 
+// Old Docker launchers would mark Admin alone as sufficient and cannot coordinate a restore.
+// Abort before any migrations or runtime switch, including upgrades initiated from v0.0.1.
+if (process.env.APP_RUNTIME_DIR && existsSync(path.join(process.env.APP_RUNTIME_DIR, 'image-id')) &&
+    !process.env.CNCOPY_RUNTIME_CONTROL) {
+  throw new Error('请先按 README 的 v0.0.1 升级说明更新 Docker 启动脚本，再执行后台升级。');
+}
+
 function findRoot(startDir) {
   let dir = startDir;
   for (let i = 0; i < 6; i += 1) {

@@ -186,3 +186,25 @@ GitHub Actions(`.github/workflows/ci.yml`)对 push 与 PR 运行:
 1. JS:`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`
 2. Go:`go test ./...` → `go vet ./...` → `go build ./...`
 3. Migration smoke test:迁移(SQLite)→ seed → backup → 启动三服务健康检查
+
+### v0.0.1 升级到 v0.0.2
+
+v0.0.2 的 Docker 镜像已内置联合验收及恢复控制程序。使用旧镜像的安装需先更新一次启动脚本，旧版启动器只检查 Admin。直接升级旧启动器会在迁移前被阻止。
+
+保留 v0.0.1 镜像、原有配置和数据卷时，从 v0.0.2 标签取出 `deploy/runtime/bootstrap-entrypoint.sh` 和 `deploy/runtime/runtime_control.py`，放入安装目录下的 `runtime-v2/`，给 shell 脚本执行权限。在生产 Compose 中给 admin、web、gateway 的 volumes 各添加以下挂载。
+
+```yaml
+      - ./runtime-v2/bootstrap-entrypoint.sh:/app/bootstrap-entrypoint.sh:ro
+```
+
+仅 admin 再挂载控制程序。
+
+```yaml
+      - ./runtime-v2/runtime_control.py:/app/runtime_control.py:ro
+```
+
+在安装目录执行 `docker compose -f compose.prod.yml --profile download up -d --wait`，随后在后台「系统更新」操作。仅部署前后台时省略 `--profile download`，并在 .env 中显式设置 `UPDATE_REQUIRE_GATEWAY=0`。安装脚本按选择自动设置此项。将来三个镜像都换成 v0.0.2 或更高版本时，应移除上述临时挂载，使用新镜像内置的启动脚本。
+
+- 启动约 35 秒后，Admin 联合检查各服务实际启动目录、版本元数据摘要、重启代次及健康接口。连续两次通过才标记完成，约 120 秒仍未通过会标记失败。验收超时不会强制覆盖数据或切回旧代码。
+- 手动回滚会核对目标版本所有迁移的时间戳和 SQL 摘要、实际表和索引定义、SQLite 完整性与外键。默认保留数据库，检查不通过时禁止保留当前库回滚。启动崩溃时自动切回旧版也受兼容性检查保护。
+- 仅可选择与该安装目录关联且摘要和结构验证通过的升级前快照。管理员再次确认后，服务停止读写，系统先在 `data/backups/pre-restore-*.db` 保存保护快照，再恢复 SQLite。快照之后的数据库写入将丢失，上传文件、站点文件和环境配置不会一起回退。恢复操作仅适用于本机单实例 SQLite，操作前应先停止其他独立写入程序。

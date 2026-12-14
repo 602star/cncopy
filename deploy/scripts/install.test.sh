@@ -33,7 +33,9 @@ grep -Eq '^CARD_SIGNING_SECRET=[a-f0-9]{64}$' "$envfile"
 test "$(grep '^CARD_' "$envfile" | cut -d= -f2 | sort -u | wc -l)" -eq 2
 cp "$envfile" "$fixture/before"
 install_fixture y
-cmp "$fixture/before" "$envfile"
+grep -qx 'UPDATE_REQUIRE_GATEWAY=0' "$fixture/before"
+grep -qx 'UPDATE_REQUIRE_GATEWAY=1' "$envfile"
+diff <(grep -v '^UPDATE_REQUIRE_GATEWAY=' "$fixture/before") <(grep -v '^UPDATE_REQUIRE_GATEWAY=' "$envfile")
 grep -q -- '--profile download up -d --wait' "$CNCOPY_INSTALL_DIR/docker.log"
 grep -v '^CARD_SIGNING_SECRET=' "$fixture/before" > "$envfile"
 if WAIT_RESULT=1 install_fixture y; then echo 'Unhealthy installation returned success'; exit 1; fi

@@ -53,6 +53,19 @@ export type UpdateTaskStatus =
   | 'completed'
   | 'failed';
 
+export interface RollbackSnapshot {
+  name: string;
+  sha256: string;
+  createdAt: string;
+}
+
+export interface RollbackPreview {
+  compatible: boolean;
+  reason: string;
+  snapshot: RollbackSnapshot | null;
+  snapshotError: string;
+}
+
 export interface UpdateTaskState {
   id: string;
   action: 'apply' | 'rollback';
@@ -65,6 +78,10 @@ export interface UpdateTaskState {
   finishedAt?: string;
   error?: string;
   backupPath?: string;
+  checks?: Record<string, string>;
+  restoreSnapshot?: RollbackSnapshot;
+  safetyBackup?: string;
+  restoredAt?: string;
 }
 
 export interface UpdateRuntimeState {

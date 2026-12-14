@@ -5,6 +5,7 @@ import { showToast } from '@cncopy/ui';
 import type {
   CheckUpdateResult,
   InstalledVersionInfo,
+  RollbackPreview,
   UpdateRuntimeState,
   VersionInfo,
 } from '@cncopy/updater';
@@ -24,6 +25,7 @@ export default function SystemUpdatesPage() {
   const [checkResult, setCheckResult] = useState<CheckUpdateResult | null>(null);
   const [installed, setInstalled] = useState<InstalledVersionInfo[]>([]);
   const [runtimeState, setRuntimeState] = useState<UpdateRuntimeState | null>(null);
+  const [rollback, setRollback] = useState<(RollbackPreview & { target: InstalledVersionInfo }) | null>(null);
   const [checking, setChecking] = useState(false);
   const [acting, setActing] = useState(false);
   const [waitingRestartTarget, setWaitingRestartTarget] = useState<string | null>(null);
@@ -88,6 +90,7 @@ export default function SystemUpdatesPage() {
           const status = await fetch('/api/updates/status', { cache: 'no-store' });
           if (status.ok) {
             const { state, version } = await status.json();
+            setRuntimeState(state);
             if (state.task?.status === 'failed') {
               setWaitingRestartTarget(null);
               showToast(state.task.error || '启动失败', 'error');
@@ -151,27 +154,37 @@ export default function SystemUpdatesPage() {
     }
   }
 
-  async function handleRollback(targetVersion: string, dirName: string) {
-    const confirmed = window.confirm(
-      `确认回滚到历史版本 v${targetVersion} 吗？\n若新版本曾升级数据库结构，请确认其向前兼容或提前准备快照恢复。`,
-    );
-    if (!confirmed) return;
-
+  async function handleRollback(target: InstalledVersionInfo, mode: 'preview' | 'keep' | 'restore' = 'preview') {
+    if (mode === 'restore' && (!rollback?.snapshot || !window.confirm(
+      `确认恢复 ${rollback.snapshot.name} 吗？快照之后的数据库写入将被覆盖。系统会先保留当前库的保护快照。上传文件和配置不会随数据库回退。`,
+    ))) return;
+    if (mode === 'keep' && !window.confirm(`确认保留当前数据库并回滚到 v${target.version} 吗？`)) return;
     setActing(true);
     try {
       const res = await fetch('/api/updates/rollback', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ version: dirName }),
+        body: JSON.stringify({
+          version: target.dirName, mode,
+          ...(mode === 'restore' ? { confirmRestore: true, snapshotSha256: rollback?.snapshot?.sha256 } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         showToast(data.message || data.error || '回滚失败', 'error');
+        setRollback(null);
         return;
       }
-      setWaitingRestartTarget(targetVersion);
-      showToast(`正在回滚到 v${targetVersion} 并重启服务…`, 'success');
-      await loadLocal();
+      if (mode === 'preview') {
+        setRollback({ ...data, target });
+        return;
+      }
+      setRollback(null);
+      setWaitingRestartTarget(target.version);
+      setRuntimeState((prev) => prev && { ...prev, task: data.task });
+      showToast(`正在回滚到 v${target.version}，等待服务验收…`, 'success');
+    } catch {
+      showToast('请求中断，请刷新页面查看任务状态', 'error');
     } finally {
       setActing(false);
     }
@@ -327,6 +340,12 @@ export default function SystemUpdatesPage() {
             />
           </div>
           <p className="mt-2 text-sm text-[var(--color-muted-foreground)]">{task.message}</p>
+          {task.checks && (
+            <p className="mt-2 text-sm">{Object.entries(task.checks).map(([name, result]) =>
+              `${name} ${result === 'ok' ? '✓' : result}`).join(' · ')}</p>
+          )}
+          {task.restoredAt && <p className="mt-1 text-xs">已恢复 {task.restoreSnapshot?.name}</p>}
+          {task.safetyBackup && <p className="mt-1 text-xs">恢复前保护快照 {task.safetyBackup}</p>}
           {task.backupPath && (
             <p className="mt-1 font-data text-xs text-[var(--color-muted-foreground)]">
               更新前快照：{task.backupPath}
@@ -340,6 +359,25 @@ export default function SystemUpdatesPage() {
         <h2 className="text-sm font-semibold text-[var(--color-foreground)]">
           本地持久化版本（最多保留最近 3 个）
         </h2>
+        {rollback && (
+          <div role="region" aria-label="数据库兼容性检查" className="my-4 space-y-3 rounded border border-[var(--color-border)] p-4 text-sm">
+            <h3 className="font-semibold">回滚至 {rollback.target.dirName}</h3>
+            <p>{rollback.compatible ? '当前库通过迁移历史、表结构和完整性检查，可保留现有数据。' : rollback.reason + '，无法保留当前库。'}</p>
+            {rollback.snapshot ? (
+              <p className="break-all text-[var(--color-warning-soft-foreground)]">
+                可恢复 {new Date(rollback.snapshot.createdAt).toLocaleString()} 的升级前快照 {rollback.snapshot.name}。
+                快照之后的数据库写入将被覆盖，恢复前会自动备份当前库。上传文件和配置保持不变。
+              </p>
+            ) : <p>{rollback.snapshotError}</p>}
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={isBusy || !rollback.compatible}
+                onClick={() => void handleRollback(rollback.target, 'keep')}>保留当前库并回滚</button>
+              {rollback.snapshot && <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={isBusy}
+                onClick={() => void handleRollback(rollback.target, 'restore')}>恢复快照并回滚</button>}
+              <button type="button" disabled={acting} onClick={() => setRollback(null)}>取消</button>
+            </div>
+          </div>
+        )}
         {installed.length === 0 ? (
           <p className="mt-3 text-sm text-[var(--color-muted-foreground)]">
             当前未检测到持久化版本目录（本地开发模式或尚未挂载 `/app/runtime`）。
@@ -385,7 +423,7 @@ export default function SystemUpdatesPage() {
                       {!item.isCurrent && (
                         <button
                           type="button"
-                          onClick={() => void handleRollback(item.version, item.dirName)}
+                          onClick={() => void handleRollback(item)}
                           disabled={isBusy}
                           className="rounded border border-[var(--color-border)] px-2.5 py-1 text-xs font-medium text-[var(--color-foreground)] hover:bg-[var(--color-border)] disabled:opacity-50"
                         >

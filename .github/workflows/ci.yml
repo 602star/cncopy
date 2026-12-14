@@ -51,6 +51,7 @@ jobs:
         with:
           node-version: 24
       - run: bash deploy/scripts/install.test.sh
+      - run: python3 -B deploy/runtime/runtime_control_test.py
       - name: Build images and verify shared data, content and uploads
         run: bash deploy/scripts/smoke-docker.sh
 
