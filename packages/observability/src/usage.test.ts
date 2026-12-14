@@ -135,15 +135,11 @@ test('sampleProcessStats 产出合理值，首采 CPU 为 null', async () => {
   assert.ok(first.uptimeSeconds >= 0);
   assert.equal(first.nodeVersion, process.version);
 
-  // 跑一点 CPU 时间，让第二次采样有非零增量。
-  const spinUntil = Date.now() + 50;
-  while (Date.now() < spinUntil) {
-    /* busy wait：制造可观测的 CPU 增量 */
+  // 直方图每 10ms 采样。高负载时，单个定时器可能与首次采样在同一轮触发。
+  // 分三轮让出事件循环，确保在读取均值前已经跨过一个完整的采样间隔。
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  // 必须让事件循环真正迭代一次：monitorEventLoopDelay 记录的是「两次循环迭代之间的
-  // 间隔」，纯忙等期间循环被独占，样本要等循环恢复后才落盘。生产环境采样器由 setInterval
-  // 驱动，天然满足这一点。
-  await new Promise((r) => setTimeout(r, 30));
 
   const second = sampleProcessStats('proctest');
   assert.ok(second.cpuPercent !== null, '第二次采样应给出 CPU 占用率');
