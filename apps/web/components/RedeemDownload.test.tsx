@@ -103,7 +103,7 @@ it('免费领取耗尽时提供网盘，领取成功展示本周期剩余数', a
   reply({ ticket, expires_at: expires, max_requests: 16, remaining: 1, limit: 2, window_days: 7 });
   click(/免费试用/);
   expect(await screen.findByText(/每周剩余 1\/2/)).toBeVisible();
-  expect(readDownloadSession(1)?.source).toBe('free');
+  await waitFor(() => expect(readDownloadSession(1)?.source).toBe('free'));
   expect(api.mock.calls.every(([url]) => url === '/api/free-ticket')).toBe(true);
 });
 
