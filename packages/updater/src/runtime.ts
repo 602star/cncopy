@@ -216,13 +216,11 @@ export function listInstalledVersions(runtimeDir: string): InstalledVersionInfo[
 export function pruneOldReleases(runtimeDir: string, keepCount = 3): string[] {
   const installed = listInstalledVersions(runtimeDir);
   const removed: string[] = [];
-  let kept = 0;
+  // 回滚目标可能是排序最后的预发布版，先为保护目录预留名额。
+  let kept = installed.filter((item) => item.isCurrent || item.isPrevious).length;
 
   for (const item of installed) {
-    if (item.isCurrent || item.isPrevious) {
-      kept += 1;
-      continue;
-    }
+    if (item.isCurrent || item.isPrevious) continue;
     if (kept < keepCount) {
       kept += 1;
       continue;

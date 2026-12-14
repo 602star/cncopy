@@ -102,6 +102,29 @@ describe('SSRF protection', () => {
 });
 
 describe('runtime lock, symlink switch, and pruning', () => {
+  it('counts current and previous first even when a rollback target sorts last', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'cncopy-prune-'));
+    try {
+      for (const name of ['v0.0.1', 'v0.0.1-old', 'v0.0.1-new', 'v0.0.1-rc.1']) {
+        const release = path.join(dir, 'releases', name);
+        mkdirSync(release, { recursive: true });
+        const version = name.endsWith('rc.1') ? '0.0.1-rc.1' : '0.0.1';
+        writeFileSync(path.join(release, 'meta.json'), JSON.stringify({ version }));
+      }
+      atomicSwitchCurrent(dir, 'v0.0.1-rc.1');
+      atomicSwitchCurrent(dir, 'v0.0.1-new');
+      assert.equal(pruneOldReleases(dir, 3).length, 1);
+      assert.equal(listInstalledVersions(dir).length, 3);
+      assert.equal(pruneOldReleases(dir, 2).length, 1);
+      const kept = listInstalledVersions(dir);
+      assert.equal(kept.length, 2);
+      assert.equal(kept.find((v) => v.isCurrent)?.dirName, 'v0.0.1-new');
+      assert.equal(kept.find((v) => v.isPrevious)?.dirName, 'v0.0.1-rc.1');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('enforces exclusive lock and atomically switches/prunes releases', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'cncopy-runtime-'));
     try {
