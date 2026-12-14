@@ -19,47 +19,49 @@ export interface ReleaseListItem {
   prerelease: boolean;
 }
 
-export const listPublicReleases = cache(async (projectId: number): Promise<ReleaseListItem[]> => {
-  const db = createDb(getPool());
-  return db
-    .select({
-      id: releases.id,
-      tag: releases.tag,
-      name: releases.name,
-      body: releases.body,
-      publishedAt: releases.published_at,
-      prerelease: releases.prerelease,
-    })
-    .from(releases)
-    .where(
-      and(
-        eq(releases.project_id, projectId),
-        eq(releases.draft, false),
-        inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
-      ),
-    )
-    .orderBy(desc(releases.published_at), desc(releases.id));
-});
-
-/**
- * 批量读取某项目下全部公开版本（ACTIVE / PRERELEASE）的资产，一次联查返回。
- * 供下载页组装 assetsByTag，避免对每个 release 逐个 N+1 查询。
- */
-export interface ProjectAssetRow {
-  tag: string;
-  assetId: number;
-  name: string;
-  size: number;
-  content_type: string | null;
-  digest: string | null;
+function visibleReleases(projectId: number) {
+  return and(
+    eq(releases.project_id, projectId),
+    eq(releases.draft, false),
+    inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
+  );
 }
 
-export const listPublicAssetsByProject = cache(async (projectId: number): Promise<ProjectAssetRow[]> => {
-  const db = createDb(getPool());
-  return db
+export const listPublicReleases = cache(
+  async (
+    projectId: number,
+    mode: 'summary' | 'latest' | 'changelog' = 'summary',
+  ): Promise<ReleaseListItem[]> => {
+    const query = createDb(getPool())
+      .select({
+        id: releases.id,
+        tag: releases.tag,
+        name: releases.name,
+        ...(mode === 'changelog' ? { body: releases.body } : {}),
+        publishedAt: releases.published_at,
+        prerelease: releases.prerelease,
+      })
+      .from(releases)
+      .where(visibleReleases(projectId))
+      .orderBy(desc(releases.published_at), desc(releases.id));
+    return mode === 'latest' ? query.limit(1) : query;
+  },
+);
+
+/** 结构化数据只需要文件名，保留所有公开版本覆盖的平台。 */
+export const listPublicAssetNames = cache(async (projectId: number) => {
+  const rows = await createDb(getPool())
+    .select({ name: releaseAssets.name })
+    .from(releaseAssets)
+    .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
+    .where(and(visibleReleases(projectId), eq(releaseAssets.project_id, projectId)));
+  return rows.map((row) => row.name);
+});
+
+export const listReleaseDownloads = cache(async (projectId: number, releaseId: number) => {
+  return createDb(getPool())
     .select({
-      tag: releases.tag,
-      assetId: releaseAssets.id,
+      id: releaseAssets.id,
       name: releaseAssets.name,
       size: releaseAssets.size,
       content_type: releaseAssets.content_type,
@@ -69,40 +71,38 @@ export const listPublicAssetsByProject = cache(async (projectId: number): Promis
     .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
     .where(
       and(
-        eq(releases.project_id, projectId),
-        eq(releases.draft, false),
-        inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
+        visibleReleases(projectId),
+        eq(releaseAssets.project_id, projectId),
+        eq(releaseAssets.release_id, releaseId),
       ),
     )
     .orderBy(asc(releaseAssets.name));
 });
 
-export const getPublicReleaseByTag = cache(async (
-  projectId: number,
-  tag: string,
-): Promise<{ release: typeof releases.$inferSelect; assets: Array<typeof releaseAssets.$inferSelect> } | null> => {
-  const db = createDb(getPool());
-  const found = await db
-    .select()
-    .from(releases)
-    .where(
-      and(
-        eq(releases.project_id, projectId),
-        eq(releases.tag, tag),
-        eq(releases.draft, false),
-        inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
-      ),
-    )
-    .limit(1);
+export const getPublicReleaseByTag = cache(
+  async (
+    projectId: number,
+    tag: string,
+  ): Promise<{
+    release: typeof releases.$inferSelect;
+    assets: Array<typeof releaseAssets.$inferSelect>;
+  } | null> => {
+    const db = createDb(getPool());
+    const found = await db
+      .select()
+      .from(releases)
+      .where(and(visibleReleases(projectId), eq(releases.tag, tag)))
+      .limit(1);
 
-  const release = found[0];
-  if (!release) return null;
+    const release = found[0];
+    if (!release) return null;
 
-  const assets = await db
-    .select()
-    .from(releaseAssets)
-    .where(eq(releaseAssets.release_id, release.id))
-    .orderBy(asc(releaseAssets.name));
+    const assets = await db
+      .select()
+      .from(releaseAssets)
+      .where(eq(releaseAssets.release_id, release.id))
+      .orderBy(asc(releaseAssets.name));
 
-  return { release, assets };
-});
+    return { release, assets };
+  },
+);

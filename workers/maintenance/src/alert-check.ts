@@ -1,280 +1,168 @@
 import {
-  SETTINGS_KEYS,
   and,
-  desc,
   eq,
-  gatewayMetrics,
-  gatewayNodes,
   gt,
-  isNull,
+  gte,
   lt,
-  obsAlertStates,
   or,
+  sql,
+  assetDistributions as pan,
+  downloadSessions as sessions,
+  sites,
   projects,
   redeemBatches,
   redeemCodes,
-  settings,
-  sql,
+  type Db,
 } from '@cncopy/db';
-import type { createDb } from '@cncopy/db';
-import { createLogger } from '@cncopy/shared';
 import {
-  notifyAll,
-  readNotifyConfig,
-  hasAnyChannel,
+  gatewaySnapshot,
+  updateAlerts,
+  type AlertEvent,
   type AlertSeverity,
 } from '@cncopy/services';
+import { createLogger } from '@cncopy/shared';
 
 const logger = createLogger('alert-check');
-
-type Db = ReturnType<typeof createDb>;
-
-const ALERT_FINGERPRINT = 'platform-alert-bundle';
-
-async function loadAlertState(db: Db) {
-  try {
-    const rows = await db
-      .select()
-      .from(obsAlertStates)
-      .where(eq(obsAlertStates.fingerprint, ALERT_FINGERPRINT))
-      .limit(1);
-    return rows[0] ?? null;
-  } catch {
-    return null;
+export function collectAlerts(db: Db, now: Date) {
+  const alerts: AlertEvent[] = [];
+  const add = (
+    key: string,
+    summary: string,
+    message: string,
+    severity: AlertSeverity = 'warning',
+  ) => alerts.push({ key, summary, message, severity });
+  for (const p of db
+    .select({ id: projects.id, key: projects.key, n: projects.consecutive_failures })
+    .from(projects)
+    .where(and(eq(projects.sync_status, 'error'), gt(projects.consecutive_failures, 2)))
+    .all()) {
+    add('sync:' + p.id, '同步异常 · ' + p.key, `项目 ${p.key} 连续同步失败 ${p.n} 次`);
   }
-}
-
-async function saveAlertState(
-  db: Db,
-  values: {
-    status: 'firing' | 'resolved';
-    severity: string;
-    summary: string;
-    messages: string[];
-    firstFiredAt: Date;
-    lastFiredAt: Date;
-    lastNotifiedAt: Date | null;
-    resolvedAt: Date | null;
-    dedupeCount: number;
-  },
-): Promise<void> {
-  const now = new Date();
-  try {
-    await db
-      .insert(obsAlertStates)
-      .values({
-        fingerprint: ALERT_FINGERPRINT,
-        status: values.status,
-        severity: values.severity,
-        summary: values.summary,
-        messages_json: JSON.stringify(values.messages),
-        first_fired_at: values.firstFiredAt,
-        last_fired_at: values.lastFiredAt,
-        last_notified_at: values.lastNotifiedAt,
-        resolved_at: values.resolvedAt,
-        dedupe_count: values.dedupeCount,
-        updated_at: now,
-      })
-      .onConflictDoUpdate({
-        target: obsAlertStates.fingerprint,
-        set: {
-          status: values.status,
-          severity: values.severity,
-          summary: values.summary,
-          messages_json: JSON.stringify(values.messages),
-          last_fired_at: values.lastFiredAt,
-          last_notified_at: values.lastNotifiedAt,
-          resolved_at: values.resolvedAt,
-          dedupe_count: values.dedupeCount,
-          updated_at: now,
-        },
-      });
-  } catch {
-    // 兼容未建 obs_alert_states 表的内存测试库
-  }
-}
-
-async function readSetting(db: Db, key: string): Promise<string | null> {
-  try {
-    const rows = await db
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, key))
-      .limit(1);
-    return rows[0]?.value ?? null;
-  } catch {
-    return null; // settings 表不存在（测试内存库）
-  }
-}
-
-function isTruthy(v: string | null | undefined): boolean {
-  return v === 'true' || v === '1' || v === 'on' || v === 'yes';
-}
-
-/**
- * 告警巡检任务（V3）：检测同步连续失败 / 节点失联 / 磁盘水位，
- * 命中且未去抖时通过所有已配置渠道（Webhook + 邮件 + Bark）并发发送。
- * 作为 maintenance 任务编排运行。
- */
-export async function checkAlerts(db: Db): Promise<{ task: string; status: 'ok' | 'error'; message: string; count?: number }> {
-  try {
-    const enabled = isTruthy(await readSetting(db, SETTINGS_KEYS.ALERT_ENABLED));
-    if (!enabled) return { task: 'check-alerts', status: 'ok', message: 'disabled' };
-
-    const cfg = await readNotifyConfig(db);
-    if (!hasAnyChannel(cfg)) {
-      return { task: 'check-alerts', status: 'ok', message: 'no channel configured' };
+  for (const node of gatewaySnapshot(db, now)) {
+    if (!node.enabled) continue;
+    if (node.health !== 'ready') {
+      // 首次部署留出两次心跳的注册时间。
+      if (node.last_heartbeat_at || now.getTime() - node.created_at.getTime() > 60_000) {
+        const reason =
+          node.health === 'unhealthy'
+            ? '健康检查失败'
+            : node.health === 'stale'
+              ? '指标过期'
+              : '心跳超时';
+        add(
+          'node:' + node.node_id,
+          '网关不可用 · ' + node.name,
+          `节点 ${node.name}（${node.node_id}）${reason}，已退出调度`,
+          'critical',
+        );
+      }
     }
-
-    const messages: string[] = [];
-    let severity: AlertSeverity = 'warning';
-
-    // 1. 同步连续失败
-    const syncErrors = await db
-      .select({
-        key: projects.key,
-        failures: projects.consecutive_failures,
-        lastError: projects.last_error,
-      })
-      .from(projects)
-      .where(and(eq(projects.sync_status, 'error'), gt(projects.consecutive_failures, 2)));
-    for (const p of syncErrors) {
-      messages.push(`同步异常：项目 ${p.key} 连续失败 ${p.failures} 次（${p.lastError ?? '无详情'}）`);
-    }
-
-    // 2. 节点失联（enabled 且 10 分钟无心跳，或从未心跳但已创建超 10 分钟）
-    const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
-    const offlineNodes = await db
-      .select({ nodeId: gatewayNodes.node_id, name: gatewayNodes.name })
-      .from(gatewayNodes)
-      .where(
-        and(
-          eq(gatewayNodes.enabled, true),
-          or(
-            isNull(gatewayNodes.last_heartbeat_at),
-            lt(gatewayNodes.last_heartbeat_at, tenMinAgo),
+    const ratio = node.latest?.disk_usage;
+    if (ratio != null && ratio >= 0.9)
+      add(
+        'disk:' + node.node_id,
+        '磁盘水位过高 · ' + node.name,
+        `节点 ${node.name} 磁盘已用 ${(ratio * 100).toFixed(1)}%`,
+        ratio >= 0.95 ? 'critical' : 'warning',
+      );
+  }
+  const failures = db
+    .select({
+      site: sites.id,
+      domain: sites.domain,
+      total: sql<number>`count(*)`,
+      failed: sql<number>`sum(case when ${sessions.outcome} <> 'success' then 1 else 0 end)`,
+    })
+    .from(sessions)
+    .innerJoin(sites, eq(sites.id, sessions.site_id))
+    .where(
+      and(
+        gte(sessions.created_at, new Date(now.getTime() - 900_000)),
+        lt(sessions.created_at, now),
+        sql`${sessions.outcome} not in ('CLIENT_ABORT', '')`,
+      ),
+    )
+    .groupBy(sites.id)
+    .all();
+  for (const r of failures) {
+    const rate = r.failed / r.total;
+    if (r.total >= 20 && rate >= 0.1)
+      add(
+        'download:' + r.site,
+        '下载失败率过高 · ' + r.domain,
+        `${r.domain} 近 15 分钟失败 ${r.failed}/${r.total} 次（${(rate * 100).toFixed(1)}%），已排除用户中断`,
+        rate >= 0.3 ? 'critical' : 'warning',
+      );
+  }
+  const dead = db
+    .select({ id: pan.id, project: projects.name, provider: pan.provider })
+    .from(pan)
+    .innerJoin(projects, eq(pan.project_id, projects.id))
+    .where(
+      and(
+        eq(pan.type, 'PAN'),
+        or(
+          eq(pan.status, 'INVALID'),
+          and(
+            or(eq(pan.status, 'READY'), eq(pan.status, 'AUTH_REQUIRED')),
+            eq(pan.pan_health, 'dead'),
           ),
         ),
-      );
-    for (const n of offlineNodes) {
-      messages.push(`节点失联：${n.name}（${n.nodeId}）超过 10 分钟无心跳`);
-      severity = 'critical';
-    }
-
-    // 3. 磁盘水位（每个节点最近一次上报 disk_usage > 0.9）
-    const recentMetrics = await db
-      .select({ nodeId: gatewayMetrics.node_id, diskUsage: gatewayMetrics.disk_usage })
-      .from(gatewayMetrics)
-      .orderBy(desc(gatewayMetrics.reported_at))
-      .limit(200);
-    const latestDisk = new Map<string, number>();
-    for (const m of recentMetrics) {
-      if (!latestDisk.has(m.nodeId) && m.diskUsage != null) latestDisk.set(m.nodeId, m.diskUsage);
-    }
-    for (const [nodeId, ratio] of latestDisk) {
-      if (ratio > 0.9) messages.push(`磁盘水位过高：节点 ${nodeId} 已用 ${(ratio * 100).toFixed(0)}%`);
-    }
-
-    // 4. 兑换码批次库存低水位提醒（批量 >= 10 枚且剩余可用码 < 10%）
-    const nowSec = Math.floor(Date.now() / 1000);
-    const batchStocks = await db
-      .select({
-        id: redeemBatches.id,
-        name: redeemBatches.name,
-        channel: redeemBatches.sales_channel,
-        quantity: redeemBatches.quantity,
-        available: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.enabled} = 1 AND (${redeemCodes.expires_at} IS NULL OR ${redeemCodes.expires_at} > ${nowSec}) AND (${redeemCodes.max_uses} IS NULL OR ${redeemCodes.used_count} < ${redeemCodes.max_uses}) THEN 1 ELSE 0 END), 0)`,
-      })
-      .from(redeemBatches)
-      .leftJoin(redeemCodes, eq(redeemCodes.batch_id, redeemBatches.id))
-      .groupBy(redeemBatches.id);
-    for (const b of batchStocks) {
-      if (b.quantity >= 10) {
-        const avail = Number(b.available) || 0;
-        if (avail / b.quantity < 0.1) {
-          const ch = b.channel ? `（渠道 ${b.channel}）` : '';
-          messages.push(`兑换码库存不足：批次「${b.name}」${ch}仅剩 ${avail}/${b.quantity} 枚，请及时补货`);
-        }
+      ),
+    )
+    .all();
+  for (const d of dead)
+    add(
+      'pan:' + d.id,
+      '网盘失效 · ' + d.project + ' / ' + d.provider,
+      `项目 ${d.project} 的 ${d.provider} 分享链接已失效，请更换或停用`,
+    );
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const batchStocks = db
+    .select({
+      id: redeemBatches.id,
+      name: redeemBatches.name,
+      channel: redeemBatches.sales_channel,
+      quantity: redeemBatches.quantity,
+      available: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.enabled} = 1 AND (${redeemCodes.expires_at} IS NULL OR ${redeemCodes.expires_at} > ${nowSec}) AND (${redeemCodes.max_uses} IS NULL OR ${redeemCodes.used_count} < ${redeemCodes.max_uses}) THEN 1 ELSE 0 END), 0)`,
+    })
+    .from(redeemBatches)
+    .leftJoin(redeemCodes, eq(redeemCodes.batch_id, redeemBatches.id))
+    .groupBy(redeemBatches.id)
+    .all();
+  for (const b of batchStocks) {
+    if (b.quantity >= 10) {
+      const avail = Number(b.available) || 0;
+      if (avail / b.quantity < 0.1) {
+        const ch = b.channel ? `（渠道 ${b.channel}）` : '';
+        add(
+          'stock:' + b.id,
+          '兑换码库存不足 · ' + b.name,
+          `批次「${b.name}」${ch}仅剩 ${avail}/${b.quantity} 枚，请及时补货`,
+        );
       }
     }
+  }
 
-    const existingState = await loadAlertState(db);
-    const nowDate = new Date();
-    const now = nowDate.getTime();
-    const DEBOUNCE_MS = 30 * 60 * 1000;
+  return alerts;
+}
 
-    if (messages.length === 0) {
-      // 恢复通知闭环：此前处于 firing 状态且当前异常已全部清空 → 发恢复通知
-      // 继承原触发告警的严重级别（critical/warning），确保原订阅渠道（如 minSeverity=warning/critical）
-      // 均能收到对应的恢复通知，避免传非枚举值被 meetsMinSeverity 静默跳过。
-      if (existingState && existingState.status === 'firing') {
-        const recoverySeverity: AlertSeverity =
-          existingState.severity === 'critical' ? 'critical' : 'warning';
-        const recoveryPayload = {
-          summary: 'CnCopy 平台告警已恢复',
-          severity: recoverySeverity,
-          messages: ['此前触发的平台告警项已全部恢复正常。'],
-        };
-        const res = await notifyAll(cfg, recoveryPayload);
-        await saveAlertState(db, {
-          status: 'resolved',
-          severity: 'info',
-          summary: recoveryPayload.summary,
-          messages: [],
-          firstFiredAt: existingState.first_fired_at,
-          lastFiredAt: existingState.last_fired_at,
-          lastNotifiedAt: nowDate,
-          resolvedAt: nowDate,
-          dedupeCount: existingState.dedupe_count,
-        });
-        logger.info('alert recovery dispatched', { ...res });
-        return { task: 'check-alerts', status: 'ok', message: 'recovered & notified', count: 0 };
-      }
-      return { task: 'check-alerts', status: 'ok', message: 'no alerts', count: 0 };
-    }
-
-    // 持久化去抖：同状态 30 分钟内只发一次（重启容器不丢状态）。
-    const prevNotifiedMs = existingState?.last_notified_at?.getTime() ?? 0;
-    const sameActive =
-      existingState?.status === 'firing' &&
-      existingState.messages_json === JSON.stringify(messages) &&
-      now - prevNotifiedMs < DEBOUNCE_MS;
-
-    if (sameActive) {
-      await saveAlertState(db, {
-        status: 'firing',
-        severity,
-        summary: 'CnCopy 平台告警',
-        messages,
-        firstFiredAt: existingState.first_fired_at,
-        lastFiredAt: nowDate,
-        lastNotifiedAt: existingState.last_notified_at,
-        resolvedAt: null,
-        dedupeCount: (existingState.dedupe_count ?? 1) + 1,
-      });
-      return { task: 'check-alerts', status: 'ok', message: 'debounced', count: 0 };
-    }
-
-    const payload = { summary: 'CnCopy 平台告警', severity, messages };
-    const res = await notifyAll(cfg, payload);
-    await saveAlertState(db, {
-      status: 'firing',
-      severity,
-      summary: payload.summary,
-      messages,
-      firstFiredAt:
-        existingState?.status === 'firing' ? existingState.first_fired_at : nowDate,
-      lastFiredAt: nowDate,
-      lastNotifiedAt: nowDate,
-      resolvedAt: null,
-      dedupeCount: existingState?.status === 'firing' ? (existingState.dedupe_count ?? 1) + 1 : 1,
-    });
-    logger.info('alert dispatched', { severity, ...res });
-
-    const message = `sent ${messages.length} alert(s) -> ${res.delivered.join(',') || 'none'} delivered`;
-    return { task: 'check-alerts', status: 'ok', message, count: messages.length };
-  } catch (err) {
-    logger.error('alert check failed', { error: String(err) });
-    return { task: 'check-alerts', status: 'error', message: String(err) };
+export async function checkAlerts(
+  db: Db,
+): Promise<{ task: string; status: 'ok' | 'error'; message: string; count?: number }> {
+  const task = 'check-alerts';
+  try {
+    const now = new Date();
+    const alerts = collectAlerts(db, now);
+    const result = await updateAlerts(db, 'platform', alerts, now);
+    return {
+      task,
+      status: result.failed.length ? 'error' : 'ok',
+      count: alerts.length,
+      message: `当前告警 ${alerts.length} 条，送达 ${result.delivered.length}，失败 ${result.failed.length}`,
+    };
+  } catch (error) {
+    logger.error('alert check failed', { error: String(error) });
+    return { task, status: 'error', message: String(error) };
   }
 }

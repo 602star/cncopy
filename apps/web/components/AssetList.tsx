@@ -236,9 +236,6 @@ export default function AssetList({
   }
 
   const showOfficial = githubVisibility !== ProjectVisibility.DISABLED;
-  const officialLabel =
-    githubVisibility === ProjectVisibility.AUTH_REQUIRED ? 'GitHub 官方下载（需授权）' : 'GitHub 官方下载';
-
   return (
     <div>
       {guideAsset ? (
@@ -249,7 +246,10 @@ export default function AssetList({
         const c = classifyAsset(asset.name);
         // 手动上传资产的 browser_download_url 为 local://，无 GITHUB 分发；隐藏「GitHub 官方下载」按钮，
         // 避免点击后 404。GitHub 资产必有 GITHUB 分发。
-        const hasGithub = asset.distributions.some((d) => d.type === DistributionType.GITHUB);
+        const hasGithub = asset.distributions.find((d) =>
+          d.type === DistributionType.GITHUB && (d.status === 'READY' || d.status === 'AUTH_REQUIRED'));
+        const officialLabel = githubVisibility === ProjectVisibility.AUTH_REQUIRED || hasGithub?.status === 'AUTH_REQUIRED'
+          ? 'GitHub 官方下载（需授权）' : 'GitHub 官方下载';
         return (
           <li
             key={asset.id}

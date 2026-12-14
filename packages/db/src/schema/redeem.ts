@@ -66,6 +66,11 @@ export const downloadTickets = sqliteTable(
     index('download_tickets_status_expires_idx').on(table.status, table.expires_at),
     index('download_tickets_asset_idx').on(table.asset_id),
     index('download_tickets_conversion_idx').on(table.conversion_visit_id),
+    index('download_tickets_code_created_site_idx').on(
+      table.code_id,
+      table.created_at,
+      table.site_id,
+    ),
     index('download_tickets_site_created_idx').on(table.site_id, table.created_at),
   ],
 );
@@ -102,5 +107,21 @@ export const freeQuotaGrants = sqliteTable(
     index('free_quota_grants_ip_idx').on(table.ip_hash, table.created_at),
     index('free_quota_grants_site_created_idx').on(table.site_id, table.created_at),
     index('free_quota_grants_created_idx').on(table.created_at),
+  ],
+);
+
+// 仅保存代理请求编号、票据和 Range 组合后的摘要。短期共享记录供多个网关原子去重。
+export const downloadRequestCharges = sqliteTable(
+  'download_request_charges',
+  {
+    request_hash: text('request_hash').primaryKey(),
+    ticket_id: integer('ticket_id', { mode: 'number' })
+      .notNull()
+      .references(() => downloadTickets.id, { onDelete: 'cascade' }),
+    expires_at: integer('expires_at', { mode: 'timestamp' }).notNull(),
+  },
+  (table) => [
+    index('download_request_charges_expiry_idx').on(table.expires_at),
+    index('download_request_charges_ticket_idx').on(table.ticket_id),
   ],
 );

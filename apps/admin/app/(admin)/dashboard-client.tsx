@@ -60,7 +60,7 @@ interface DashboardData {
   overview: { projects: number; sites: number; releases: number; disabled_sites: number };
   site_health: SiteHealth[];
   todos: { pending_pan: number; sync_errors: SyncError[]; disabled_sites: number };
-  today: { downloads: { total: number; by_channel: ChannelStat[]; by_site: SiteDownloadStat[]; total_bytes: number }; redeems: { total: number; success: number; failed: number; active_batches: number }; ads: { impressions: number; clicks: number; viewable: number; ctr: string } };
+  today: { redirects: number; free_grants: number; downloads: { total: number; completed: number; full_transfers: number; by_channel: ChannelStat[]; by_site: SiteDownloadStat[]; total_bytes: number }; redeems: { total: number; success: number; failed: number; active_batches: number }; ads: { impressions: number; clicks: number; viewable: number; ctr: string } };
   nodes: NodeStatus[];
   services: ServiceUsage[];
 }
@@ -172,7 +172,7 @@ export function DashboardClient() {
   const todoCount = todos.pending_pan + todos.sync_errors.length + todos.disabled_sites;
   const activeSites = site_health.filter((s) => s.status === 'ACTIVE').length;
   const draftSites = site_health.filter((s) => s.status === 'DRAFT').length;
-  const healthyNodes = nodes.filter((n) => n.healthy !== false).length;
+  const healthyNodes = nodes.filter((n) => n.healthy === true).length;
   const unhealthyNodes = nodes.filter((n) => n.healthy === false).length;
 
   const siteColumns: Column<SiteHealth>[] = [
@@ -216,7 +216,7 @@ export function DashboardClient() {
   const nodeColumns: Column<NodeStatus>[] = [
     { key: 'name', header: '节点', render: (n) => (<><p className="font-medium text-[var(--color-foreground)]">{n.name}</p><p className="font-data text-xs text-[var(--color-muted-foreground)]">{n.endpoint}</p></>) },
     { key: 'region', header: '区域', render: (n) => <span className="rounded bg-[var(--color-border)] px-1.5 py-0.5 font-data text-xs text-[var(--color-muted-foreground)]">{n.region}</span> },
-    { key: 'health', header: '健康', render: (n) => <Badge dot variant={n.healthy === true ? 'success' : n.healthy === false ? 'danger' : 'default'}>{n.healthy === true ? '正常' : n.healthy === false ? '异常' : '未知'}</Badge> },
+    { key: 'health', header: '健康', render: (n) => <Badge dot variant={n.healthy === true ? 'success' : n.healthy === false ? 'danger' : 'default'}>{n.healthy === true ? '正常' : n.healthy === false ? '异常' : '已禁用'}</Badge> },
     { key: 'disk', header: '磁盘', render: (n) => n.disk_usage != null ? <ProgressBar value={n.disk_usage} max={1} /> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'bandwidth', header: '带宽', render: (n) => n.bandwidth_usage != null ? <span className="font-data text-xs text-[var(--color-foreground)]">{`${(n.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'cache', header: '缓存命中', render: (n) => n.cache_hit_ratio != null ? <span className={`font-data text-xs font-medium ${n.cache_hit_ratio > 0.5 ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>{`${(n.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
@@ -253,14 +253,18 @@ export function DashboardClient() {
 
       <div><SectionTitle>今日统计</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="下载次数" value={today.downloads.total} sub={formatBytes(today.downloads.total_bytes)} />
-          <StatCard label="兑换" value={today.redeems.total} sub={`成功 ${today.redeems.success} · 失败 ${today.redeems.failed}`} />
-          <StatCard label="广告展示" value={today.ads.impressions} sub={`点击 ${today.ads.clicks} · CTR ${today.ads.ctr}%`} />
+          <StatCard label="直链下载请求" value={today.downloads.total} sub={`请求成功 ${today.downloads.completed} · ${formatBytes(today.downloads.total_bytes)}`} />
+          <StatCard label="整文件传输成功" value={today.downloads.full_transfers} sub="单次请求完整发送，不含分段请求" />
+          <StatCard label="外部渠道跳转" value={today.redirects} sub="GitHub 和网盘" />
+          <StatCard label="免费直链领取" value={today.free_grants} sub="按签发票据去重" />
+          <StatCard label="兑换码尝试" value={today.redeems.total} sub={`成功 ${today.redeems.success} · 失败 ${today.redeems.failed}`} />
+          <StatCard label="广告展示" value={today.ads.impressions} sub={`可见 ${today.ads.viewable}`} />
+          <StatCard label="广告点击" value={today.ads.clicks} sub={`CTR ${today.ads.ctr}%`} />
           <StatCard label="节点" value={nodes.length} sub={`健康 ${healthyNodes} · 异常 ${unhealthyNodes}`} />
         </div>
         {today.downloads.by_site.length > 0 && (
           <Card className="mt-4">
-            <p className="mb-3 text-sm font-medium text-[var(--color-muted-foreground)]">今日下载 · 分站点 Top {today.downloads.by_site.length}</p>
+            <p className="mb-3 text-sm font-medium text-[var(--color-muted-foreground)]">今日直链下载请求 · 分站点 Top {today.downloads.by_site.length}</p>
             <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
               {today.downloads.by_site.map((s) => (
                 <div key={s.site_id} className="flex items-center justify-between gap-2">

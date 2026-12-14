@@ -10,6 +10,8 @@ import (
 
 // metrics 网关业务指标(§22.12 / §15.2)。全部用原子计数,可并发读写。
 type metrics struct {
+	prewarmSuccess          atomic.Int64
+	prewarmErrors           atomic.Int64
 	activeDownloads         atomic.Int64
 	activeOriginFetches     atomic.Int64
 	cacheHitTotal           atomic.Int64
@@ -121,6 +123,8 @@ func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric("event_writer_flush_errors_total", "counter", "Total event batch flush failures.", m.eventFlushErrorsTotal.Load())
 	writeMetric("hit_flush_errors_total", "counter", "Total hit stat flush failures.", m.hitFlushErrorsTotal.Load())
 	writeMetric("hit_tracker_dropped_total", "counter", "Total hit stats dropped due to accumulator key cap.", m.hitDroppedTotal.Load())
+	writeMetric("prewarm_success_total", "counter", "Total objects successfully prewarmed.", m.prewarmSuccess.Load())
+	writeMetric("prewarm_errors_total", "counter", "Total failed prewarm attempts.", m.prewarmErrors.Load())
 	writeMetric("self_report_upsert_errors_total", "counter", "Total same-host self-report node heartbeat upsert failures.", m.selfReportUpsertErrors.Load())
 	writeMetric("self_report_metrics_errors_total", "counter", "Total same-host self-report metric insert failures.", m.selfReportMetricsErrors.Load())
 

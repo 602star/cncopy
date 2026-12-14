@@ -17,6 +17,7 @@ import {
   WorkersIcon,
   WrenchIcon,
   SlidersIcon,
+  AlertIcon,
   PulseIcon,
   SearchIcon,
 } from './_components/icons';
@@ -71,6 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: '系统',
     items: [
       { href: '/workers', label: '任务', icon: WorkersIcon },
+      { href: '/alerts', label: '告警中心', icon: AlertIcon },
       { href: '/observability', label: '可观测性', icon: PulseIcon },
       { href: '/ops', label: '运维', icon: WrenchIcon },
       { href: '/updates', label: '系统更新', icon: RocketIcon },

@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// 同一份就绪结果用于探针和两种上报方式，排水节点停止接收新流量。
+func (s *server) routingReady() bool {
+	return s.draining.Load() == 0 && s.healthCache != nil && s.healthCache.get().OK
+}
+
 // readyHandler 真实依赖校验(§22.13):从 healthCache 读取缓存状态,不再实时做 I/O。
 func (s *server) readyHandler(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
@@ -16,7 +21,7 @@ func (s *server) readyHandler(w http.ResponseWriter, r *http.Request) {
 	if s.healthCache != nil {
 		hs := s.healthCache.get()
 		checks = hs.Checks
-		if !hs.OK {
+		if !s.routingReady() {
 			status = http.StatusServiceUnavailable
 			state = "degraded"
 		}
@@ -92,4 +97,3 @@ func checkWritable(dir string) error {
 	f.Close()
 	return os.Remove(name)
 }
-

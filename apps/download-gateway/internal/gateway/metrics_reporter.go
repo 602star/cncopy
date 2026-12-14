@@ -12,6 +12,8 @@ import (
 
 // MetricsReporter 周期性向 Router API 上报网关指标（§M15 带宽感知路由）。
 type MetricsReporter struct {
+	ready      func() bool
+	endpoint   string
 	nodeID     string
 	metricsURL string
 	token      string
@@ -51,6 +53,8 @@ func NewMetricsReporter(
 
 // ReportPayload 上报指标 JSON 结构。CPU/内存在不可用时上报 -1。
 type ReportPayload struct {
+	Healthy           bool    `json:"healthy"`
+	Endpoint          string  `json:"endpoint,omitempty"`
 	NodeID            string  `json:"node_id"`
 	BytesSent         int64   `json:"bytes_sent"`
 	BytesOrigin       int64   `json:"bytes_origin"`
@@ -88,6 +92,8 @@ func (r *MetricsReporter) Report(ctx context.Context) {
 	}
 
 	payload := ReportPayload{
+		Healthy:           r.ready == nil || r.ready(),
+		Endpoint:          r.endpoint,
 		NodeID:            r.nodeID,
 		BytesSent:         r.metrics.clientBytes.Load(),
 		BytesOrigin:       r.metrics.originBytes.Load(),

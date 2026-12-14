@@ -109,13 +109,19 @@ func downloadServer(t *testing.T, path string) (*server, Repo) {
 		CacheMetaDB:         filepath.Join(dir, "cache.db"),
 		TrustedGitHubHosts:  []string{"github.com", "objects.githubusercontent.com"},
 	}
+	ticketDB, err := openSQLiteEventDB("file:" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ticketDB.Close() })
 	return &server{
-		cfg:     cfg,
-		repo:    repo,
-		cache:   cache,
-		policy:  defaultCachePolicy(),
-		flight:  newFetchCoordinator(),
-		metrics: &metrics{},
+		ticketDB: ticketDB,
+		cfg:      cfg,
+		repo:     repo,
+		cache:    cache,
+		policy:   defaultCachePolicy(),
+		flight:   newFetchCoordinator(),
+		metrics:  &metrics{},
 	}, repo
 }
 
@@ -198,13 +204,13 @@ func TestDownloadHit(t *testing.T) {
 
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "app.zip")
-	content := "hello download bytes"
+	content := originBody
 	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
 		t.Fatalf("write cache file: %v", err)
 	}
 	now := time.Now()
-	digest := "sha256:deadbeef"
-	if err := s.cache.MarkReady(context.Background(), "asset:1", filePath, int64(len(content)), &digest, now.Add(time.Hour), now); err != nil {
+	digest := sha256Hex(content)
+	if err := s.cache.MarkReady(context.Background(), testCacheKey(t, s), filePath, int64(len(content)), &digest, now.Add(time.Hour), now); err != nil {
 		t.Fatalf("MarkReady: %v", err)
 	}
 
@@ -231,13 +237,13 @@ func TestDownloadHitRange(t *testing.T) {
 
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "app.zip")
-	content := "0123456789"
+	content := originBody
 	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
 		t.Fatalf("write cache file: %v", err)
 	}
 	now := time.Now()
-	digest := "sha256:deadbeef"
-	if err := s.cache.MarkReady(context.Background(), "asset:1", filePath, int64(len(content)), &digest, now.Add(time.Hour), now); err != nil {
+	digest := sha256Hex(content)
+	if err := s.cache.MarkReady(context.Background(), testCacheKey(t, s), filePath, int64(len(content)), &digest, now.Add(time.Hour), now); err != nil {
 		t.Fatalf("MarkReady: %v", err)
 	}
 
@@ -248,11 +254,11 @@ func TestDownloadHitRange(t *testing.T) {
 	if rec.Code != http.StatusPartialContent {
 		t.Fatalf("status = %d, want 206; body=%s", rec.Code, rec.Body.String())
 	}
-	if rec.Body.String() != "2345" {
-		t.Errorf("body = %q, want %q", rec.Body.String(), "2345")
+	if rec.Body.String() != originBody[2:6] {
+		t.Errorf("body = %q, want %q", rec.Body.String(), originBody[2:6])
 	}
-	if got := rec.Header().Get("Content-Range"); got != "bytes 2-5/10" {
-		t.Errorf("Content-Range = %q, want bytes 2-5/10", got)
+	if got := rec.Header().Get("Content-Range"); got != "bytes 2-5/18" {
+		t.Errorf("Content-Range = %q, want bytes 2-5/18", got)
 	}
 }
 
@@ -300,6 +306,9 @@ func TestDownloadSingleflight(t *testing.T) {
 	})}
 
 	const n = 20
+	if _, err := s.ticketDB.Exec("UPDATE download_tickets SET max_requests=? WHERE id=1", n); err != nil {
+		t.Fatal(err)
+	}
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	statuses := make([]int, n)
@@ -324,4 +333,13 @@ func TestDownloadSingleflight(t *testing.T) {
 			t.Errorf("request %d status = %d, want 200", i, code)
 		}
 	}
+}
+
+func testCacheKey(t *testing.T, s *server) string {
+	t.Helper()
+	a, err := s.repo.FindAssetByID(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cacheKeyForAsset(a)
 }

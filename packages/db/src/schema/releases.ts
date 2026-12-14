@@ -66,6 +66,8 @@ export const assetDistributions = sqliteTable(
     status: text('status').$type<DistributionStatus>().notNull().default('PENDING'),
     sort_order: integer('sort_order').notNull().default(0),
     operator_note: text('operator_note'),
+    // 巡检结果与人工状态分离，自动恢复不能重新启用人工禁用的链接。
+    pan_health: text('pan_health').$type<'healthy' | 'dead' | 'unknown'>(),
     verified_at: integer('verified_at', { mode: 'timestamp' }),
     created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
     updated_at: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),

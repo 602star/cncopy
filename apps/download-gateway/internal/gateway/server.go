@@ -18,7 +18,7 @@ type server struct {
 	events      *eventWriter
 	hits        *hitTracker
 	controlDB   *sql.DB         // 控制库读写连接(best-effort digest 回写;复用 eventDB 连接)
-	ticketDB    *sql.DB         // 控制库专用写连接(ticket 请求额度原子扣减;nil=降级不限次)
+	ticketDB    *sql.DB         // 控制库专用写连接(ticket 请求额度原子扣减)
 	draining    atomic.Int32     // 0=正常, 1=排水(新请求拒绝)
 	healthCache *healthCache     // 健康检查缓存(后台定期刷新)
 	limiter     *downloadLimiter // 下载并发限流器

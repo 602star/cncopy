@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
 import {
   Badge,
@@ -40,6 +40,8 @@ interface Node {
   weight: number;
   enabled: boolean;
   last_heartbeat_at: string | null;
+  routable: boolean;
+  health: 'disabled' | 'offline' | 'stale' | 'unhealthy' | 'ready';
   latest: NodeMetric | null;
 }
 
@@ -61,10 +63,9 @@ const EMPTY_FORM: NodeForm = {
   weight: '5',
 };
 
+const healthLabel = {disabled:'已禁用', offline:'心跳超时', stale:'指标过期', unhealthy:'健康检查失败', ready:'在线'};
 function isOnline(n: Node): boolean {
-  if (!n.enabled) return false;
-  if (!n.last_heartbeat_at) return false;
-  return Date.now() - new Date(n.last_heartbeat_at).getTime() < 120_000;
+  return n.health === 'ready';
 }
 
 /** 内存字节数可读化(网关进程 RSS)。 */
@@ -81,6 +82,10 @@ export default function NodesPage() {
     [],
   );
   const nodes = data?.nodes ?? [];
+  useEffect(() => {
+    const timer = setInterval(() => { if (!document.hidden) void reload(); }, 30_000);
+    return () => clearInterval(timer);
+  }, [reload]);
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Node | null>(null);
@@ -200,7 +205,7 @@ export default function NodesPage() {
   const columns: Column<Node>[] = [
     { key: 'name', header: '节点', render: (n) => (<div><p className="font-medium text-[var(--color-foreground)]">{n.name}</p><p className="text-xs text-[var(--color-muted-foreground)]">{n.endpoint}</p></div>) },
     { key: 'region', header: '区域', render: (n) => <span className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{n.region}</span> },
-    { key: 'health', header: '状态', render: (n) => <Badge dot variant={!n.enabled ? 'default' : isOnline(n) ? 'success' : 'danger'}>{!n.enabled ? '已禁用' : isOnline(n) ? '在线' : '离线'}</Badge> },
+    { key: 'health', header: '状态', render: (n) => <Badge dot variant={!n.enabled ? 'default' : isOnline(n) ? 'success' : 'danger'}>{n.health === 'ready' && !n.routable ? '在线 · 待配置地址' : healthLabel[n.health]}</Badge> },
     { key: 'bandwidth', header: '带宽', render: (n) => n.latest?.bandwidth_usage != null ? <span className="text-xs text-[var(--color-muted-foreground)]">{`${(n.latest.bandwidth_usage * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'cache', header: '缓存命中', render: (n) => n.latest?.cache_hit_ratio != null ? <span className={`text-xs font-medium ${n.latest.cache_hit_ratio > 0.5 ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'}`}>{`${(n.latest.cache_hit_ratio * 100).toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
     { key: 'cpu', header: 'CPU', render: (n) => n.latest?.cpu_percent != null ? <span className={`text-xs font-medium ${n.latest.cpu_percent >= 80 ? 'text-[var(--color-danger)]' : n.latest.cpu_percent >= 60 ? 'text-[var(--color-warning)]' : 'text-[var(--color-foreground)]'}`}>{`${n.latest.cpu_percent.toFixed(0)}%`}</span> : <span className="text-xs text-[var(--color-muted-foreground)]">—</span> },
@@ -224,7 +229,7 @@ export default function NodesPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="节点管理"
-        description="Download Gateway 节点状态与带宽指标"
+        description="最近 60 秒内心跳和指标均有效、健康检查通过的节点可参与调度，恢复后自动加入。"
         actions={<Button onClick={openCreate}>添加节点</Button>}
       />
 
@@ -234,7 +239,7 @@ export default function NodesPage() {
         <Card><p className="text-sm text-[var(--color-muted-foreground)]">离线/异常</p><p className="mt-1 text-2xl font-bold text-[var(--color-danger)]">{unhealthyCount}</p></Card>
       </div>
 
-      {loading ? (
+      {loading && !data ? (
         <Table columns={columns} data={[]} loading skeletonRows={4} />
       ) : loadError ? (
         <ErrorState message={loadError} onRetry={() => void reload()} />
@@ -249,7 +254,7 @@ export default function NodesPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="节点 ID" value={form.node_id} error={errors.node_id} onChange={(e) => setForm({ ...form, node_id: e.target.value })} placeholder="node-sh-01" disabled={!!editing} />
           <Input label="名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="上海节点" />
-          <Input label="地址 (IP/域名)" value={form.endpoint} error={errors.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} placeholder="dl.example.cn" />
+          <Input label="地址 (IP/域名)" value={form.endpoint} error={errors.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} placeholder="gateway.example.cn:8080" />
           <Input label="区域" value={form.region} onChange={(e) => setForm({ ...form, region: e.target.value })} placeholder="beijing" />
           <Input label="最大带宽 (Mbps)" value={form.max_bandwidth_mbps} error={errors.max_bandwidth_mbps} onChange={(e) => setForm({ ...form, max_bandwidth_mbps: e.target.value })} />
           <Input label="权重 (1-10)" value={form.weight} error={errors.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} />
@@ -262,7 +267,7 @@ export default function NodesPage() {
           <div className="space-y-4 py-4" aria-busy="true">{Array.from({ length: 3 }).map((_, i) => (<Skeleton key={i} variant="rect" height="5rem" />))}</div>
         ) : history && history.length > 0 ? (
           <div className="space-y-4">
-            <Sparkline label="带宽使用率 (%)" data={history.map((m) => (m.bandwidth_usage ?? 0) * 100)} color="#2563eb" />
+            <Sparkline label="带宽使用率 (%)" data={history.map((m) => m.bandwidth_usage == null ? null : m.bandwidth_usage * 100)} color="#2563eb" />
             <Sparkline label="缓存命中率 (%)" data={history.map((m) => (m.cache_hit_ratio ?? 0) * 100)} color="#16a34a" />
             <Sparkline label="活跃连接数" data={history.map((m) => m.active_connections)} color="#ea580c" />
             <Sparkline label="进程 CPU 占用率 (%)" data={history.map((m) => m.cpu_percent ?? 0)} color="#dc2626" />
@@ -278,7 +283,7 @@ export default function NodesPage() {
   );
 }
 
-function Sparkline({ label, data, color }: { label: string; data: number[]; color: string }) {
+function Sparkline({ label, data, color }: { label: string; data: (number | null)[]; color: string }) {
   const chartData = data.map((value, i) => ({ i, value }));
   return (
     <div>

@@ -52,7 +52,7 @@ const eventFlushTotal = registerOrReuse<Counter>(
   () =>
     new Counter({
       name: 'cncopy_event_flush_total',
-      help: 'Download event buffer flush attempts by outcome.',
+      help: 'Download and ad event buffer flush attempts by outcome.',
       labelNames: ['service', 'outcome'] as const,
     }),
 );
@@ -62,7 +62,7 @@ const eventFlushedCount = registerOrReuse<Counter>(
   () =>
     new Counter({
       name: 'cncopy_event_flushed_total',
-      help: 'Download events successfully persisted (flush 批量 INSERT 行数)。',
+      help: 'Download and ad events successfully persisted (flush 批量 INSERT 行数)。',
       labelNames: ['service'] as const,
     }),
 );
@@ -72,7 +72,7 @@ const eventDroppedCount = registerOrReuse<Counter>(
   () =>
     new Counter({
       name: 'cncopy_event_dropped_total',
-      help: 'Download events lost due to flush failure.',
+      help: 'Download and ad events lost due to overflow or flush failure.',
       labelNames: ['service'] as const,
     }),
 );

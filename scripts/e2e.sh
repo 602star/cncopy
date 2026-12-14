@@ -14,6 +14,9 @@ cd "$REPO_ROOT"
 
 E2E_DIR="$REPO_ROOT/.e2e-data"
 export DATABASE_URL="file:./.e2e-data/cncopy.db"
+export GATEWAY_INTERNAL_TOKEN="e2e-gw-$(node -p 'crypto.randomUUID()')"
+export ALERTMANAGER_WEBHOOK_TOKEN="e2e-am-$(node -p 'crypto.randomUUID()')"
+export CACHE_PREWARM_ENABLED=false
 export ADMIN_PASSWORD="e2e-admin-password"
 export SESSION_SECRET="e2e-session-secret-0123456789abcdef"
 export REDEEM_CODE_PEPPER="e2e-redeem-pepper-0123456789abcdef"

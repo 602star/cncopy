@@ -11,8 +11,9 @@ type fetchCoordinator struct {
 }
 
 type fetchEntry struct {
-	key  string
-	done chan struct{}
+	prewarm bool // 仅 owner 写入，等待者在 done 关闭后读取
+	key     string
+	done    chan struct{}
 }
 
 func newFetchCoordinator() *fetchCoordinator {

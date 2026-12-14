@@ -51,6 +51,7 @@ while [[ $# -gt 0 ]]; do
     *) err_exit "Unknown option: $1" ;;
   esac
 done
+[[ "$NODE_ID" =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || err_exit "Invalid node identifier"
 
 # ============================================================
 #  Stage 1: 编译 Go 二进制
@@ -101,14 +102,13 @@ chmod +x "$DEPLOY_DIR/gateway"
 cat > "$DEPLOY_DIR/.env.gateway" << 'EOF'
 # ============================================================
 #  CN Copy Platform - Download Gateway 环境变量
-#  部署到独立节点时，GATEWAY_DATABASE_URL 指向控制库。
+#  多个网关进程与控制库同机部署，分别配置节点编号与缓存目录。
 # ============================================================
 
-# 控制库路径（指向共享 SQLite 文件，只读打开）
-# 方式 A: 本地路径（与 web/admin 同机时）
+# 只信任会覆盖 X-Cncopy-Download-Id 的直接代理 IP/CIDR，默认不信任
+GATEWAY_RETRY_PROXY_CIDRS=
 GATEWAY_DATABASE_URL=file:/opt/cncopy/data/cncopy.db
-# 方式 B: NFS/网络挂载路径（独立节点）
-# GATEWAY_DATABASE_URL=file:/mnt/cncopy-data/cncopy.db
+# 控制库需要写入票据扣次，不能使用 NFS/SMB 跨机共享 SQLite。
 
 # Ticket 签名密钥（必须与 web/admin 的 TICKET_SIGNING_SECRET 一致）
 TICKET_SIGNING_SECRET=CHANGE_ME
@@ -116,6 +116,7 @@ TICKET_SIGNING_SECRET=CHANGE_ME
 # 本节点缓存根目录（可丢弃数据，建议独立 NVMe 分区）
 CACHE_ROOT=/var/cache/release-gateway
 CACHE_META_DB=/var/cache/release-gateway/cache.db
+CACHE_PREWARM_ENABLED=false
 
 # 缓存策略（JSON 路径或内联，缺省使用内置默认策略）
 # CACHE_POLICY_CONFIG=
@@ -137,10 +138,12 @@ GATEWAY_PORT=8080
 # 若本 gateway 与 web/admin 同机共享控制库,保持 true 即可自动纳入节点列表。
 NODE_SELF_REPORT=false
 # 指标上报地址(独立节点通过 Router API 上报;同机直写时可为空)
-# METRICS_REPORT_URL=https://admin.example.cn/api/router/metrics
+# METRICS_REPORT_URL=https://web.example.cn/api/router/metrics
+# GATEWAY_INTERNAL_TOKEN=与上报接收端一致
 # 本节点对外地址(供 Router 决策与节点列表展示)
 NODE_ENDPOINT=
 EOF
+printf 'NODE_ID=%s\n' "$NODE_ID" >> "$DEPLOY_DIR/.env.gateway"
 
 # 安装脚本
 cat > "$DEPLOY_DIR/install.sh" << INSTALL_SCRIPT

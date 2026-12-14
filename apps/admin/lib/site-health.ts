@@ -1,3 +1,4 @@
+import { availablePanLinks, listPanDistributionsForProject } from '@cncopy/services';
 import {
   adPlacements,
   assetDistributions,
@@ -45,7 +46,7 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   const site = siteRows[0];
   if (!site) return null;
 
-  const [projectRows, hosts, dists, placementRows] = await Promise.all([
+  const [projectRows, hosts, dists, pans, placementRows] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, site.project_id)).limit(1),
     db.select().from(siteHosts).where(eq(siteHosts.site_id, siteId)),
     db
@@ -53,6 +54,7 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
       .from(assetDistributions)
       .innerJoin(releaseAssets, eq(assetDistributions.asset_id, releaseAssets.id))
       .where(eq(releaseAssets.project_id, site.project_id)),
+    listPanDistributionsForProject(db, site.project_id),
     db.select({ id: adPlacements.id }).from(adPlacements).where(eq(adPlacements.site_id, siteId)),
   ]);
 
@@ -253,16 +255,18 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
 
   // ── 8. Downloads ──
   const hasGithubDist = dists.some((d) => d.type === 'GITHUB' && d.status === 'READY');
-  const hasPanDist = dists.some((d) => d.type === 'PAN' && d.status === 'READY');
-  const pendingPanDists = dists.filter((d) => d.type === 'PAN' && d.status === 'PENDING').length;
+  const hasPanDist = availablePanLinks(pans).length > 0;
+  const pendingPanDists = pans.filter((d) => d.status === 'PENDING').length;
   const downloadIssues: string[] = [hasGithubDist ? 'GitHub 渠道正常' : '无 GitHub 渠道'];
+  const dead = pans.filter(d => d.status === 'INVALID' || d.health === 'dead').length;
+  if (dead) downloadIssues.push(`${dead} 个网盘失效`);
   if (hasPanDist) downloadIssues.push('网盘渠道正常');
   if (pendingPanDists > 0) downloadIssues.push(`${pendingPanDists} 个网盘待上传`);
   if (downloadHost) downloadIssues.push(`下载域: ${downloadHost.hostname}`);
   results.push({
     check: 'downloads',
     label: 'Downloads',
-    status: hasGithubDist || hasPanDist ? (pendingPanDists > 0 ? 'warn' : 'pass') : 'warn',
+    status: hasGithubDist || hasPanDist ? (pendingPanDists + dead > 0 ? 'warn' : 'pass') : 'warn',
     detail: downloadIssues.join('; ') || '无下载渠道',
   });
 

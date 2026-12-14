@@ -56,7 +56,7 @@ function createTestDb(): { pool: Pool; db: Db } {
       project_id INTEGER REFERENCES projects(id),
       type TEXT NOT NULL DEFAULT 'GITHUB', provider TEXT NOT NULL DEFAULT 'NONE',
       url TEXT, access_code TEXT, status TEXT NOT NULL DEFAULT 'PENDING',
-      sort_order INTEGER NOT NULL DEFAULT 0, operator_note TEXT, verified_at INTEGER,
+      sort_order INTEGER NOT NULL DEFAULT 0, operator_note TEXT, pan_health TEXT, verified_at INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
   `);

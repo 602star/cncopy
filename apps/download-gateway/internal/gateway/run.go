@@ -70,10 +70,11 @@ func Run() {
 
 	// Ticket 请求额度专用写连接(§8.4:同一 Ticket 短窗口内允许有限次 Range/重试,
 	// 每次请求原子扣减 max_requests,扣尽则标记 consumed)。独立于 eventDB 的连接,
-	// 避免与 eventWriter 的单写者串行化;打开失败时降级为不限次(best-effort)。
+	// 避免与 eventWriter 的单写者串行化;打开失败时终止启动，防止绕过额度。
 	var ticketDB *sql.DB
 	if controlDB, err := openSQLiteEventDB(cfg.DatabaseURL); err != nil {
-		slog.Warn("ticket_db_open_error", "error", err.Error())
+		slog.Error("ticket_db_open_error", "error", err.Error())
+		os.Exit(1)
 	} else {
 		ticketDB = controlDB
 		defer ticketDB.Close()
@@ -151,6 +152,8 @@ func Run() {
 	if cfg.MetricsReportURL != "" {
 		reportClient := &http.Client{Timeout: 10 * time.Second}
 		reporter := NewMetricsReporter(cfg.NodeID, cfg.MetricsReportURL, gw.metrics, reportClient, cfg.CacheRoot, gw.proc, cfg.InternalToken)
+		reporter.ready = gw.routingReady
+		reporter.endpoint = cfg.NodeEndpoint
 		bgWG.Add(1)
 		go func() {
 			defer bgWG.Done()
@@ -162,6 +165,7 @@ func Run() {
 	// 复用 ticketDB 读写连接,使同机 gateway 稳定出现在 admin 节点列表。
 	if cfg.NodeSelfReport {
 		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.ticketDB, gw.metrics, cfg.CacheRoot, gw.proc)
+		selfReporter.ready = gw.routingReady
 		bgWG.Add(1)
 		go func() {
 			defer bgWG.Done()

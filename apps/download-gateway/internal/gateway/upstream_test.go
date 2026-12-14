@@ -67,7 +67,7 @@ func TestPassthroughRange(t *testing.T) {
 	}
 
 	// passthrough 不写缓存。
-	if _, err := s.cache.Get(t.Context(), "asset:1"); err != ErrNotFound {
+	if _, err := s.cache.Get(t.Context(), testCacheKey(t, s)); err != ErrNotFound {
 		t.Errorf("cache should remain empty after passthrough; err = %v", err)
 	}
 }

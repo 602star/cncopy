@@ -40,6 +40,7 @@ import {
 } from '@cncopy/db';
 import type { Db } from '@cncopy/db';
 import { TicketStatus, createLogger } from '@cncopy/shared';
+import { checkPanLinks } from '@cncopy/services';
 import { checkAlerts } from './alert-check';
 
 const logger = createLogger('maintenance');
@@ -245,6 +246,8 @@ export async function expireTickets(db: Db): Promise<MaintenanceResult> {
 export async function pruneDownloadRecovery(db: Db): Promise<MaintenanceResult> {
   try {
     const now = nowUnix();
+    const charges = db.run(sql`DELETE FROM download_request_charges WHERE request_hash IN
+      (SELECT request_hash FROM download_request_charges WHERE expires_at <= ${now} LIMIT 50000)`);
     const replays = db.run(sql`DELETE FROM ticket_issue_replays WHERE key_hash IN
       (SELECT key_hash FROM ticket_issue_replays WHERE expires_at < ${now} LIMIT 1000)`);
     const retention = await downloadSessionRetentionDays(db);
@@ -253,7 +256,7 @@ export async function pruneDownloadRecovery(db: Db): Promise<MaintenanceResult> 
     const eventRetention = await downloadEventRetentionDays(db);
     const visits = db.run(sql`DELETE FROM conversion_visits WHERE id IN
       (SELECT id FROM conversion_visits WHERE viewed_at < ${now - Math.max(retention, eventRetention) * 86400} LIMIT 1000)`);
-    const count = replays.changes + attempts.changes + visits.changes;
+    const count = charges.changes + replays.changes + attempts.changes + visits.changes;
     return { task: 'prune-download-recovery', status: 'ok', message: `Pruned ${count} row(s)`, count };
   } catch (error) {
     return { task: 'prune-download-recovery', status: 'error', message: String(error) };
@@ -660,6 +663,17 @@ export interface MaintenanceReport {
   results: MaintenanceResult[];
 }
 
+async function checkPanHealth(db: Db): Promise<MaintenanceResult> {
+  const task = 'check-pan-health';
+  try {
+    const { checked, invalidCount, unknownCount } = await checkPanLinks(db, { scheduled: true });
+    if (checked) logger.info('pan health', { checked, invalidCount, unknownCount });
+    return { task, status: 'ok', count: checked, message: `巡检 ${checked} 条，失效 ${invalidCount} 条，待确认 ${unknownCount} 条` };
+  } catch (error) {
+    return { task, status: 'error', message: String(error) };
+  }
+}
+
 /**
  * 运行全部维护任务。
  */
@@ -681,6 +695,7 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['disable-expired-codes', disableExpiredCodes],
     ['clean-metrics', cleanMetrics],
     ['check-consistency', checkConsistency],
+    ['check-pan-health', checkPanHealth],
     ['check-alerts', checkAlerts],
     ['prune-system-logs', pruneLogs],
     ['prune-download-events', pruneDownloadEvents],

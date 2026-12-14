@@ -1,0 +1,205 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  createDb,
+  createConnection,
+  migrationsFolder,
+  projects,
+  sites,
+  releases,
+  releaseAssets,
+  assetDistributions,
+  settings,
+  SETTINGS_KEYS,
+  gatewayNodes,
+  gatewayMetrics,
+} from '@cncopy/db';
+import {
+  gatewaySnapshot,
+  routeGateways,
+  readAlertCenter,
+  updateAlerts,
+  type AlertEvent,
+  type AlertPayload,
+  type NotifyConfig,
+} from '@cncopy/services';
+import { collectAlerts, checkAlerts } from './alert-check';
+
+const now = new Date('2026-12-14T10:00:00Z');
+const after = (sec: number) => new Date(now.getTime() + sec * 1000);
+function fixture(t: TestContext) {
+  const pool = createConnection(':memory:');
+  t.after(() => pool.close());
+  for (const f of readdirSync(migrationsFolder())
+    .filter((f) => f.endsWith('.sql'))
+    .sort()) {
+    pool.exec(readFileSync(path.join(migrationsFolder(), f), 'utf8'));
+  }
+  return { db: createDb(pool), pool };
+}
+
+test('最新健康指标覆盖同秒旧记录，禁用、占位地址及过期节点不调度，恢复后重新加入', (t) => {
+  const { db, pool } = fixture(t);
+  for (const id of ['a', 'b', 'c', 'd', 'e']) {
+    db.insert(gatewayNodes)
+      .values({
+        node_id: id,
+        name: id,
+        weight: id === 'a' ? 10 : 3,
+        endpoint: id === 'e' ? 'auto-registered' : id + ':8080',
+        last_heartbeat_at: now,
+        created_at: after(-100),
+        enabled: id !== 'c',
+      })
+      .run();
+    db.insert(gatewayMetrics)
+      .values({ node_id: id, reported_at: id === 'd' ? after(-61) : now, healthy: true })
+      .run();
+  }
+  const ids = () => routeGateways(db, now).map((n) => n.node_id);
+  assert.deepEqual(ids(), ['a', 'b']);
+  db.insert(gatewayMetrics)
+    .values({ node_id: 'a', reported_at: now, healthy: false, disk_usage: 0.96 })
+    .run();
+  assert.deepEqual(ids(), ['b']);
+  assert.deepEqual(
+    gatewaySnapshot(db, now).map((n) => n.health),
+    ['unhealthy', 'ready', 'disabled', 'stale', 'ready'],
+  );
+  assert.ok(collectAlerts(db, now).some((a) => a.key === 'disk:a' && a.severity === 'critical'));
+  db.insert(gatewayMetrics)
+    .values({ node_id: 'a', reported_at: now, healthy: true, disk_usage: 0.2 })
+    .run();
+  assert.deepEqual(ids(), ['a', 'b']);
+  assert.ok(!collectAlerts(db, now).some((a) => a.key === 'disk:a' || a.key === 'node:a'));
+  pool.exec("UPDATE gateway_nodes SET enabled=0 WHERE node_id='a'");
+  assert.deepEqual(ids(), ['b']);
+  assert.equal(routeGateways(db, after(61)).length, 0);
+});
+
+test('无通知配置也记录网盘和站点失败率，排除用户中断、过期样本及低流量，并单独恢复', async (t) => {
+  const { db, pool } = fixture(t);
+  db.insert(projects).values({ id: 1, key: 'test', name: 'Test' }).run();
+  db.insert(sites)
+    .values([
+      { id: 1, project_id: 1, domain: 'one.test' },
+      { id: 2, project_id: 1, domain: 'two.test' },
+    ])
+    .run();
+  db.insert(releases).values({ id: 1, tag: 'v1', project_id: 1 }).run();
+  db.insert(releaseAssets)
+    .values({
+      id: 1,
+      release_id: 1,
+      project_id: 1,
+      name: 'app',
+      size: 1,
+      browser_download_url: 'https://example.test',
+    })
+    .run();
+  db.insert(assetDistributions)
+    .values({
+      id: 1,
+      type: 'PAN',
+      status: 'READY',
+      pan_health: 'dead',
+      project_id: 1,
+      provider: 'QUARK',
+    })
+    .run();
+  const insert = pool.prepare(
+    'INSERT INTO download_sessions(site_id,asset_id,outcome,created_at,started_at) VALUES(?,1,?,?,1)',
+  );
+  for (let i = 0; i < 20; i++) {
+    insert.run(1, i < 2 ? 'UPSTREAM_ERROR' : 'success', after(-15).getTime() / 1000);
+    insert.run(1, 'CLIENT_ABORT', after(-15).getTime() / 1000);
+    insert.run(2, 'UPSTREAM_ERROR', after(-901).getTime() / 1000);
+  }
+  insert.run(2, 'UPSTREAM_ERROR', after(-1).getTime() / 1000);
+  const events = collectAlerts(db, now);
+  assert.deepEqual(
+    events.map((e) => e.key),
+    ['download:1', 'pan:1'],
+  );
+  await updateAlerts(db, 'platform', events, now);
+  assert.equal(readAlertCenter(db).alerts.length, 2);
+  await updateAlerts(db, 'platform', collectAlerts(db, after(901)), after(901));
+  const center = readAlertCenter(db);
+  assert.equal(center.enabled, false);
+  assert.equal(center.alerts[0]?.fingerprint, 'platform:pan:1');
+  assert.equal(center.alerts[1]?.status, 'resolved');
+  assert.equal(center.alerts[1]?.last_notified_at, null);
+  assert.equal((await checkAlerts(db)).status, 'ok');
+});
+
+test('告警按来源隔离，数值变化不刷屏，升级和恢复立即通知，发送失败下次重试', async (t) => {
+  const { db } = fixture(t);
+  db.insert(settings)
+    .values([
+      { key: SETTINGS_KEYS.ALERT_ENABLED, value: 'true' },
+      { key: SETTINGS_KEYS.ALERT_WEBHOOK_URL, value: 'https://example.invalid' },
+    ])
+    .run();
+  const calls: AlertPayload[] = [];
+  const send = async (_: NotifyConfig, payload: AlertPayload) => {
+    calls.push(payload);
+    return calls.length === 1
+      ? { delivered: [], skipped: [], failed: ['test'] }
+      : { delivered: ['test'], skipped: [], failed: [] };
+  };
+  const event: AlertEvent = { key: 'disk:1', summary: '磁盘', message: '91%', severity: 'warning' };
+  await updateAlerts(db, 'platform', [event], now, send);
+  assert.equal(readAlertCenter(db).alerts[0]?.last_notified_at, null);
+  await updateAlerts(db, 'platform', [event], after(10), send);
+  await updateAlerts(db, 'platform', [{ ...event, message: '92%' }], after(20), send);
+  assert.equal(calls.length, 2);
+  await updateAlerts(db, 'platform', [{ ...event, severity: 'critical' }], after(30), send);
+  assert.equal(calls[2]?.severity, 'critical');
+  await updateAlerts(db, 'monitor', [event], after(40), send);
+  await updateAlerts(db, 'platform', [], after(50), send);
+  assert.match(calls[4]!.messages[0]!, /已恢复/);
+  assert.equal(calls[4]?.severity, 'critical');
+  assert.equal(readAlertCenter(db).alerts[0]?.fingerprint, 'monitor:disk:1');
+  await updateAlerts(db, 'monitor', [{ ...event, resolved: true }], after(60), send);
+  await updateAlerts(db, 'monitor', [{ ...event, resolved: true }], after(61), send);
+  assert.equal(calls.length, 6);
+  assert.ok(readAlertCenter(db).alerts.every((a) => a.status === 'resolved'));
+});
+
+test('带宽按累计字节差和 Mbps 计算，同秒去重，负载降权，重启和断报不误判为空闲', (t) => {
+  const { db } = fixture(t);
+  db.insert(gatewayNodes)
+    .values({
+      node_id: 'a',
+      name: 'a',
+      endpoint: 'a:8080',
+      weight: 10,
+      max_bandwidth_mbps: 100,
+      last_heartbeat_at: now,
+    })
+    .run();
+  const write = (sec: number, bytes: number, usage: number | null = null) =>
+    db
+      .insert(gatewayMetrics)
+      .values({ node_id: 'a', reported_at: after(sec), bytes_sent: bytes, bandwidth_usage: usage })
+      .run();
+  const current = () => routeGateways(db, now)[0]!;
+  write(-121, 0);
+  write(-30, 100);
+  assert.equal(current().bandwidth_usage, null);
+  write(0, 101);
+  write(0, 300000100);
+  assert.equal(current().bandwidth_usage, 0.8);
+  assert.equal(current().weight, 10);
+  assert.equal(current().effective_weight, 5);
+  write(1, 10);
+  assert.equal(current().bandwidth_usage, null);
+  write(2, 20000000);
+  assert.equal(current().bandwidth_usage, 1);
+  assert.equal(current().effective_weight, 1);
+  write(3, 20000000, 0.2);
+  assert.equal(current().bandwidth_usage, 0.2);
+  assert.equal(current().effective_weight, 10);
+});

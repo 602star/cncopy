@@ -22,13 +22,21 @@ test.describe('数据统计', () => {
       await expect(page.locator('p').filter({ hasText: new RegExp(`^${label}$`) })).toBeVisible();
     }
     // 长尾/分布区块(GeoIP 未配置时仍有标题与空态)。
-    for (const section of ['每日下载请求趋势', '下载结果分布', '下载健康指标', '外部渠道跳转', '广告指标', '教程转化漏斗', '教程转化排行', '直链失败原因排行']) {
+    for (const section of ['站点运营排行', '每日下载请求趋势', '下载结果分布', '下载健康指标', '外部渠道跳转', '广告指标', '教程转化漏斗', '教程转化排行', '直链失败原因排行']) {
       await expect(page.getByRole('heading', { name: section, exact: true })).toBeVisible();
     }
     // 广告指标四项:曝光 / 点击 / 可见 / 渲染。
     for (const metric of ['曝光', '点击', '可见', '渲染']) {
       await expect(page.getByText(metric, { exact: true })).toBeVisible();
     }
+
+    const ranking = page.getByRole('combobox', { name: '排序指标' });
+    await ranking.selectOption('redirects');
+    await expect(page.locator('th[aria-sort=descending]').filter({hasText:'外部跳转'})).toBeVisible();
+    const domain = page.getByRole('button', { name: 'demo.example.cn', exact: true });
+    await domain.click();
+    await expect(page.locator('table').filter({has: domain}).locator('tbody tr')).toHaveCount(1);
+    await expect(ranking).toHaveValue('redirects');
 
     // --- 导出 CSV:文件名 stats-YYYY-MM-DD.csv,内容为 UTF-8 BOM + 指标行 ---
     const [download] = await Promise.all([
@@ -41,7 +49,7 @@ test.describe('数据统计', () => {
     expect(csvPath).toBeTruthy();
     const csv = (await import('node:fs')).readFileSync(csvPath as string, 'utf-8');
     expect(csv.startsWith('\uFEFF')).toBe(true);
-    for (const row of ['统计范围,', '指标,值', '下载请求总数,', '广告曝光,', '广告点击,', '下载结果,请求数']) {
+    for (const row of ['站点运营排行,站点编号,域名', 'demo.example.cn', '统计范围,', '指标,值', '下载请求总数,', '广告曝光,', '广告点击,', '下载结果,请求数']) {
       expect(csv, `CSV 应包含「${row}」`).toContain(row);
     }
 

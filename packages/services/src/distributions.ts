@@ -1,13 +1,13 @@
 import { and, asc, eq, inArray, type Db } from '@cncopy/db';
 import {
-  isShowablePan,
+  PAN_PROVIDER_LABELS,
   resolveGithubRedirectUrl,
   resolvePanRedirectUrl,
   type DistributionStatus,
   type DistributionType,
   type PanProvider,
 } from '@cncopy/shared';
-import { assetDistributions, releaseAssets } from '@cncopy/db';
+import { assetDistributions, releaseAssets, releases, projects } from '@cncopy/db';
 
 /**
  * Distribution 读取与重定向解析(依据 V1_IMPLEMENTATION_PLAN.md §20)。
@@ -30,6 +30,7 @@ export interface DistributionSummary {
 export interface PanDistribution {
   id: number;
   projectId: number;
+  health: typeof assetDistributions.$inferSelect.pan_health;
   provider: PanProvider;
   url: string | null;
   accessCode: string | null;
@@ -79,7 +80,7 @@ export async function listDistributionsForAssets(
 
 /**
  * 按项目读取全部网盘(PAN)分发渠道(项目级)。
- * 调用方自行用 isShowablePan 过滤「就绪/需授权」后再展示。
+ * 展示及自动切换前用 availablePanLinks 过滤。
  */
 export async function listPanDistributionsForProject(
   db: Db,
@@ -88,17 +89,13 @@ export async function listPanDistributionsForProject(
   const rows = await db
     .select()
     .from(assetDistributions)
-    .where(
-      and(
-        eq(assetDistributions.project_id, projectId),
-        eq(assetDistributions.type, 'PAN'),
-      ),
-    )
+    .where(and(eq(assetDistributions.project_id, projectId), eq(assetDistributions.type, 'PAN')))
     .orderBy(asc(assetDistributions.sort_order), asc(assetDistributions.id));
 
   return rows.map((d) => ({
     id: d.id,
     projectId: d.project_id ?? projectId,
+    health: d.pan_health,
     provider: d.provider,
     url: d.url,
     accessCode: d.access_code,
@@ -107,63 +104,122 @@ export async function listPanDistributionsForProject(
   }));
 }
 
-/**
- * 解析 GitHub 官方渠道重定向目标(按 project 作用域)。
- * 返回安全的 http/https URL;资产不属于该项目、或 url 不安全时返回 null。
- */
-export async function findGithubRedirectUrl(
+/** 排除失效和人工停用渠道，优先免授权、已确认可访问的网盘，再按管理员顺序选择。 */
+export function availablePanLinks(rows: PanDistribution[]) {
+  const priority = (d: PanDistribution) =>
+    (d.status === 'AUTH_REQUIRED' ? 4 : 0) +
+    (d.health === 'healthy' ? 0 : d.health === 'unknown' ? 2 : 1);
+  return rows
+    .filter(
+      (d) =>
+        d.health !== 'dead' &&
+        resolvePanRedirectUrl({
+          type: 'PAN',
+          status: d.status,
+          url: d.url,
+        }),
+    )
+    .sort((a, b) => priority(a) - priority(b) || a.sortOrder - b.sortOrder || a.id - b.id);
+}
+
+async function githubChannel(db: Db, projectId: number, assetId: number) {
+  const row = db
+    .select({
+      url: assetDistributions.url,
+      status: assetDistributions.status,
+      download: releaseAssets.browser_download_url,
+      visibility: projects.github_visibility,
+    })
+    .from(releaseAssets)
+    .innerJoin(releases, eq(releases.id, releaseAssets.release_id))
+    .innerJoin(projects, eq(projects.id, releaseAssets.project_id))
+    .leftJoin(
+      assetDistributions,
+      and(eq(assetDistributions.asset_id, releaseAssets.id), eq(assetDistributions.type, 'GITHUB')),
+    )
+    .where(
+      and(
+        eq(releaseAssets.id, assetId),
+        eq(releaseAssets.project_id, projectId),
+        eq(releases.project_id, projectId),
+        eq(releases.draft, false),
+        inArray(releases.status, ['ACTIVE', 'PRERELEASE']),
+      ),
+    )
+    .get();
+  if (!row) return undefined;
+  if (
+    row.visibility === 'DISABLED' ||
+    (row.status && !['READY', 'AUTH_REQUIRED'].includes(row.status))
+  )
+    return null;
+  const url = resolveGithubRedirectUrl({
+    browserDownloadUrl: row.download,
+    githubDistributionUrl: row.url,
+  });
+  if (!url) return null;
+  return { url, auth: row.visibility === 'AUTH_REQUIRED' || row.status === 'AUTH_REQUIRED' };
+}
+
+export async function findGithubRedirectUrl(db: Db, projectId: number, assetId: number) {
+  return (await githubChannel(db, projectId, assetId))?.url ?? null;
+}
+
+// 旧分享链接只允许在已确认失效时切换。同项目外的 ID、停用、待上传和非法地址一律拒绝。
+export async function findPanRedirect(db: Db, projectId: number, distributionId: number) {
+  const rows = await listPanDistributionsForProject(db, projectId);
+  const selected = rows.find((d) => d.id === distributionId);
+  if (!selected || selected.status === 'DISABLED' || selected.status === 'PENDING') return null;
+  const fallback = selected.health === 'dead' || selected.status === 'INVALID';
+  const target = fallback
+    ? availablePanLinks(rows).find((d) => d.url !== selected.url)
+    : availablePanLinks([selected])[0];
+  if (!target?.url) return null;
+  return {
+    url: target.url,
+    assetId: null,
+    provider: target.provider,
+    // 备用渠道有提取码时先回到本站展示正确的码，避免拿原渠道的码去解锁。
+    confirmId:
+      fallback && (target.accessCode || target.status === 'AUTH_REQUIRED') ? target.id : null,
+  };
+}
+
+export interface DownloadAlternative {
+  channel: 'github' | 'pan';
+  id: number;
+  label: string;
+  accessCode: string | null;
+  automatic: boolean;
+}
+
+/** 状态接口只返回本站路由所需 ID，跳转时再次校验归属和可用性。 */
+export async function downloadAlternatives(
   db: Db,
   projectId: number,
   assetId: number,
-): Promise<string | null> {
-  const assets = await db
-    .select()
-    .from(releaseAssets)
-    .where(and(eq(releaseAssets.id, assetId), eq(releaseAssets.project_id, projectId)))
-    .limit(1);
-  const asset = assets[0];
-  if (!asset) return null;
-
-  const distributions = await db
-    .select()
-    .from(assetDistributions)
-    .where(and(eq(assetDistributions.asset_id, assetId), eq(assetDistributions.type, 'GITHUB')))
-    .limit(1);
-
-  return resolveGithubRedirectUrl({
-    browserDownloadUrl: asset.browser_download_url,
-    githubDistributionUrl: distributions[0]?.url ?? null,
-  });
-}
-
-/**
- * 解析 PAN 网盘渠道重定向目标(按 project 作用域)。
- * 只有 type=PAN、status=READY/AUTH_REQUIRED、url 安全,且属于该项目时才返回。
- * 返回 assetId 可能为 null(项目级网盘不绑定具体资产);provider 供统计区分具体网盘。
- */
-export async function findPanRedirect(
-  db: Db,
-  projectId: number,
-  distributionId: number,
-): Promise<{ url: string; assetId: number | null; provider: PanProvider } | null> {
-  const distributions = await db
-    .select()
-    .from(assetDistributions)
-    .where(eq(assetDistributions.id, distributionId))
-    .limit(1);
-  const distribution = distributions[0];
-  if (!distribution) return null;
-  if (!isShowablePan(distribution)) return null;
-
-  // 租户隔离:PAN 渠道直接归属 project_id。
-  if (distribution.project_id !== projectId) return null;
-
-  const url = resolvePanRedirectUrl({
-    type: distribution.type,
-    status: distribution.status,
-    url: distribution.url,
-  });
-  if (!url) return null;
-
-  return { url, assetId: distribution.asset_id, provider: distribution.provider };
+): Promise<DownloadAlternative[]> {
+  const choices: DownloadAlternative[] = [];
+  const github = await githubChannel(db, projectId, assetId);
+  if (github === undefined) return [];
+  if (github)
+    choices.push({
+      channel: 'github',
+      id: assetId,
+      label: github.auth ? 'GitHub 官方下载（需授权）' : 'GitHub 官方下载',
+      accessCode: null,
+      automatic: !github.auth && new URL(github.url).origin === 'https://github.com',
+    });
+  for (const pan of availablePanLinks(await listPanDistributionsForProject(db, projectId))) {
+    choices.push({
+      channel: 'pan',
+      id: pan.id,
+      label:
+        (PAN_PROVIDER_LABELS[pan.provider] ?? '网盘') +
+        (pan.status === 'AUTH_REQUIRED' ? '（需授权）' : ''),
+      accessCode: pan.accessCode,
+      automatic: pan.status === 'READY' && !pan.accessCode && pan.health === 'healthy',
+    });
+  }
+  return choices;
 }

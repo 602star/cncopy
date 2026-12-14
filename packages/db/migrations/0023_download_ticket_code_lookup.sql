@@ -1,0 +1,1 @@
+CREATE INDEX `download_tickets_code_created_site_idx` ON `download_tickets` (`code_id`,`created_at`,`site_id`);

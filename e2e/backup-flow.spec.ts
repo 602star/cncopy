@@ -58,3 +58,19 @@ test.describe('运维页快照创建 / 导出 / 导入', () => {
       .toBeGreaterThan(importCountBefore);
   });
 });
+
+test('内容图片上传后能按原始字节读取', async ({ page, request }) => {
+  await pageWithAdminSession(page, request);
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const response = await page.request.post(ADMIN_BASE_URL + '/api/content/upload-image', {
+    multipart: { file: { name: 'test.png', mimeType: 'image/png', buffer: png } },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { url } = await response.json();
+  const image = await page.request.get(ADMIN_BASE_URL + url);
+  expect(image.headers()['content-type']).toBe('image/png');
+  expect(await image.body()).toEqual(png);
+});

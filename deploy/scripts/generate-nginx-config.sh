@@ -276,6 +276,7 @@ for (const site of sites) {
   output += '        proxy_pass http://' + process.argv[2] + ';\n';
   output += '        proxy_http_version 1.1;\n';
   output += '        proxy_set_header Host \$host;\n';
+  output += '        proxy_set_header X-Cncopy-Download-Id \$request_id;\n';
   output += '        proxy_set_header X-Real-IP \$remote_addr;\n';
   output += '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
   output += '        proxy_set_header X-Forwarded-Proto \$forwarded_proto;\n';

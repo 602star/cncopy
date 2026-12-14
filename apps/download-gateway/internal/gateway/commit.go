@@ -33,12 +33,12 @@ func (s *server) commitFetch(ctx context.Context, rd *resolvedDownload, partialP
 
 	// 4. 若资产无 digest(同步自 GitHub API 时恒为空),回写实测 sha256,使前端「复制校验值」
 	//    与完整性信任点真正可用。best-effort:失败不阻断下载主路径。
-	s.backfillAssetDigest(ctx, rd.asset.ID, digestHex)
+	s.backfillAssetDigest(ctx, rd.asset, digestHex)
 
 	// 5. cache.db 置 READY(失败则回滚对象文件,避免 READY 元数据缺失却残留对象)。
 	now := time.Now()
 	expiresAt := now.Add(s.policy.ttlForSize(size))
-	if err := s.cache.MarkReady(ctx, rd.cacheKey, objectPath, size, rd.asset.Digest, expiresAt, now); err != nil {
+	if err := s.cache.MarkReady(ctx, rd.cacheKey, objectPath, size, &digestHex, expiresAt, now); err != nil {
 		_ = os.Remove(objectPath)
 		return err
 	}
@@ -48,15 +48,16 @@ func (s *server) commitFetch(ctx context.Context, rd *resolvedDownload, partialP
 // backfillAssetDigest 在资产缺 digest 时,把网关实测的 sha256 回写到 release_assets.digest。
 // 语义:平台实测完整性值(非上游 API 值)。仅当现有值为空时才写,绝不覆盖已有值;
 // 失败仅记日志,绝不影响缓存提交与下载主路径。
-func (s *server) backfillAssetDigest(ctx context.Context, assetID int64, digestHex string) {
+func (s *server) backfillAssetDigest(ctx context.Context, asset *Asset, digestHex string) {
+	assetID := asset.ID
 	if s.controlDB == nil {
 		return
 	}
 	if strings.TrimSpace(digestHex) == "" {
 		return
 	}
-	q := `UPDATE release_assets SET digest = ? WHERE id = ? AND (digest IS NULL OR digest = '')`
-	res, err := s.controlDB.ExecContext(ctx, q, digestHex, assetID)
+	q := `UPDATE release_assets SET digest = ? WHERE id = ? AND release_id=? AND github_asset_id=? AND size=? AND browser_download_url=? AND name=? AND (digest IS NULL OR digest = '')`
+	res, err := s.controlDB.ExecContext(ctx, q, digestHex, assetID, asset.ReleaseID, asset.GithubAssetID, asset.Size, asset.BrowserDownloadURL, asset.Name)
 	if err != nil {
 		slog.Warn("asset_digest_backfill_failed", "asset_id", assetID, "error", err.Error())
 		return

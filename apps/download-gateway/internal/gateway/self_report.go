@@ -16,6 +16,7 @@ import (
 // 时间戳统一使用 Unix 秒,与 TS 侧 drizzle `mode:'timestamp'` 及 HTTP 上报路径
 // (admin 用 JS Date 经 drizzle 转秒)语义一致。
 type SelfReporter struct {
+	ready     func() bool
 	nodeID    string
 	endpoint  string
 	db        *sql.DB
@@ -34,9 +35,6 @@ func NewSelfReporter(
 	cacheRoot string,
 	proc *procSampler,
 ) *SelfReporter {
-	if endpoint == "" {
-		endpoint = "localhost"
-	}
 	return &SelfReporter{
 		nodeID:    nodeID,
 		endpoint:  endpoint,
@@ -82,11 +80,11 @@ func (r *SelfReporter) Report(ctx context.Context) {
 	// (drizzle $defaultFn 是应用层填值),Go 直写必须显式提供,否则 NOT NULL 约束失败。
 	if _, err := r.db.ExecContext(ctx, `
 INSERT INTO gateway_nodes (node_id, name, endpoint, region, last_heartbeat_at, created_at, updated_at)
-VALUES (?, ?, ?, 'default', ?, ?, ?)
+VALUES (?, ?, COALESCE(NULLIF(?, ''), 'auto-registered'), 'default', ?, ?, ?)
 ON CONFLICT(node_id) DO UPDATE SET
   last_heartbeat_at = excluded.last_heartbeat_at,
   updated_at = excluded.updated_at,
-  endpoint = excluded.endpoint`,
+  endpoint = CASE WHEN excluded.endpoint = 'auto-registered' THEN gateway_nodes.endpoint ELSE excluded.endpoint END`,
 		r.nodeID, r.nodeID, r.endpoint, now, now, now,
 	); err != nil {
 		r.metrics.selfReportUpsertErrors.Add(1)
@@ -97,7 +95,7 @@ ON CONFLICT(node_id) DO UPDATE SET
 	// 2) 写入指标(带宽使用率由 Router API 计算,同机直写置 NULL)
 	if _, err := r.db.ExecContext(ctx, `
 INSERT INTO gateway_metrics (node_id, bytes_sent, bytes_origin, active_connections, cache_hit_ratio, bandwidth_usage, disk_usage, cpu_percent, memory_bytes, healthy, reported_at)
-VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?)`,
+VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
 		r.nodeID,
 		r.metrics.clientBytes.Load(),
 		r.metrics.originBytes.Load(),
@@ -106,6 +104,7 @@ VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?)`,
 		diskRatio,
 		cpuPercent,
 		memoryBytes,
+		r.ready == nil || r.ready(),
 		now,
 	); err != nil {
 		r.metrics.selfReportMetricsErrors.Add(1)

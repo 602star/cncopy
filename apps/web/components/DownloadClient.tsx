@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import type { ProjectVisibility } from '@cncopy/shared/enums';
 import type { PublicFreeDirectConfig } from '@cncopy/services';
@@ -17,7 +18,10 @@ interface ReleaseOption {
 
 interface DownloadClientProps {
   releases: ReleaseOption[];
-  assetsByTag: Record<string, AssetRow[]>;
+  tag: string;
+  assets: AssetRow[];
+  initialPlatform?: string;
+  initialArch?: string;
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
   downloadOrigin: string;
@@ -76,64 +80,48 @@ function detectArch(): ArchFilter {
 
 export default function DownloadClient({
   releases,
-  assetsByTag,
+  tag,
+  assets,
+  initialPlatform,
+  initialArch,
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
   freeDirect,
   sourceRef,
 }: DownloadClientProps) {
-  // 默认选中第一个稳定版;若无稳定版则回退到最新(可能是预发布)。
-  const defaultTag = releases.find((r) => !r.prerelease)?.tag ?? releases[0]?.tag ?? '';
-  const [tag, setTag] = useState(defaultTag);
-  const [platform, setPlatform] = useState<PlatformFilter>('all');
-  const [arch, setArch] = useState<ArchFilter>('all');
+  const router = useRouter();
+  const [switching, startTransition] = useTransition();
+  const explicitPlatform = PLATFORM_TABS.find(t => t.key === initialPlatform)?.key;
+  const explicitArch = ARCH_TABS.find(t => t.key === initialArch)?.key;
+  const [platform, setPlatform] = useState<PlatformFilter>(explicitPlatform ?? 'all');
+  const [arch, setArch] = useState<ArchFilter>(explicitArch ?? 'all');
   const [detected, setDetected] = useState<PlatformFilter | null>(null);
   const [detectedArch, setDetectedArch] = useState<ArchFilter | null>(null);
   const [detectFallback, setDetectFallback] = useState(false);
   const [autoApplied, setAutoApplied] = useState(false);
 
-  // 从 URL ?tag= / ?ref= 读取：tag 用于定位版本，ref 用于 SEO 归因透传。
-  const [urlRef, setUrlRef] = useState<string | undefined>(sourceRef);
+  // 只在没有明确筛选时自动检测，避免跨设备分享的链接被当前系统覆盖。
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const t = sp.get('tag');
-    if (t && releases.some((r) => r.tag === t)) setTag(t);
-    const r = sp.get('ref');
-    if (r) setUrlRef(r);
-    const p = sp.get('platform');
-    if (p && (PLATFORM_TABS.some((x) => x.key === p))) setPlatform(p as PlatformFilter);
-    const a = sp.get('arch');
-    if (a && (ARCH_TABS.some((x) => x.key === a))) setArch(a as ArchFilter);
+    if (!explicitPlatform && !explicitArch) autoDetect();
   }, []);
 
-  // 首屏自动检测当前系统并预筛,免去手动点「检测当前系统」这一步。
-  useEffect(() => {
-    autoDetect();
-  }, []);
+  function chooseFilters(nextPlatform: PlatformFilter, nextArch: ArchFilter) {
+    setAutoApplied(false);
+    setPlatform(nextPlatform);
+    setArch(nextArch);
+    const url = new URL(window.location.href);
+    // 用户手动选择的“全部”也需要持久化，否则刷新时会再次自动筛选。
+    url.searchParams.set('platform', nextPlatform);
+    url.searchParams.set('arch', nextArch);
+    history.replaceState(null, '', url);
+  }
 
-  // 切换版本后,若筛选仍来自自动检测,则按新版本重新判断是否需要回退到「全部」。
-  useEffect(() => {
-    if (!autoApplied) return;
-    autoDetect();
-  }, [tag]);
-
-  // 筛选/版本状态持久化到 URL(不产生历史记录,刷新/分享不丢上下文)。
-  useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    if (tag && tag !== defaultTag) sp.set('tag', tag);
-    else sp.delete('tag');
-    if (platform !== 'all') sp.set('platform', platform);
-    else sp.delete('platform');
-    if (arch !== 'all') sp.set('arch', arch);
-    else sp.delete('arch');
-    // 保留 ref(归因)与其它未知参数不动。
-    const qs = sp.toString();
-    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
-    history.replaceState(null, '', next);
-  }, [tag, platform, arch]);
-
-  const assets = assetsByTag[tag] ?? [];
+  function switchVersion(nextTag: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tag', nextTag);
+    startTransition(() => router.replace(url.pathname + url.search + url.hash, { scroll: false }));
+  }
 
   const filtered = useMemo(() => {
     return assets.filter((a) => {
@@ -221,8 +209,9 @@ export default function DownloadClient({
         <select
           id="release-select"
           value={tag}
-          onChange={(e) => setTag(e.target.value)}
-          className="border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] focus:outline-none"
+          disabled={switching}
+          onChange={(e) => switchVersion(e.target.value)}
+          className="min-w-0 max-w-full border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] focus:outline-none"
         >
           {releases.map((r) => (
             <option key={r.tag} value={r.tag}>
@@ -232,6 +221,7 @@ export default function DownloadClient({
             </option>
           ))}
         </select>
+        {switching && <span role="status" className="text-sm">正在加载版本…</span>}
       </div>
 
       {/* 平台 + 架构筛选 + 系统检测 */}
@@ -243,7 +233,8 @@ export default function DownloadClient({
               key={t.key}
               type="button"
               aria-pressed={platform === t.key}
-              onClick={() => { setAutoApplied(false); setPlatform(t.key); }}
+              disabled={switching}
+              onClick={() => chooseFilters(t.key, arch)}
               className={`shrink-0 whitespace-nowrap border px-3 py-1.5 text-sm transition-all ${
                 platform === t.key
                   ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
@@ -264,7 +255,8 @@ export default function DownloadClient({
               key={t.key}
               type="button"
               aria-pressed={arch === t.key}
-              onClick={() => { setAutoApplied(false); setArch(t.key); }}
+              disabled={switching}
+              onClick={() => chooseFilters(platform, t.key)}
               className={`shrink-0 whitespace-nowrap border px-3 py-1.5 text-sm transition-all ${
                 arch === t.key
                   ? 'border-[var(--color-foreground)] bg-[var(--color-foreground)] font-semibold text-[var(--color-background)]'
@@ -279,7 +271,14 @@ export default function DownloadClient({
 
       <button
         type="button"
-        onClick={autoDetect}
+        disabled={switching}
+        onClick={() => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('platform');
+          url.searchParams.delete('arch');
+          history.replaceState(null, '', url);
+          autoDetect();
+        }}
         className="mb-6 inline-flex items-center border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
       >
         检测当前系统
@@ -324,7 +323,7 @@ export default function DownloadClient({
               downloadOrigin={downloadOrigin}
               purchaseUrl={purchaseUrl}
               freeDirect={freeDirect}
-              sourceRef={urlRef}
+              sourceRef={sourceRef}
             />
           </div>
 
@@ -349,7 +348,7 @@ export default function DownloadClient({
                     downloadOrigin={downloadOrigin}
                     purchaseUrl={purchaseUrl}
                     freeDirect={freeDirect}
-                    sourceRef={urlRef}
+                    sourceRef={sourceRef}
                   />
                 </div>
               ) : null}
@@ -363,7 +362,7 @@ export default function DownloadClient({
           downloadOrigin={downloadOrigin}
           purchaseUrl={purchaseUrl}
           freeDirect={freeDirect}
-          sourceRef={urlRef}
+          sourceRef={sourceRef}
         />
       )}
     </div>

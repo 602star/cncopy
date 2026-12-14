@@ -99,7 +99,10 @@ jobs:
         env:
           DATABASE_URL: file:./data/cncopy.db
       - name: Backup (snapshot + shell orchestration)
-        run: bash deploy/scripts/backup.sh
+        run: |
+          bash deploy/scripts/backup.sh
+          python3 -B deploy/scripts/snapshot_test.py
+          bash deploy/scripts/router-update.test.sh
         env:
           DATABASE_URL: file:./data/cncopy.db
       - name: M4 multi-site acceptance

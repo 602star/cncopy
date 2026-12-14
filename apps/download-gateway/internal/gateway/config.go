@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,9 +12,10 @@ import (
 
 // Config 汇总下载网关所需的全部配置(依据 V1_IMPLEMENTATION_PLAN.md §22 与 .env.example)。
 type Config struct {
+	RetryProxies            []netip.Prefix
 	Port                    int           // GATEWAY_PORT,默认 8080
 	MgmtPort                int           // GATEWAY_MGMT_PORT,管理端口,默认 0=禁用(单端口模式)
-	DatabaseURL             string        // GATEWAY_DATABASE_URL,必填(控制库,只读访问)
+	DatabaseURL             string        // GATEWAY_DATABASE_URL,必填(控制库,含票据扣减写入)
 	TicketSigningSecret     string        // TICKET_SIGNING_SECRET,必填(须与 web/admin 一致)
 	CacheRoot               string        // CACHE_ROOT,默认 /var/cache/release-gateway
 	CacheMetaDB             string        // CACHE_META_DB,默认 <CacheRoot>/cache.db
@@ -23,6 +25,7 @@ type Config struct {
 	NodeID                  string        // NODE_ID,网关节点标识(用于指标上报),默认 gw-01
 	MetricsReportURL        string        // METRICS_REPORT_URL,Router API 地址(为空则不上报)
 	NodeSelfReport          bool          // NODE_SELF_REPORT,同机直写心跳/指标(默认 true;跨机部署需关闭)
+	PrewarmEnabled          bool          // CACHE_PREWARM_ENABLED,默认关闭
 	NodeEndpoint            string        // NODE_ENDPOINT,本节点对外地址(同机直写时写入 gateway_nodes.endpoint)
 	InternalToken           string        // INTERNAL_TOKEN,内部 API 鉴权密钥(为空则禁用内部 API)
 	MaxConcurrentDownloads  int           // GATEWAY_MAX_CONCURRENT_DOWNLOADS,下载并发上限,默认 0=不限
@@ -146,7 +149,7 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		cfg.NodeSelfReport = parseBoolEnv(s)
 	}
 
-	// NODE_ENDPOINT(同机直写时写入 gateway_nodes.endpoint;为空则用 "localhost")
+	cfg.PrewarmEnabled = parseBoolEnv(getenv("CACHE_PREWARM_ENABLED"))
 	cfg.NodeEndpoint = strings.TrimSpace(getenv("NODE_ENDPOINT"))
 
 	// GATEWAY_INTERNAL_TOKEN / INTERNAL_TOKEN(可选,为空则内部 API 不可用;同步用于 Router 指标上报鉴权)
@@ -278,6 +281,17 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 	}
 	cfg.TrustProxyMode = trustMode
 
+	// 仅信任会覆盖下载请求编号的直接上游，不复用客户端 IP 信任列表。
+	for _, part := range strings.Split(getenv("GATEWAY_RETRY_PROXY_CIDRS"), ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		prefix, err := parseCIDROrIP(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid GATEWAY_RETRY_PROXY_CIDRS: %w", err)
+		}
+		cfg.RetryProxies = append(cfg.RetryProxies, prefix)
+	}
 	// TRUSTED_PROXY_CIDRS(可选,逗号分隔的额外可信反代 IP/CIDR)
 	if rawCIDRs := strings.TrimSpace(getenv("TRUSTED_PROXY_CIDRS")); rawCIDRs != "" {
 		for _, part := range strings.Split(rawCIDRs, ",") {

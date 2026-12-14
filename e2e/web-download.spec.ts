@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { WEB_BASE_URL } from './helpers';
+import {
+  WEB_BASE_URL,
+  adminCookieHeader,
+  adminJson,
+  ensureDemoAsset,
+  getDemoSite,
+} from './helpers';
 
 /**
  * 用例 4:前台下载页渲染(Host 解析 → 站点壳 → 资产列表)。
@@ -15,4 +21,44 @@ test('前台下载页可访问并渲染站点内容', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '下载', exact: true })).toBeVisible();
   // 站点壳的品牌名(seed:演示项目中文站)应出现在页头。
   await expect(page.getByRole('banner').getByText('演示项目中文站').first()).toBeVisible();
+});
+
+test('分享筛选优先于设备检测，切换版本仅加载当前资产且保留归因', async ({ page, request }) => {
+  const cookie = await adminCookieHeader(request);
+  const demo = await getDemoSite(request, cookie);
+  await ensureDemoAsset(request, cookie, demo);
+  const tag = 'beta-' + Date.now();
+  const created = await adminJson(request, 'POST', '/api/releases', cookie, {
+    project_id: demo.projectId,
+    tag,
+    prerelease: true,
+    body: 'download-test-body-only',
+  });
+  expect(created.status).toBe(201);
+  const response = await page.goto(
+    `${WEB_BASE_URL}/download?tag=${tag}&platform=linux&arch=arm64&ref=guide`,
+  );
+  const html = await response!.text();
+  expect(html).not.toContain('cncopy-e2e-demo.exe');
+  expect(html).not.toContain('download-test-body-only');
+  await expect(page.getByRole('heading', { name: '当前版本 ' + tag })).toBeVisible();
+  const linux = page.getByRole('button', { name: 'Linux', exact: true });
+  const arm = page.getByRole('button', { name: 'ARM64', exact: true });
+  await expect(linux).toHaveAttribute('aria-pressed', 'true');
+  await expect(arm).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await page.getByRole('button', { name: '全部架构', exact: true }).click();
+  await expect(page).toHaveURL(/arch=all/);
+  await page.locator('#release-select').selectOption('v1.0.0-e2e');
+  await expect(page.getByText('cncopy-e2e-demo.exe', { exact: true })).toBeVisible();
+  const params = new URL(page.url()).searchParams;
+  expect(params.get('tag')).toBe('v1.0.0-e2e');
+  expect(params.get('ref')).toBe('guide');
+  expect(params.get('platform')).toBe('all');
+  await page.reload();
+  await expect(page.locator('#release-select')).toHaveValue('v1.0.0-e2e');
+  await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });

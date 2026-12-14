@@ -16,11 +16,43 @@ export function statsCsv(data: ReturnType<typeof readStats>, siteLabel: string):
   add('下载请求总数', data.downloads.total);
   add('独立来源IP', data.downloads.uniqueVisitors);
   add('请求成功', data.downloads.completed);
+  add('整文件传输成功', data.downloads.fullTransfers);
+  add('外部渠道跳转', data.redirects);
+  add('免费直链领取', data.freeDirect.grants);
+  add('兑换成功', data.redeems.success);
+  add('兑换失败', data.redeems.failed);
   add('发送字节', data.downloads.bytesSent);
   add('缓存节省字节', data.downloads.cacheHitBytes);
   add('回源字节', data.downloads.originBytes);
   add('广告曝光', data.ads.views);
   add('广告点击', data.ads.clicks);
+  add();
+  add(
+    '站点运营排行',
+    '站点编号',
+    '域名',
+    '直链请求',
+    '请求成功',
+    '成功率',
+    '整文件传输',
+    '外部跳转',
+    '兑换成功',
+    '发送字节',
+  );
+  data.siteRanking.forEach((row, index) =>
+    add(
+      index + 1,
+      row.siteId,
+      row.domain,
+      row.total,
+      row.completed,
+      row.successRate === null ? '' : (row.successRate * 100).toFixed(1) + '%',
+      row.fullTransfers,
+      row.redirects,
+      row.redeems,
+      row.bytesSent,
+    ),
+  );
   add();
   add('下载结果', '请求数');
   for (const row of data.outcomes) add(row.outcome ?? '未知', row.count);

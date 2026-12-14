@@ -156,3 +156,31 @@ func TestSelfReporterWritesNullWhenUnavailable(t *testing.T) {
 		t.Errorf("memory_bytes = %+v, want NULL", memoryBytes)
 	}
 }
+
+func TestSelfReporterHealthAndDrain(t *testing.T) {
+	db := seedNodeDB(t)
+	s := &server{healthCache: &healthCache{}}
+	r := NewSelfReporter("test", "", db, &metrics{}, t.TempDir(), nil)
+	r.ready = s.routingReady
+	report := func(ready bool, want int) {
+		t.Helper()
+		s.healthCache.status.Store(&healthStatus{OK: ready})
+		r.Report(context.Background())
+		var healthy int
+		if err := db.QueryRow("SELECT healthy FROM gateway_metrics ORDER BY id DESC LIMIT 1").Scan(&healthy); err != nil || healthy != want {
+			t.Fatalf("healthy=%d want %d: %v", healthy, want, err)
+		}
+	}
+	report(true, 1)
+	if _, err := db.Exec("UPDATE gateway_nodes SET endpoint='gw:8080'"); err != nil {
+		t.Fatal(err)
+	}
+	report(false, 0)
+	report(true, 1)
+	s.draining.Store(1)
+	report(true, 0)
+	var endpoint string
+	if err := db.QueryRow("SELECT endpoint FROM gateway_nodes").Scan(&endpoint); err != nil || endpoint != "gw:8080" {
+		t.Fatalf("endpoint=%s: %v", endpoint, err)
+	}
+}

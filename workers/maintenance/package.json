@@ -13,8 +13,8 @@
     "run-once": "tsx src/cli.ts --run-once",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/maintenance.test.ts",
-    "test:coverage": "node --import tsx --test --experimental-test-coverage src/maintenance.test.ts"
+    "test": "node --import tsx --test src/maintenance.test.ts src/alert-check.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage src/maintenance.test.ts src/alert-check.test.ts"
   },
   "dependencies": {
     "@cncopy/db": "workspace:*",

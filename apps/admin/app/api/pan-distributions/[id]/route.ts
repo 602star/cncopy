@@ -1,5 +1,5 @@
 import { eq, assetDistributions } from '@cncopy/db';
-import { PAN_PROVIDER_VALUES, PanProvider } from '@cncopy/shared';
+import { DistributionStatus, isSafeHttpUrl, PAN_PROVIDER_VALUES, PanProvider } from '@cncopy/shared';
 import { writeAudit } from '@/lib/audit';
 import { defineIdApi, err, notFound, ok } from '@/lib/api';
 
@@ -29,7 +29,7 @@ export const PATCH = defineIdApi({
 
     const dist = existing[0];
 
-    // 只允许更新 PAN 类型的 PENDING 分发
+    // 只允许更新 PAN 类型的分发
     if (dist.type !== 'PAN') {
       return err('only_pan_distribution', 400);
     }
@@ -37,7 +37,7 @@ export const PATCH = defineIdApi({
     const update: Record<string, unknown> = {};
 
     // 允许更新字段
-    const allowedFields = ['url', 'access_code', 'provider', 'status'] as const;
+    const allowedFields = ['url', 'access_code', 'provider', 'status', 'sort_order'] as const;
     for (const field of allowedFields) {
       if (body[field] !== undefined) {
         update[field] = body[field];
@@ -51,12 +51,23 @@ export const PATCH = defineIdApi({
       }
     }
 
-    // 如果状态改为 READY，必须提供 URL
-    if (
-      (update.status === 'READY' || (body.status === 'READY' && !body.url)) &&
-      !dist.url &&
-      !body.url
-    ) {
+    if (body.sort_order !== undefined && (!Number.isInteger(body.sort_order) || body.sort_order < 0 || body.sort_order > 9999)) {
+      return err('validation_failed', 400, { message: '优先级应为 0 到 9999 的整数' });
+    }
+    if (body.status !== undefined && !Object.values(DistributionStatus).includes(body.status)) {
+      return err('validation_failed', 400);
+    }
+    if (body.url !== undefined) {
+      if (body.url !== null && !isSafeHttpUrl(body.url)) return err('validation_failed', 400, { message:'网盘链接不合法' });
+      update.url = body.url?.trim() ?? null;
+      if (update.url !== dist.url) {
+        update.verified_at = null;
+        update.pan_health = null;
+      }
+    }
+    if (body.access_code != null && typeof body.access_code !== 'string') return err('validation_failed',400);
+    if (['READY','AUTH_REQUIRED'].includes(body.status ?? dist.status) &&
+      !isSafeHttpUrl(body.url === undefined ? dist.url : body.url)) {
       return err('url_required_for_ready', 400);
     }
 
@@ -64,7 +75,7 @@ export const PATCH = defineIdApi({
       return err('no_valid_fields', 400);
     }
 
-    await db.update(assetDistributions).set(update).where(eq(assetDistributions.id, id)).run();
+    await db.update(assetDistributions).set({...update, updated_at:new Date()}).where(eq(assetDistributions.id, id)).run();
 
     await writeAudit({
       action: 'pan_distribution.update',

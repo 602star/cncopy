@@ -1,0 +1,1 @@
+ALTER TABLE `asset_distributions` ADD `pan_health` text;

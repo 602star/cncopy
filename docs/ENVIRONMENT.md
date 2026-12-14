@@ -50,9 +50,10 @@
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `GATEWAY_DATABASE_URL` | `file:./data/cncopy.db` | 控制库连接（只读）；须与 `DATABASE_URL` 同机共享 |
+| `GATEWAY_DATABASE_URL` | `file:./data/cncopy.db` | 控制库连接，扣次和事件需要写权限，与 `DATABASE_URL` 同机共享 |
 | `CACHE_ROOT` | `/var/cache/release-gateway` | 节点缓存根目录（可丢弃数据） |
 | `CACHE_META_DB` | `/var/cache/release-gateway/cache.db` | 本节点 cache 元数据 SQLite 路径 |
+| `CACHE_PREWARM_ENABLED` | `false` | 空闲时按最近 24 小时下载量预热，按节点独立开启，每轮最多 3 个文件、合计 256 MiB |
 | `CACHE_POLICY_CONFIG` | — | 缓存策略配置（JSON/YAML 路径或内联） |
 | `TRUSTED_GITHUB_HOSTS` | `github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com` | 允许回源的可信 GitHub/CDN 域名（逗号分隔） |
 | `UPLOAD_ROOT` | `./data/uploads` | 手动上传资产根目录（admin 写、网关读，须同机） |
@@ -60,6 +61,7 @@
 | `GEOIP_DB` | `./data/GeoLite2-Country.mmdb` | 国家/地区统计数据路径（空则禁用） |
 | `GEOIP_CITY_DB` | `./data/GeoLite2-City.mmdb` | 城市分布统计数据路径（空则禁用） |
 | `GEOIP_ASN_DB` | `./data/GeoLite2-ASN.mmdb` | 运营商/ASN 统计数据路径（空则禁用） |
+| `GATEWAY_RETRY_PROXY_CIDRS` | 空 | 可为下载重试生成请求编号的直接代理 IP 或 CIDR，逗号分隔，详见 RUNBOOK |
 | `GATEWAY_PORT` | `8080` | 下载端口 |
 | `GATEWAY_MGMT_PORT` | `0` | 管理端口（0=禁用，单端口模式） |
 | `GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS` | `false` | 本地开发放行 loopback/私有 IP 的 Download Host 校验 |
@@ -69,15 +71,16 @@
 | `GATEWAY_CPU_HIGH_THRESHOLD` | `80` | CPU 高水位阈值（%），超过后缩减并发 |
 | `GATEWAY_CPU_LOW_THRESHOLD` | `60` | CPU 低水位阈值（%），低于后恢复并发 |
 | `GATEWAY_CPU_THROTTLE_RATIO` | `0.5` | 超阈值时并发缩减比例 |
-| `METRICS_REPORT_URL` | — | 指标上报地址（空则不上报） |
+| `METRICS_REPORT_URL` | — | Web 的 `/api/router/metrics` 地址，空则不启用 HTTP 上报 |
+| `GATEWAY_INTERNAL_TOKEN` | — | 网关与 Web 上报接口共用的 Bearer 密钥，未设置时回退到 `INTERNAL_TOKEN` |
 | `NODE_SELF_REPORT` | `true` | 同机直写心跳/指标（跨机节点设 false 改用 HTTP 上报） |
-| `NODE_ENDPOINT` | — | 本节点对外地址（同机直写时写入节点列表） |
+| `NODE_ENDPOINT` | — | 代理可达地址，如 `gateway:8080`。留空保留后台地址，未配置地址的节点不参与路由 |
 
 ## 告警通知
 
 | 变量 | 说明 |
 |------|------|
-| `ALERTMANAGER_WEBHOOK_TOKEN` | Alertmanager 桥接端点共享密钥（空则 `/api/alerts/alertmanager` 视为内网可信） |
+| `ALERTMANAGER_WEBHOOK_TOKEN` | Alertmanager 桥接端点 Bearer 密钥，生产环境默认拒绝未配置密钥的请求 |
 
 ## 错误监控（Sentry，可选）
 

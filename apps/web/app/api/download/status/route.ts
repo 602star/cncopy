@@ -1,3 +1,4 @@
+import { downloadAlternatives } from '@cncopy/services';
 import { NextResponse } from 'next/server';
 import { and, eq, desc, sql, createDb, downloadTickets, releaseAssets, releases, downloadAttempts } from '@cncopy/db';
 import { hashTicketToken, ReleaseStatus } from '@cncopy/shared';
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   if (!ticket) return NextResponse.json({ error: 'TICKET_NOT_FOUND' }, { status: 404, headers });
   const asset = db.select({ projectId: releaseAssets.project_id, status: releases.status, draft: releases.draft })
     .from(releaseAssets).innerJoin(releases, eq(releases.id, releaseAssets.release_id))
-    .where(eq(releaseAssets.id, ticket.asset_id)).get();
+    .where(and(eq(releaseAssets.id, ticket.asset_id), eq(releases.project_id, site.projectId))).get();
   if (!asset || asset.projectId !== site.projectId || asset.draft ||
     ![ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE].includes(asset.status as 'ACTIVE' | 'PRERELEASE')) {
     return NextResponse.json({ error: 'ASSET_NOT_FOUND' }, { status: 410, headers });
@@ -38,7 +39,11 @@ export async function POST(request: Request) {
   const active = attempts.find(a => ['preparing', 'transferring'].includes(a.state) && now - a.updated_at.getTime() < 30000);
   const latest = active ?? attempts[0];
   const stale = latest && ['preparing', 'transferring'].includes(latest.state) && now - latest.updated_at.getTime() >= 30000;
+  const alternatives = latest?.state === 'failed' || stale
+    ? await downloadAlternatives(db, site.projectId, ticket.asset_id)
+    : [];
   return NextResponse.json({
+    alternatives,
     valid: ticket.status === 'ACTIVE' && ticket.expires_at.getTime() > now && ticket.max_requests > 0 && !ticket.consumed_at,
     reason: ticket.expires_at.getTime() <= now ? 'TICKET_EXPIRED' : ticket.max_requests <= 0 || ticket.consumed_at ? 'TICKET_EXHAUSTED' : ticket.status !== 'ACTIVE' ? 'TICKET_INACTIVE' : null,
     expires_at: ticket.expires_at.toISOString(), remaining_requests: ticket.max_requests,

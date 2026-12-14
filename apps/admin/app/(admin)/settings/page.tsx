@@ -508,7 +508,7 @@ export default function SettingsPage() {
         <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">备份</h2>
         <div className="grid gap-4 sm:grid-cols-3">
           <Select
-            label="定时备份"
+            label="定时备份（仅数据库）"
             options={BOOL_OPTIONS}
             value={form[K.BACKUP_ENABLED] ?? 'false'}
             onChange={(e) => setField(K.BACKUP_ENABLED, e.target.value)}

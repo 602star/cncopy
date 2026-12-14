@@ -1,5 +1,6 @@
 import { createDb } from '@cncopy/db';
 import {
+  availablePanLinks,
   findGithubRedirectUrl,
   findPanRedirect,
   listDistributionsForAssets,
@@ -7,7 +8,6 @@ import {
   type DistributionSummary,
   type PanDistribution,
 } from '@cncopy/services';
-import type { PanProvider } from '@cncopy/shared';
 import { getPool } from './db';
 
 /**
@@ -25,7 +25,7 @@ export async function getGithubRedirectUrl(
 export async function getPanRedirect(
   projectId: number,
   distributionId: number,
-): Promise<{ url: string; assetId: number | null; provider: PanProvider } | null> {
+) {
   return findPanRedirect(createDb(getPool()), projectId, distributionId);
 }
 
@@ -39,7 +39,7 @@ export async function getDistributionsForAssets(
 export async function getPanDistributionsForProject(
   projectId: number,
 ): Promise<PanDistribution[]> {
-  return listPanDistributionsForProject(createDb(getPool()), projectId);
+  return availablePanLinks(await listPanDistributionsForProject(createDb(getPool()), projectId));
 }
 
 export interface AssetWithDistributions {

@@ -34,3 +34,5 @@ export {
 } from 'drizzle-orm';
 
 export * from './conversions';
+
+export { alias } from 'drizzle-orm/sqlite-core';

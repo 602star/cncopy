@@ -17,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function ReleasesPage() {
   const site = await requirePrimarySite();
-  const releases = await listPublicReleases(site.projectId);
+  const releases = await listPublicReleases(site.projectId, 'changelog');
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [
     { name: '首页', url: canonical },

@@ -1,3 +1,4 @@
+import { readTrafficStats, trafficFilters } from './traffic-stats';
 import {
   adEvents,
   and,
@@ -6,7 +7,6 @@ import {
   downloadEvents,
   downloadSessions,
   eq,
-  freeQuotaGrants,
   gte,
   lt,
   type Db,
@@ -31,40 +31,14 @@ function whereOf(conds: unknown[]): any {
  */
 function readStatsSnapshot(db: Db, range: StatsRange) {
   const { from: sinceDate, to: untilDate, siteId: siteCond } = range;
-  const sessionWhere = whereOf([
-    sinceDate ? gte(downloadSessions.created_at, sinceDate) : undefined,
-    lt(downloadSessions.created_at, untilDate),
-    siteCond != null ? eq(downloadSessions.site_id, siteCond) : undefined,
-  ]);
-
-  const eventWhere = whereOf([
-    sinceDate ? gte(downloadEvents.created_at, sinceDate) : undefined,
-    lt(downloadEvents.created_at, untilDate),
-    siteCond != null ? eq(downloadEvents.site_id, siteCond) : undefined,
-  ]);
+  const { sessionWhere, eventWhere } = trafficFilters(range);
+  const traffic = readTrafficStats(db, range);
 
   const adWhere = whereOf([
     sinceDate ? gte(adEvents.created_at, sinceDate) : undefined,
     lt(adEvents.created_at, untilDate),
     siteCond != null ? eq(adEvents.site_id, siteCond) : undefined,
   ]);
-
-  // 下载总览
-  const [dlTotal] = db.select({ count: count() }).from(downloadSessions).where(sessionWhere).all();
-  const [dlCompleted] = db
-    .select({ count: count() })
-    .from(downloadSessions)
-    .where(whereOf([sessionWhere, eq(downloadSessions.outcome, 'success')]))
-    .all();
-  const [bytesRow] = db
-    .select({
-      sent: sql<number>`COALESCE(SUM(bytes_sent), 0)`,
-      origin: sql<number>`COALESCE(SUM(origin_bytes), 0)`,
-      cacheHit: sql<number>`COALESCE(SUM(cache_hit_bytes), 0)`,
-    })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .all();
 
   // 独立访客(UV):COUNT(DISTINCT ip_hash) 自动忽略 NULL,无需额外过滤。
   const [uvRow] = db
@@ -94,14 +68,6 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
     .groupBy(adEvents.event_type)
     .all();
   const adMap = Object.fromEntries(adByType.map((r) => [r.event_type, r.count]));
-
-  // 渠道分布(重定向渠道)
-  const redirectChannels = db
-    .select({ channel: downloadEvents.channel, count: count() })
-    .from(downloadEvents)
-    .where(eventWhere)
-    .groupBy(downloadEvents.channel)
-    .all();
 
   // 缓存模式(直链)
   const cacheModes = db
@@ -257,20 +223,6 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
     };
   });
 
-  // 访客免费高速直链转化概览
-  const grantConds: unknown[] = [];
-  if (siteCond != null) grantConds.push(eq(freeQuotaGrants.site_id, siteCond));
-  if (sinceDate) grantConds.push(gte(freeQuotaGrants.created_at, sinceDate));
-  grantConds.push(lt(freeQuotaGrants.created_at, untilDate));
-  const [freeGrantRow] = db
-    .select({
-      grants: sql<number>`COUNT(DISTINCT ${freeQuotaGrants.ticket_id})`,
-      uniqueVisitors: sql<number>`COUNT(DISTINCT ${freeQuotaGrants.visitor_id_hash})`,
-    })
-    .from(freeQuotaGrants)
-    .where(whereOf(grantConds))
-    .all();
-
   const conversions = readConversionStats(db, range);
   return {
     scope: {
@@ -281,12 +233,9 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
       range: range.range,
     },
     conversions,
+    siteRanking: traffic.siteRanking,
     downloads: {
-      total: dlTotal?.count ?? 0,
-      completed: dlCompleted?.count ?? 0,
-      bytesSent: bytesRow?.sent ?? 0,
-      originBytes: bytesRow?.origin ?? 0,
-      cacheHitBytes: bytesRow?.cacheHit ?? 0,
+      ...traffic.downloads,
       uniqueVisitors: uvRow?.uv ?? 0,
     },
     outcomes,
@@ -294,8 +243,7 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
     redeem: { total: redeemRow?.total ?? 0, viaCode: redeemRow?.viaCode ?? 0 },
     redeemChannels,
     freeDirect: {
-      grants: freeGrantRow?.grants ?? 0,
-      uniqueVisitors: freeGrantRow?.uniqueVisitors ?? 0,
+      ...traffic.freeDirect,
       ...conversions.freeDirect,
     },
     deviceTypes,
@@ -315,7 +263,9 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
       viewable: adMap['viewable'] ?? 0,
       rendered: adMap['rendered'] ?? 0,
     },
-    redirectChannels,
+    redirects: traffic.redirects,
+    redeems: traffic.redeems,
+    redirectChannels: traffic.channels.map(({ channel, count }) => ({ channel, count })),
     cacheModes,
     hitRate: {
       total: hitRow?.total ?? 0,

@@ -67,8 +67,9 @@ func redactPath(p string) string {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
-	bytes  int64
+	status  int
+	bytes   int64
+	metrics *metrics
 }
 
 func (r *statusRecorder) Unwrap() http.ResponseWriter {
@@ -82,15 +83,32 @@ func (r *statusRecorder) WriteHeader(code int) {
 
 func (r *statusRecorder) Write(b []byte) (int, error) {
 	n, err := r.ResponseWriter.Write(b)
-	r.bytes += int64(n)
+	r.recordBytes(int64(n))
 	return n, err
 }
 
+func (r *statusRecorder) recordBytes(n int64) {
+	r.bytes += n
+	if r.metrics != nil {
+		r.metrics.clientBytes.Add(n)
+	}
+}
+
 func (r *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
-	if rf, ok := r.ResponseWriter.(io.ReaderFrom); ok {
-		n, err := rf.ReadFrom(src)
-		r.bytes += n
-		return n, err
+	// 长下载不能等请求结束再计数。分块转发，保留底层 ReaderFrom 的零拷贝能力。
+	if _, ok := r.ResponseWriter.(io.ReaderFrom); ok {
+		var total int64
+		for {
+			n, err := io.CopyN(r.ResponseWriter, src, 1<<20)
+			total += n
+			r.recordBytes(n)
+			if err == io.EOF {
+				return total, nil
+			}
+			if err != nil {
+				return total, err
+			}
+		}
 	}
 	return io.Copy(struct{ io.Writer }{r}, src)
 }
@@ -99,11 +117,8 @@ func (r *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
 func loggingMiddleware(next http.Handler, m *metrics, ipRes *clientIPResolver) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, metrics: m}
 		next.ServeHTTP(rec, r)
-		if m != nil {
-			m.clientBytes.Add(rec.bytes)
-		}
 
 		slog.Info("http_request",
 			"request_id", requestIDFrom(r.Context()),

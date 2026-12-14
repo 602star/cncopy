@@ -1,3 +1,4 @@
+import { gatewayAddress } from '@cncopy/services';
 import { eq, gatewayNodes } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { nodeUpdateSchema } from '@/lib/validation';
@@ -9,6 +10,8 @@ export const PATCH = defineIdApi({
   positive: true,
   body: nodeUpdateSchema,
   handler: async ({ db, ip }, id, d) => {
+    if (d.endpoint !== undefined && !gatewayAddress(d.endpoint))
+      return { kind: 'error', error: 'invalid_endpoint', status: 400 };
     const updated = await db
       .update(gatewayNodes)
       .set({

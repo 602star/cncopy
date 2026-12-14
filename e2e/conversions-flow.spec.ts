@@ -44,6 +44,7 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
     data: { site_id: site.id },
   });
   expect(binding.status()).toBe(200);
+  let panId: number | undefined;
   try {
     const contentUrl = `${ADMIN_BASE_URL}/api/sites/${site.id}/content`;
     const initial = await (await request.get(`${contentUrl}?mode=editor`, { headers })).json();
@@ -179,6 +180,7 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
     });
     expect(pan.status()).toBe(201);
     const distribution = await pan.json();
+    panId = distribution.id;
     const jump = await page
       .context()
       .request.get(`${web}/go/pan/${distribution.id}?ref=${slug}`, { maxRedirects: 0 });
@@ -201,14 +203,14 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
     // New analytics panels, site filter and custom dates are usable in the Admin.
     await pageWithAdminSession(page, request);
     await page.goto(`${ADMIN_BASE_URL}/stats`);
-    await page.getByRole('combobox').selectOption(String(site.id));
+    await page.getByRole('combobox', { name: '筛选站点' }).selectOption(String(site.id));
     await expect(page.getByRole('heading', { name: '教程转化漏斗' })).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: '下载转化验收教程' })).toBeVisible();
     await page.getByRole('button', { name: '自定义', exact: true }).click();
     await expect(page.getByLabel('开始日期（上海）')).toBeVisible();
     await expect(page.getByRole('button', { name: '导出 CSV' })).toBeEnabled();
     await page.screenshot({
-      path: 'test-results/conversions-stats.png',
+      path: test.info().outputPath('conversions-stats.png'),
       fullPage: true,
       animations: 'disabled',
     });
@@ -222,6 +224,7 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
       ).toBe(400);
     }
   } finally {
+    if (panId) await request.delete(`${ADMIN_BASE_URL}/api/pan-distributions/${panId}`, { headers });
     await request
       .patch(`${ADMIN_BASE_URL}/api/hosts/${previousHost.id}`, {
         headers,

@@ -1,18 +1,14 @@
-import { and, count, eq, gte, gt, or, sql } from '@cncopy/db';
+import { gatewaySnapshot } from '@cncopy/services';
+import { and, count, eq, gte, gt, or, sql, lt, inArray } from '@cncopy/db';
 import {
   projects,
   sites,
   releases,
   assetDistributions,
-  downloadEvents,
-  downloadTickets,
   redeemBatches,
   adEvents,
-  gatewayNodes,
-  gatewayMetrics,
 } from '@cncopy/db';
-import { readServiceUsage } from '@cncopy/observability';
-import { getPool } from './db';
+import { readTrafficStats } from './traffic-stats';
 import { parseStatsRange } from './stats-range';
 import type { ApiDb } from './api';
 
@@ -22,14 +18,24 @@ const AUTH_WARN_MS = 30 * 86400 * 1000;
 /**
  * 聚合后台仪表盘所需的全量概览数据（站点健康待办、今日下载/兑换/广告、网关节点与进程占用）。
  */
-export async function getDashboardOverview(db: ApiDb) {
-  const today = parseStatsRange(new URLSearchParams('range=today')).from!;
+export async function getDashboardOverview(db: ApiDb, now = new Date()) {
+  const range = parseStatsRange(new URLSearchParams('range=today'), now);
+  const today = range.from!;
 
   // ── 基础计数 ──
   const [projectCount, siteCount, releaseCount] = await Promise.all([
-    db.select({ n: count() }).from(projects).then((r) => r[0]?.n ?? 0),
-    db.select({ n: count() }).from(sites).then((r) => r[0]?.n ?? 0),
-    db.select({ n: count() }).from(releases).then((r) => r[0]?.n ?? 0),
+    db
+      .select({ n: count() })
+      .from(projects)
+      .then((r) => r[0]?.n ?? 0),
+    db
+      .select({ n: count() })
+      .from(sites)
+      .then((r) => r[0]?.n ?? 0),
+    db
+      .select({ n: count() })
+      .from(releases)
+      .then((r) => r[0]?.n ?? 0),
   ]);
 
   // ── 站点健康概览(per site，含待办巡检项) ──
@@ -54,7 +60,14 @@ export async function getDashboardOverview(db: ApiDb) {
     })
     .from(sites)
     .leftJoin(projects, eq(sites.project_id, projects.id))
-    .leftJoin(releases, eq(sites.project_id, projects.id))
+    .leftJoin(
+      releases,
+      and(
+        eq(sites.project_id, releases.project_id),
+        eq(releases.draft, false),
+        inArray(releases.status, ['ACTIVE', 'PRERELEASE']),
+      ),
+    )
     .groupBy(sites.id)
     .orderBy(sites.id);
 
@@ -67,7 +80,11 @@ export async function getDashboardOverview(db: ApiDb) {
         .where(
           and(
             eq(assetDistributions.type, 'PAN'),
-            or(eq(assetDistributions.status, 'READY'), eq(assetDistributions.status, 'AUTH_REQUIRED')),
+            sql`${assetDistributions.pan_health} IS NOT 'dead'`,
+            or(
+              eq(assetDistributions.status, 'READY'),
+              eq(assetDistributions.status, 'AUTH_REQUIRED'),
+            ),
           ),
         )
     )
@@ -75,7 +92,7 @@ export async function getDashboardOverview(db: ApiDb) {
       .filter((id): id is number => typeof id === 'number'),
   );
 
-  const nowMs = Date.now();
+  const nowMs = now.getTime();
   const siteHealth = siteRows.map((r) => {
     const sync_ok = r.sync_status !== 'error' && (r.consecutive_failures ?? 0) === 0;
     const has_releases = (r.release_count ?? 0) > 0;
@@ -147,107 +164,34 @@ export async function getDashboardOverview(db: ApiDb) {
       .then((r) => r[0]?.count ?? 0),
   ]);
 
-  // ── 今日下载统计 ──
-  const [todayDownloads, todayDownloadChannels, todayDownloadBySite] = await Promise.all([
-    db
-      .select({ n: count() })
-      .from(downloadEvents)
-      .where(gte(downloadEvents.created_at, today))
-      .then((r) => r[0]?.n ?? 0),
+  const traffic = db.transaction((tx) => readTrafficStats(tx, range));
+  const todayDownloadBySite = traffic.siteRanking
+    .filter((s) => s.total > 0)
+    .sort((a, b) => b.total - a.total || a.siteId - b.siteId)
+    .slice(0, 8)
+    .map((s) => ({
+      site_id: s.siteId,
+      domain: s.domain,
+      name_zh: s.nameZh,
+      brand_name: s.brandName,
+      n: s.total,
+    }));
+  const activeBatches = db.select({ n: count() }).from(redeemBatches).get()!.n;
 
-    db
-      .select({
-        channel: downloadEvents.channel,
-        n: count(),
-        total_bytes: sql<number>`COALESCE(SUM(${downloadEvents.bytes_sent}), 0)`,
-      })
-      .from(downloadEvents)
-      .where(gte(downloadEvents.created_at, today))
-      .groupBy(downloadEvents.channel),
-
-    db
-      .select({
-        site_id: downloadEvents.site_id,
-        domain: sites.domain,
-        name_zh: sites.name_zh,
-        brand_name: sites.brand_name,
-        n: count(),
-      })
-      .from(downloadEvents)
-      .leftJoin(sites, eq(downloadEvents.site_id, sites.id))
-      .where(gte(downloadEvents.created_at, today))
-      .groupBy(downloadEvents.site_id)
-      .orderBy(sql`${count()} DESC`)
-      .limit(8),
-  ]);
-
-  const todayDownloadBytes = todayDownloadChannels.reduce((sum, c) => sum + (c.total_bytes ?? 0), 0);
-
-  // ── 今日兑换统计 ──
-  const [todayRedeems, todayRedeemSuccess, todayRedeemFail, activeBatches] = await Promise.all([
-    db
-      .select({ n: count() })
-      .from(downloadTickets)
-      .where(gte(downloadTickets.created_at, today))
-      .then((r) => r[0]?.n ?? 0),
-
-    db
-      .select({ n: count() })
-      .from(downloadTickets)
-      .where(and(gte(downloadTickets.created_at, today), eq(downloadTickets.status, 'ACTIVE')))
-      .then((r) => r[0]?.n ?? 0),
-
-    db
-      .select({ n: count() })
-      .from(downloadTickets)
-      .where(
-        and(
-          gte(downloadTickets.created_at, today),
-          or(eq(downloadTickets.status, 'EXPIRED'), eq(downloadTickets.status, 'REVOKED')),
-        ),
-      )
-      .then((r) => r[0]?.n ?? 0),
-
-    db.select({ n: count() }).from(redeemBatches).then((r) => r[0]?.n ?? 0),
-  ]);
-
-  // ── 今日广告统计 ──
-  const [todayAdImpressions, todayAdClicks, todayAdViewable] = await Promise.all([
-    db
-      .select({ n: count() })
-      .from(adEvents)
-      .where(and(eq(adEvents.event_type, 'rendered'), gte(adEvents.created_at, today)))
-      .then((r) => r[0]?.n ?? 0),
-    db
-      .select({ n: count() })
-      .from(adEvents)
-      .where(and(eq(adEvents.event_type, 'click'), gte(adEvents.created_at, today)))
-      .then((r) => r[0]?.n ?? 0),
-    db
-      .select({ n: count() })
-      .from(adEvents)
-      .where(and(eq(adEvents.event_type, 'viewable'), gte(adEvents.created_at, today)))
-      .then((r) => r[0]?.n ?? 0),
-  ]);
+  const adCounts = db
+    .select({ type: adEvents.event_type, n: count() })
+    .from(adEvents)
+    .where(and(gte(adEvents.created_at, today), lt(adEvents.created_at, range.to)))
+    .groupBy(adEvents.event_type)
+    .all();
+  const ads = Object.fromEntries(adCounts.map(({ type, n }) => [type, n]));
+  const todayAdImpressions = ads.rendered ?? 0;
+  const todayAdClicks = ads.click ?? 0;
+  const todayAdViewable = ads.viewable ?? 0;
 
   // ── 网关节点状态 ──
-  const nodes = await db.select().from(gatewayNodes).orderBy(gatewayNodes.id);
-
-  const nodeMetrics = await Promise.all(
-    nodes.map(async (node) => {
-      const metrics = await db
-        .select()
-        .from(gatewayMetrics)
-        .where(eq(gatewayMetrics.node_id, node.node_id))
-        .orderBy(sql`${gatewayMetrics.reported_at} DESC`)
-        .limit(1);
-      return { node_id: node.node_id, metrics: metrics[0] ?? null };
-    }),
-  );
-
-  const nodeStatus = nodes.map((node) => {
-    const m = nodeMetrics.find((nm) => nm.node_id === node.node_id);
-    const metric = m?.metrics;
+  const nodeStatus = gatewaySnapshot(db, now).map((node) => {
+    const metric = node.latest;
     return {
       id: node.id,
       node_id: node.node_id,
@@ -256,7 +200,7 @@ export async function getDashboardOverview(db: ApiDb) {
       region: node.region,
       enabled: node.enabled,
       last_heartbeat: node.last_heartbeat_at,
-      healthy: metric?.healthy ?? null,
+      healthy: node.enabled ? node.health === 'ready' : null,
       disk_usage: metric?.disk_usage ?? null,
       bandwidth_usage: metric?.bandwidth_usage ?? null,
       cache_hit_ratio: metric?.cache_hit_ratio ?? null,
@@ -281,28 +225,28 @@ export async function getDashboardOverview(db: ApiDb) {
     },
     today: {
       downloads: {
-        total: todayDownloads,
-        by_channel: todayDownloadChannels,
+        total: traffic.downloads.total,
+        completed: traffic.downloads.completed,
+        full_transfers: traffic.downloads.fullTransfers,
+        by_channel: traffic.channels.map(({ channel, count, bytes }) => ({
+          channel,
+          n: count,
+          total_bytes: bytes,
+        })),
         by_site: todayDownloadBySite,
-        total_bytes: todayDownloadBytes,
+        total_bytes: traffic.downloads.bytesSent,
       },
-      redeems: {
-        total: todayRedeems,
-        success: todayRedeemSuccess,
-        failed: todayRedeemFail,
-        active_batches: activeBatches,
-      },
+      redirects: traffic.redirects,
+      free_grants: traffic.freeDirect.grants,
+      redeems: { ...traffic.redeems, active_batches: activeBatches },
       ads: {
         impressions: todayAdImpressions,
         clicks: todayAdClicks,
         viewable: todayAdViewable,
         ctr:
-          todayAdImpressions > 0
-            ? ((todayAdClicks / todayAdImpressions) * 100).toFixed(2)
-            : '0.00',
+          todayAdImpressions > 0 ? ((todayAdClicks / todayAdImpressions) * 100).toFixed(2) : '0.00',
       },
     },
     nodes: nodeStatus,
-    services: readServiceUsage(getPool()),
   };
 }

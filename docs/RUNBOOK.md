@@ -118,19 +118,26 @@
 - 处理:轮换后重启对应服务;`REDEEM_CODE_PEPPER` 轮换会使旧码失效(码以 HMAC 存储),
   需重新发码;`TICKET_SIGNING_SECRET` 轮换会使旧 Ticket 失效(10min TTL 内影响可控)。
 
-## 12. DB restore
+## 12. 完整备份与恢复
 
-- 备份:控制库(SQLite 在线快照,`deploy/scripts/backup.sh`)+ 中文内容 `content/sites`。
-  后台配置存储于控制库内,已由快照覆盖;`.env`(Secret)不落备份。
-- **定时快照(应用内)**:后台「设置 → 备份」开启后,维护任务(maintenance worker)按
-  `backup.interval_hours` 周期生成 SQLite 在线快照(存于控制库同目录 `backups/`,
-  文件名前缀 `cncopy-auto-`),并按 `backup.retention_days` 清理过期自动快照。
-  自动快照与手动/导入快照同目录,可在后台「运维」页统一查看/恢复;保留清理只针对
-  `cncopy-auto-` 前缀,不碰手动与导入快照。自动快照仅覆盖控制 DB,`content/sites` 与
-  `UPLOAD_ROOT` 仍需 shell 脚本备份(见上)。
-- 不备份:cache objects、partial、cache SQLite(均可重建)。
-- 恢复:`deploy/scripts/restore.sh <snapshot-dir>`(停写者 → 还原 DB 文件并清 `-wal`/`-shm`
-  → 恢复内容 → 重启写者);缓存自动回源重建。演练见 `verify:backup`。
+后台「运维」和「设置 → 定时备份」生成的在线快照只包含控制库。维护任务按 `backup.interval_hours` 执行，按 `backup.retention_days` 清理数据库同目录下 `backups/cncopy-auto-*`，不清理手动、导入或完整备份。
+
+完整备份在宿主机运行，需要 Python 3.9+ 和 sqlite3 标准库。脚本读取进程环境变量，相对路径基于仓库根目录。默认使用 `data/cncopy.db`、`content/sites`、`data/uploads` 和 `backups`。使用生产 Compose 时请按宿主机实际挂载路径设置，例如以下命令在仓库根目录执行。
+
+```bash
+export DATABASE_URL=file:./deploy/docker-compose/data/cncopy.db
+export CONTENT_SITES_DIR=./deploy/docker-compose/content/sites
+export UPLOAD_ROOT=./deploy/docker-compose/data/uploads
+export COMPOSE_FILE=./deploy/docker-compose/compose.prod.yml
+export BACKUP_DIR=/srv/cncopy-backups
+bash deploy/scripts/backup.sh
+```
+
+- 每个快照目录包含 SQLite 在线快照 `cncopy.db`、`content-sites.tar.gz`、`uploads.tar` 和 SHA256 清单 `manifest.json`。包含上传图片，跳过 `.tmp-*` 和缓存，不打包仓库的 `.env`。数据库可能含敏感配置，需限制访问并另存异机。配置外部定时任务运行脚本，默认保留最近 14 份和最近 4 个自然周各一份，可用 `KEEP_DAILY` 和 `KEEP_WEEKLY` 调整。
+- 快照按顺序读取数据库和文件。大量发布或批量上传时建议暂停内容写入。归档内的本地下载文件会按数据库引用核对项目、大小及已有 SHA256，校验失败不发布快照。
+- 恢复前确认目标路径和可用空间。运行 `bash deploy/scripts/restore.sh "$BACKUP_DIR/实际时间戳"`。脚本在临时目录校验清单、SQLite 完整性和上传文件，随后停止所选 Compose 项目正在运行的写入服务，整体替换对应目录和数据库，最后只启动先前运行的服务。未设置 `COMPOSE_FILE` 时使用 `deploy/docker-compose/compose.yml`。
+- 非 Compose 部署先手动停掉所有写入者和网关，使用 `RESTORE_OFFLINE=1 bash deploy/scripts/restore.sh <快照目录>`，确认成功后再启动。恢复会保留同目录下的 `.pre-restore.*` 副本，替换失败会尝试回滚。检查站点、图片与本地下载后再清理副本。旧版目录及单独 `.db` 不覆盖现有上传目录，缺少被引用文件时拒绝恢复。
+- 演练命令为 `python3 -B deploy/scripts/snapshot_test.py`，只使用临时文件和测试库。
 
 ## 13. 健康检查
 
@@ -156,11 +163,42 @@
 - **Alertmanager(V2)**:`deploy/monitoring/alertmanager.yml` 为通知路由模板,将上
   述 Prometheus 告警路由到通用 Webhook(替换 `<WEBHOOK_URL>`)。`docker-compose.monitoring.yml`
   已包含 alertmanager 服务;Prometheus 已通过 `alerting.alertmanagers` 指向它。
-- **应用内告警巡检(V2)**:admin 维护循环每轮检测「同步连续失败(≥3 次)/ 节点失联
-  (>10 分钟无心跳)/ 缓存盘 >90%」,命中且去抖(同内容 30 分钟)后通过后台
-  「设置 → 告警通知」配置的 Webhook 发送。支持钉钉 / 飞书 / 通用 Webhook,由
-  `lib/notify.ts` 格式化;开关与 URL 存于 `settings` 表(`alert.enabled` /
-  `alert.webhook_type` / `alert.webhook_url`)。
+### 告警中心
+
+在后台「系统 → 告警中心」查看平台巡检与 Alertmanager 事件。即使外发关闭或没有配置渠道，仍可查看当前故障和近 30 天最近恢复的 100 条记录。每个问题按独立标识跟踪，再次发生时更新原记录。
+
+| 巡检项 | 触发条件 |
+|---|---|
+| 下载失败率 | 单站近 15 分钟有效请求至少 20 次，排除用户中断和无结果记录。失败率达到 10% 警告，达到 30% 严重 |
+| 网关异常 | 启用的节点心跳超时、指标过期或健康检查失败。新节点保留 60 秒上报时间 |
+| 缓存盘 | 使用率达到 90% 警告，达到 95% 严重 |
+| 网盘 | 明确失效或管理员标记失效，停用后移出巡检 |
+| 项目同步 | 连续失败至少 3 次 |
+| 兑换码库存 | 批次总量至少 10 枚且可用比例低于 10% |
+
+「设置 → 告警通知」控制外发，支持 Webhook、SMTP 和 Bark。相同问题送达后 30 分钟内不重复提醒，升级为严重时立即通知。已通知的问题恢复后单独发送恢复消息。外发全部失败时，仍在触发的告警会在下次上报或巡检时重试。维护任务默认每 5 分钟运行，网盘巡检在告警计算前执行。
+
+### 多节点故障切换
+
+1. 每个节点配置唯一 `NODE_ID`，`NODE_ENDPOINT` 填写 Nginx 能访问的 HTTP 地址，如 `gateway-a:8080`。可留空并在后台设置地址。保持下载域名与 Host 透传，所有候选节点必须能读取同一份票据和对应文件。不要跨主机挂载 SQLite 数据库。
+2. 同机部署使用 `NODE_SELF_REPORT=true`。HTTP 上报时关闭同机直写，配置 Web 服务的 `METRICS_REPORT_URL`（路径为 `/api/router/metrics`）和双方一致的 `GATEWAY_INTERNAL_TOKEN`。指标上报不复制票据、控制库或文件。
+3. 在 Nginx 主机配置 `deploy/nginx/download-routed.conf.template` 和独立的 `gateway-upstream.conf`。确认 Python 3、curl 和 nginx 在执行路径中。每 30 秒运行一次 `bash deploy/scripts/router-update.sh http://web:3000/api/router /etc/nginx/conf.d/gateway-upstream.conf`，按实际部署替换地址和路径。默认单节点 `download.conf` 不会自动切换。模板仅连接 HTTP 节点，跳过 HTTPS 地址。
+4. 检查后台「节点」和 `GET /api/router`。节点健康以每个节点的最新上报为准。心跳或指标超过 60 秒、健康检查失败、排水期间或手动禁用时，节点不再进入下一轮配置。恢复后自动加入。切换适用于新请求和响应头发送前的失败，已传输的数据流无法迁移，需用原链接重试或续传。
+5. 网络错误、异常响应保留上一次配置，Nginx 校验或重载失败时恢复原文件。路由明确报告全离线时停止分配，Nginx 返回 502。用 `bash deploy/scripts/router-update.test.sh` 可离线验证配置生成和回滚。
+
+### 代理重试与带宽调度
+
+先执行 `pnpm --filter @cncopy/db migrate`，确认已包含迁移 0025。更新下载域名 Nginx 配置，以 `proxy_set_header X-Cncopy-Download-Id $request_id;` 覆盖外部同名头。再为每个网关设置 `GATEWAY_RETRY_PROXY_CIDRS` 并重启。只填写执行上述覆盖的直接代理地址，避免信任整个内网或客户端来源。默认为空，此时每次 GET 单独扣次。同一代理请求在 60 秒内用同一票据、Host 和 Range 切换网关只扣一次，包括最后一次额度。撤销、过期仍然生效。HEAD 不扣，用户重新发起请求会生成新编号。各进程须使用同一份本机 SQLite 控制库、相同票据密钥和独立的缓存目录。
+
+在「节点」填写各节点实际最大带宽（Mbps）。网关在传输过程中累计下行字节，路由按两次不同时间的上报差值计算使用率。首次采样、计数器回退或间隔超过 90 秒时显示未知。有效上报值优先。负载达到 60%、80%、95% 时调度权重分别降至原值的 75%、50%、10%，未知时按 50% 处理，四舍五入且最低为 1。后台配置的原权重保持不变。通过 `router-update.sh` 更新 Nginx 后才影响后续流量。
+
+### 缓存换版与预热
+
+下载、并发等待和预热使用相同的缓存检查。来源地址、文件名、所属版本、上游资产编号或大小改变时切换缓存键，摘要不匹配、文件缺失或截断会重新回源。旧键由过期和磁盘水位清理。可按 `asset:<ID>` 清除该资产的所有版本。若上游在所有元数据和摘要都没有变化的情况下替换内容，仍需等待过期或主动清除。
+
+在目标网关设置 `CACHE_PREWARM_ENABLED=true` 并重启该网关。默认关闭，开启会消耗额外回源流量和缓存盘空间。每 5 分钟在缓存清理后检查一次。仅处理活跃公开项目的 GitHub 稳定版，跳过本地上传、草稿和预发布。最近 24 小时至少有 3 张不同票据成功整文件下载的资产进入候选，同时为热门项目最近 24 小时发布的稳定版优先选择一个文件。
+
+每轮最多尝试 3 个文件，按声明大小合计不超过 256 MiB。已有有效缓存、正在下载或回源、CPU 降载、网关不可用或预计写入后磁盘达到 80% 时跳过。预热逐个执行，单文件最多 45 秒，使用现有来源限制、大小和摘要校验，不计下载请求或消耗票据。查看网关 `/metrics` 的 `prewarm_success_total`、`prewarm_errors_total` 与 `origin_bytes`。如需停止，关闭开关后重启网关，无需清空已有缓存。
 
 ### 15.1 web/admin 指标(新增)
 
@@ -304,8 +342,7 @@ web/admin 由 `packages/observability` 提供 Node 进程默认指标;gateway �
   - 每次上传/删除均写审计(`release.upload_asset` / `release.delete_asset`)。
 - **失败模式**:网关读不到 `UPLOAD_ROOT` 或文件缺失时返回 410(`LOCAL_FILE_MISSING`),
   不 panic、不影响其它资产;手动资产删除后,既有未过期 Ticket 再下载得到 410(资产已不存在)。
-- **备份**:`UPLOAD_ROOT` 下的文件**不在** SQLite 快照内,需与 `content/sites` 一样
-  单独备份;删除资产后无法从 DB 恢复文件。
+- 上传文件包含在第 12 节的完整备份中。仅恢复数据库快照无法找回丢失的文件。
 
 ## 18. 迁移文件（migrations/meta）提交约定
 

@@ -33,10 +33,11 @@ export function getPool(): Pool {
       // 惰性 import 业务模块，避免 db.ts ↔ events.ts/site-resolver.ts 顶层循环依赖。
       onSample: async () => {
         const { rateLimitKeyCount } = await import('./rate-limit');
+        const { adEventBufferDepth } = await import('./ad-events');
         const { eventBufferDepth } = await import('./events');
         const { getCacheSize } = await import('./site-resolver');
         setRateLimitKeys('web', rateLimitKeyCount());
-        setEventBufferDepth('web', eventBufferDepth());
+        setEventBufferDepth('web', eventBufferDepth() + adEventBufferDepth());
         setSiteCacheEntries('web', getCacheSize());
       },
     });

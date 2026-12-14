@@ -1,5 +1,7 @@
 'use client';
 
+import { rankSites, type Metric } from '@/lib/site-ranking';
+import SiteRanking from '@/components/SiteRanking';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
 import type { readStats } from '@/lib/stats';
 import { statsCsv } from '@/lib/stats-csv';
@@ -125,7 +127,12 @@ export default function StatsPage() {
   const [range, setRange] = useState('7d');
   const [siteId, setSiteId] = useState('');
   const [sites, setSites] = useState<SiteOption[]>([]);
-  const [data, setData] = useState<StatsData | null>(null);
+  const [rawData, setData] = useState<StatsData | null>(null);
+  const [metric, setMetric] = useState<Metric>('fullTransfers');
+  const data = useMemo(() => rawData && ({
+    ...rawData,
+    siteRanking: rankSites(rawData.siteRanking, metric),
+  }), [rawData, metric]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -263,7 +270,7 @@ export default function StatsPage() {
               value={range}
               onChange={setRange}
             />
-            <Select value={siteId} onChange={(e) => setSiteId(e.target.value)} options={[{ value: '', label: '全部站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain}` }))]} />
+            <Select aria-label="筛选站点" value={siteId} onChange={(e) => setSiteId(e.target.value)} options={[{ value: '', label: '全部站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain}` }))]} />
             <Button variant="secondary" disabled={loading || !data || !!error} onClick={() => data && exportCsv(data, sites)}>导出 CSV</Button>
           </>
         }
@@ -291,7 +298,8 @@ export default function StatsPage() {
             <Card><p className="text-sm text-[var(--color-muted-foreground)]">回源字节</p><p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">{formatBytes(data.downloads.originBytes)}</p></Card>
           </div>
 
-          <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">以下为请求级汇总，重试和 Range 会产生多个请求；独立来源 IP 不等同于独立用户，请求成功不等同于整文件已保存。</p>
+          <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">整文件传输成功 {data.downloads.fullTransfers} 次（单次请求完整发送，不含分段请求） · 外部跳转 {data.redirects} 次 · 免费领取 {data.freeDirect.grants} 次 · 兑换成功 {data.redeems.success} 次，失败 {data.redeems.failed} 次。重试和 Range 按请求分别统计，独立 IP 仅供估算访客量。</p>
+          <SiteRanking metric={metric} setMetric={setMetric} rows={data.siteRanking} onSelect={setSiteId} formatBytes={formatBytes} />
           {/* 趋势图 */}
           <Card className="mb-6">
             <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">每日下载请求趋势</h2>

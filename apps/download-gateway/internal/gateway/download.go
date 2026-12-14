@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -24,9 +26,19 @@ type resolvedDownload struct {
 	cacheKey string
 }
 
-// cacheKeyForAsset 生成缓存键:基于全局唯一的 release_assets.id。
-func cacheKeyForAsset(assetID int64) string {
-	return fmt.Sprintf("asset:%d", assetID)
+// 来源变化切换缓存空间。摘要单独校验，避免首次回填 SHA256 后再次回源。
+func cacheKeyForAsset(a *Asset) string {
+	identity := fmt.Sprintf("%d:%d:%d:%d:%s\x00%s", a.ProjectID, a.ReleaseID, a.GithubAssetID, a.Size, a.Name, a.BrowserDownloadURL)
+	return fmt.Sprintf("asset:%d:%x", a.ID, sha256.Sum256([]byte(identity)))
+}
+
+func usableCache(obj *CacheObject, a *Asset) bool {
+	if obj.Status != contract.CacheStatusReady || !time.Now().Before(obj.ExpiresAt) ||
+		(a.Size > 0 && obj.Size != a.Size) || obj.Digest == nil || verifyDigest(a.Digest, *obj.Digest) != nil {
+		return false
+	}
+	info, err := os.Stat(obj.Path)
+	return err == nil && info.Mode().IsRegular() && info.Size() == obj.Size
 }
 
 // handleDownload 处理 GET/HEAD /d/{ticket}(§22.2/§22.3/§22.4)。
@@ -61,7 +73,8 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rd, err := s.resolveDownload(r.Context(), requestHost(r), token)
+	key := s.proxyChargeKey(r, token)
+	rd, err := s.resolveDownload(r.Context(), requestHost(r), token, key != "")
 	if err != nil {
 		var he *httpError
 		if errors.As(err, &he) {
@@ -74,10 +87,9 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 请求额度原子扣减(§8.4):仅真实下载 GET 计入;HEAD 探测不扣。
-	// resolveDownload 已通过 MaxRequests>0 校验,此处再原子扣减,并发安全;
-	// 扣尽即失效。ticketDB 为 nil(测试/最小 server)时 consumeRequest 内部降级放行。
+	// 可信代理重试必须在此验证扣次记录，其他请求照常扣减。
 	if r.Method == http.MethodGet {
-		if err := s.consumeRequest(r.Context(), rd.ticket); err != nil {
+		if err := s.consumeRequest(r.Context(), rd.ticket, key); err != nil {
 			if errors.Is(err, errTicketExhausted) {
 				writeError(w, http.StatusForbidden, "TICKET_EXHAUSTED", "ticket request quota exhausted")
 			} else {
@@ -143,7 +155,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	// 缓存 HIT 判定(§22.5):READY && 文件存在 && 未过期。
 	obj, err := s.cache.Get(r.Context(), rd.cacheKey)
-	if err == nil && obj.Status == contract.CacheStatusReady && !time.Now().After(obj.ExpiresAt) && fileExists(obj.Path) {
+	if err == nil && usableCache(obj, rd.asset) {
 		res.cacheMode = "HIT"
 		res.outcome = "success"
 		s.serveHit(w, r, rd, obj)
@@ -189,7 +201,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolveDownload 执行完整校验链,返回下载上下文。
-func (s *server) resolveDownload(ctx context.Context, host, token string) (*resolvedDownload, error) {
+func (s *server) resolveDownload(ctx context.Context, host, token string, retry bool) (*resolvedDownload, error) {
 	hash := hashTicketToken(s.cfg.TicketSigningSecret, token)
 	tk, err := s.repo.FindTicketByTokenHash(ctx, hash)
 	if err != nil {
@@ -199,7 +211,7 @@ func (s *server) resolveDownload(ctx context.Context, host, token string) (*reso
 		return nil, err
 	}
 
-	if err := validateTicket(tk, time.Now()); err != nil {
+	if err := validateTicket(tk, time.Now()); err != nil && !(retry && (err == errTicketConsumed || err == errTicketExhausted)) {
 		return nil, ticketHTTPError(err)
 	}
 
@@ -243,7 +255,7 @@ func (s *server) resolveDownload(ctx context.Context, host, token string) (*reso
 		ticket:   tk,
 		asset:    asset,
 		site:     site,
-		cacheKey: cacheKeyForAsset(asset.ID),
+		cacheKey: cacheKeyForAsset(asset),
 	}, nil
 }
 

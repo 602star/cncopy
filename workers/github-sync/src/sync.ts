@@ -274,13 +274,15 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
           writes++;
         } else {
           assetId = existingAsset.id;
+          // 上游没有提供摘要时，保留网关为同一个文件回填的 SHA256。
+          const sameFile =
+            existingAsset.release_id === releaseId &&
+            existingAsset.name === a.name &&
+            existingAsset.size === a.size &&
+            existingAsset.browser_download_url === a.browser_download_url;
+          const digest = a.digest ?? (sameFile ? existingAsset.digest : null);
           const changed =
-            existingAsset.release_id !== releaseId ||
-            existingAsset.name !== a.name ||
-            existingAsset.size !== a.size ||
-            existingAsset.content_type !== a.content_type ||
-            existingAsset.digest !== a.digest ||
-            existingAsset.browser_download_url !== a.browser_download_url;
+            !sameFile || existingAsset.content_type !== a.content_type || existingAsset.digest !== digest;
           if (changed) {
             await db
               .update(releaseAssets)
@@ -289,7 +291,7 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
                 name: a.name,
                 size: a.size,
                 content_type: a.content_type,
-                digest: a.digest,
+                digest,
                 browser_download_url: a.browser_download_url,
                 updated_at: new Date(),
               })

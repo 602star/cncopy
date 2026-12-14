@@ -21,7 +21,9 @@ func (s *server) maintenanceLoop(ctx context.Context) {
 		case <-ticker.C:
 			if err := s.runMaintenance(ctx); err != nil {
 				slog.Warn("maintenance_error", "error", err.Error())
+				continue
 			}
+			s.runPrewarm(ctx)
 		}
 	}
 }

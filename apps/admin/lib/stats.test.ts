@@ -1,3 +1,4 @@
+import { getDashboardOverview } from './dashboard';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,6 +19,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseStatsRange, StatsRangeError } from './stats-range';
 import { readStats } from './stats';
+import { rankSites } from './site-ranking';
 import { statsCsv } from './stats-csv';
 
 const now = new Date('2026-12-12T12:00:00Z');
@@ -288,6 +290,122 @@ test('redemption channel metrics use the selected issuance cohort and cannot inc
     assert.equal(channel.redeemedCodes, 1);
     assert.equal(channel.totalUses, 1);
     assert.equal(channel.avgBytesPerRedeemed, 100);
+  } finally {
+    pool.close();
+  }
+});
+
+test('site health only counts visible releases of each site’s project', async () => {
+  const { db, pool } = fixture();
+  try {
+    db.insert(projects).values({ id: 2, key: 'empty', name: 'Empty' }).run();
+    db.insert(sites).values({ id: 3, project_id: 2, domain: 'three.test' }).run();
+    db.insert(releases)
+      .values([
+        { project_id: 1, tag: 'beta', status: 'PRERELEASE', prerelease: true },
+        { project_id: 2, tag: 'draft', draft: true },
+        { project_id: 2, tag: 'gone', status: 'REMOVED' },
+      ])
+      .run();
+    const dashboard = await getDashboardOverview(db, now);
+    assert.deepEqual(
+      dashboard.site_health.map((s) => s.release_count),
+      [2, 2, 0],
+    );
+    assert.ok(dashboard.site_health[2]?.issues.some((i) => i.label === '暂无发布'));
+  } finally {
+    pool.close();
+  }
+});
+
+test('dashboard, stats and CSV distinguish traffic, redemptions and complete transfers', async () => {
+  const { db, pool, ticket, grant } = fixture();
+  try {
+    const at = new Date((start + 100) * 1000);
+    const t = start + 10;
+    ticket.run(1, 'free', 1, null, t, t + 500);
+    grant.run(1, 1, 'visitor', 'ip', t);
+    pool.exec(`INSERT INTO download_events(site_id,channel,created_at) VALUES
+      (1,'redeem_fail:invalid',${t}), (1,'free_direct',${t}), (1,'free_direct_fail:quota',${t}),
+      (1,'github',${t}), (1,'pan:ali',${t}), (1,'github',${start - 1}), (1,'github',${start + 100})`);
+    const first = (await getDashboardOverview(db, at)).today;
+    assert.equal(first.downloads.total, 0);
+    assert.equal(readStats(db, selected()).siteRanking[0]?.successRate, null);
+    assert.equal(first.redeems.success, 0);
+    assert.equal(first.redeems.failed, 1);
+    assert.equal(first.free_grants, 1);
+    assert.equal(first.redirects, 2);
+    db.insert(redeemCodes).values({ id: 1, site_id: 1, code_hash: 'h', code_prefix: 'P' }).run();
+    ticket.run(2, 'expired', 1, null, t, t + 1);
+    pool.exec(`UPDATE download_tickets SET code_id=1, status='EXPIRED' WHERE id=2;
+      INSERT INTO download_sessions(site_id,asset_id,request_count,range_count,bytes_sent,outcome,started_at,created_at)
+      VALUES (1,1,1,0,100,'success',${t},${t}), (1,1,1,1,100,'success',${t},${t}),
+      (1,1,1,0,0,'success',${t},${t}), (2,1,1,0,10,'CLIENT_ABORT',${t},${t})`);
+    const today = (await getDashboardOverview(db, at)).today;
+    const data = readStats(db, parseStatsRange(new URLSearchParams('range=today'), at));
+    assert.equal(today.downloads.total, 4);
+    assert.equal(today.downloads.total, data.downloads.total);
+    assert.equal(today.downloads.completed, 3);
+    assert.equal(today.downloads.full_transfers, 1);
+    assert.equal(today.downloads.total_bytes, 210);
+    assert.deepEqual(
+      today.downloads.by_site.map((s) => s.n),
+      [3, 1],
+    );
+    assert.deepEqual(data.redeems, { success: 1, failed: 1, total: 2 });
+    assert.equal(today.redeems.success, data.redeems.success);
+    assert.deepEqual(
+      data.siteRanking.map((r) => [
+        r.domain,
+        r.total,
+        r.fullTransfers,
+        r.successRate,
+        r.redirects,
+        r.redeems,
+        r.bytesSent,
+      ]),
+      [
+        ['one.test', 3, 1, 1, 2, 1, 200],
+        ['two.test', 1, 0, 0, 0, 0, 10],
+      ],
+    );
+    assert.ok(statsCsv(data, '全部').includes('整文件传输成功,1'));
+    pool.exec(`INSERT INTO download_events(site_id,channel,created_at) VALUES
+      (2,'github',${t}), (2,'github',${t}), (2,'pan',${t})`);
+    const all = readStats(db, parseStatsRange(new URLSearchParams('range=today'), at));
+    const sorted = rankSites(all.siteRanking, 'redirects');
+    assert.equal(sorted[0]?.domain, 'two.test');
+    assert.equal(all.siteRanking[0]?.domain, 'one.test');
+    const csv = statsCsv({ ...all, siteRanking: sorted }, '全部');
+    assert.ok(csv.includes('1,2,two.test,1,0,0.0%,0,3,0,10'));
+    assert.ok(csv.includes('2,1,one.test,3,3,100.0%,1,2,1,200'));
+    const other = readStats(db, { ...selected(), siteId: 2 });
+    assert.equal(other.redeems.total + other.freeDirect.grants, 0);
+    assert.deepEqual(other.siteRanking, [sorted[0]]);
+    assert.ok(!statsCsv(other, 'two.test').includes('one.test'));
+  } finally {
+    pool.close();
+  }
+});
+
+test('channel report uses indexed ticket lookups on a large issuance cohort', () => {
+  const { db, pool } = fixture();
+  try {
+    pool.exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<3000)
+      INSERT INTO redeem_codes(id,site_id,code_hash,code_prefix,valid_from,created_at)
+      SELECT n,1,'hash'||n,'p',1,${start} FROM seq;
+      WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<12000)
+      INSERT INTO download_tickets(token_hash,code_id,site_id,asset_id,expires_at,created_at)
+      SELECT 'tick'||n,1+(n%3000),1,1,${end},${start} FROM seq;`);
+    const plan = pool
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT count(*) FROM download_tickets WHERE code_id=? AND created_at<?',
+      )
+      .all(1, end);
+    assert.match(JSON.stringify(plan), /SEARCH .*download_tickets_code_created_site_idx/);
+    const row = readStats(db, { ...selected(), siteId: null }).redeemChannels[0]!;
+    assert.equal(row.redeemedCodes, 3000);
+    assert.equal(row.totalUses, 12000);
   } finally {
     pool.close();
   }

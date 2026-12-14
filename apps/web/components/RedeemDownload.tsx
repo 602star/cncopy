@@ -5,6 +5,7 @@ import type { PublicFreeDirectConfig } from '@cncopy/services';
 import { showToast } from '@cncopy/ui';
 import { getBrowserFingerprint } from '../lib/fingerprint';
 import { readDownloadSession, storeDownloadSession, issuanceKey, clearIssuanceKeys } from '../lib/download-session';
+import DownloadFallback, { type TransferStatus } from './DownloadFallback';
 import TurnstileWidget from './TurnstileWidget';
 import { CheckCircleIcon } from './icons';
 
@@ -106,13 +107,14 @@ export default function RedeemDownload({
   const [retryAfter, setRetryAfter] = useState<number | null>(null);
   // 直链「下载文件」点击后的首字节反馈态：覆盖「新标签页打开 → 网关回源 → 首个字节」这段无反馈等待。
   const [downloadStarting, setDownloadStarting] = useState(false);
-  const [transfer, setTransfer] = useState<{ state: string; outcome: string | null; is_range: boolean } | null>(null);
+  const [transfer, setTransfer] = useState<TransferStatus | null>(null);
   const [ticketInvalid, setTicketInvalid] = useState<string | null>(null);
   const [restoreNonce, setRestoreNonce] = useState(0);
   const [restoring, setRestoring] = useState(false);
   const [polling, setPolling] = useState(false);
   const [pollSince, setPollSince] = useState(0);
   const lastAttempt = useRef<string | null>(null);
+  const clickedDownload = useRef(false);
   const pollBaseline = useRef<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -121,7 +123,7 @@ export default function RedeemDownload({
       body: JSON.stringify({ ticket: value, asset_id: assetId }), cache: 'no-store', signal: AbortSignal.timeout(8000) });
     const status = await res.json();
     if (!res.ok) throw new Error(status.error ?? 'STATUS_UNAVAILABLE');
-    return status as { valid: boolean; reason: string | null; expires_at: string; remaining_requests: number;
+    return status as TransferStatus & { valid: boolean; reason: string | null; expires_at: string; remaining_requests: number;
       state: string; outcome: string | null; is_range: boolean; attempt_id: string | null; attempt_updated_at: string | null };
   }
   useEffect(() => {
@@ -156,8 +158,12 @@ export default function RedeemDownload({
         setMaxRequests(status.remaining_requests);
         setTicketInvalid(status.valid ? null : status.reason);
         const freshAttempt = status.attempt_id !== pollBaseline.current && status.attempt_updated_at && Date.parse(status.attempt_updated_at) >= pollSince - 1000;
-        if (freshAttempt) { setTransfer(status); lastAttempt.current = status.attempt_id; }
+        if (freshAttempt) {
+          setTransfer({ ...status, freshClick: clickedDownload.current });
+          lastAttempt.current = status.attempt_id;
+        }
         if (freshAttempt && ['ended', 'failed', 'unknown'].includes(status.state)) {
+          clickedDownload.current = false;
           setPolling(false); setDownloadStarting(false);
         } else if (Date.now() - pollSince > 20000 && (!freshAttempt || status.state === 'ready')) {
           setTransfer({ state: 'unknown', outcome: null, is_range: false });
@@ -411,6 +417,7 @@ export default function RedeemDownload({
               rel="noreferrer noopener"
               aria-disabled={downloadStarting}
               onClick={() => {
+                clickedDownload.current = true;
                 pollBaseline.current = lastAttempt.current;
                 setDownloadStarting(true); setPollSince(Date.now()); setPolling(true);
                 setTransfer({ state: 'preparing', outcome: null, is_range: false });
@@ -453,6 +460,9 @@ export default function RedeemDownload({
           transfer.state === 'failed' ? downloadFailureMessage(transfer.outcome) :
           transfer.state === 'unknown' ? '暂时无法确认传输状态，请查看浏览器下载列表；也可重试或使用备用渠道' : '下载链接已就绪'
         }</p>}
+        {transfer && (transfer.state === 'failed' || transfer.state === 'unknown') && (
+          <DownloadFallback key={transfer.attempt_id} transfer={transfer} sourceRef={sourceRef} />
+        )}
         <p className="mt-2.5 text-xs text-[var(--color-muted-foreground)]">
           重试此链接不会重新领取额度，下载请求仍计入链接的可用次数。重新获取可能消耗一次领取额度。也可使用此文件提供的官方渠道或页面中的网盘渠道。
         </p>

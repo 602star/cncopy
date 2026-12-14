@@ -11,18 +11,17 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
-
-	"github.com/cncopy/download-gateway/internal/contract"
 )
 
 // serveMiss 处理缓存 MISS(§22.6/§22.9):singleflight + 回源 streaming tee。
 //
 // 顺序契约(重构时不得打破):
-//   owner 的 fetchOrigin 内,commitFetch 成功(含 cache.db MarkReady 置 READY)
-//   必定发生在 serveMiss 的 `defer s.flight.release(entry)` 之前——因为 release 在
-//   fetchOrigin 返回后执行,而 fetchOrigin 仅在 commitFetch 返回 nil 后正常返回。
-//   这保证 waiter 被 entry.done 唤醒后,二次 s.cache.Get 能读到 READY 对象并 serveHit。
-//   若未来把 MarkReady 挪到 release 之后,waiter 将读到 NOT_FOUND/STALE 而误返 503。
+//
+//	owner 的 fetchOrigin 内,commitFetch 成功(含 cache.db MarkReady 置 READY)
+//	必定发生在 serveMiss 的 `defer s.flight.release(entry)` 之前——因为 release 在
+//	fetchOrigin 返回后执行,而 fetchOrigin 仅在 commitFetch 返回 nil 后正常返回。
+//	这保证 waiter 被 entry.done 唤醒后,二次 s.cache.Get 能读到 READY 对象并 serveHit。
+//	若未来把 MarkReady 挪到 release 之后,waiter 将读到 NOT_FOUND/STALE 而误返 503。
 func (s *server) serveMiss(w http.ResponseWriter, r *http.Request, rd *resolvedDownload) {
 	ctx := r.Context()
 
@@ -39,8 +38,13 @@ func (s *server) serveMiss(w http.ResponseWriter, r *http.Request, rd *resolvedD
 	select {
 	case <-entry.done:
 		obj, err := s.cache.Get(ctx, rd.cacheKey)
-			if err == nil && obj.Status == contract.CacheStatusReady && !time.Now().After(obj.ExpiresAt) && fileExists(obj.Path) {
+		if err == nil && usableCache(obj, rd.asset) {
 			s.serveHit(w, r, rd, obj)
+			return
+		}
+		// 后台预热失败时仍允许用户用当前请求正常回源，无需再扣一次票据。
+		if (entry.prewarm || err == nil) && ctx.Err() == nil {
+			s.serveMiss(w, r, rd)
 			return
 		}
 		writeError(w, http.StatusServiceUnavailable, "CACHE_PREPARING", "upstream fetch failed")
@@ -158,6 +162,7 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 		if n > 0 {
 			total += int64(n)
 			if _, werr := partial.Write(buf[:n]); werr != nil {
+				setOutcome(ctx, "INTERNAL")
 				slog.Error("partial_write_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", werr.Error())
 				return
 			}
@@ -180,6 +185,7 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 			break
 		}
 		if readErr != nil {
+			setOutcome(ctx, "UPSTREAM_ERROR")
 			slog.Error("upstream_read_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", readErr.Error())
 			return
 		}
@@ -188,10 +194,12 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 	// 落盘:fsync + 关闭 partial 句柄,再原子 rename(Windows 上重命名前必须关闭句柄)。
 	digestHex := hex.EncodeToString(hasher.Sum(nil))
 	if err := partial.Sync(); err != nil {
+		setOutcome(ctx, "INTERNAL")
 		slog.Error("partial_sync_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
 		return
 	}
 	if err := partial.Close(); err != nil {
+		setOutcome(ctx, "INTERNAL")
 		slog.Error("partial_close_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
 		return
 	}

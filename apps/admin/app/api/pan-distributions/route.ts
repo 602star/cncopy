@@ -27,6 +27,8 @@ export const GET = defineApi({
         access_code: assetDistributions.access_code,
         status: assetDistributions.status,
         sort_order: assetDistributions.sort_order,
+        pan_health: assetDistributions.pan_health,
+        verified_at: assetDistributions.verified_at,
         project_name: projects.name,
       })
       .from(assetDistributions)
@@ -56,6 +58,7 @@ export const POST = defineApi({
       provider?: unknown;
       url?: unknown;
       access_code?: unknown;
+      sort_order?: unknown;
     } | null;
 
     const projectId = Number(body?.project_id);
@@ -76,6 +79,11 @@ export const POST = defineApi({
 
     if (url && !isSafeHttpUrl(url)) {
       return err('validation_failed', 400, { message: '网盘链接不合法（仅支持 http/https）' });
+    }
+
+    const order = body?.sort_order ?? 0;
+    if (typeof order !== 'number' || !Number.isInteger(order) || order < 0 || order > 9999) {
+      return err('validation_failed', 400, { message: '优先级应为 0 到 9999 的整数' });
     }
 
     // 有链接 → READY；否则 PENDING。
@@ -109,7 +117,7 @@ export const POST = defineApi({
         url,
         access_code: accessCode,
         status: status as DistributionStatus,
-        sort_order: 0,
+        sort_order: order,
       })
       .returning();
 

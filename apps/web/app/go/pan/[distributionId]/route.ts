@@ -6,7 +6,10 @@ import { recordRedirectEvent } from '@/lib/events';
 
 export const runtime = 'nodejs';
 
-const NOINDEX = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
+const NOINDEX = {
+  'Cache-Control': 'private, no-store',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+};
 
 /**
  * 网盘(PAN)渠道跳转(依据 V1_IMPLEMENTATION_PLAN.md §20.2)。
@@ -34,7 +37,23 @@ export async function GET(
     return new NextResponse('not found', { status: 404, headers: NOINDEX });
   }
 
-  recordRedirectEvent({ siteId: site.id, assetId: resolved.assetId, channel: 'pan', provider: resolved.provider, request, ref: guideRef(new URL(request.url).searchParams.get('ref')) ?? undefined });
+  const ref = guideRef(new URL(request.url).searchParams.get('ref')) ?? undefined;
+  if (resolved.confirmId) {
+    const query = new URLSearchParams({ pan: String(resolved.confirmId) });
+    if (ref) query.set('ref', ref);
+    return new NextResponse(null, {
+      status: 302,
+      headers: { ...NOINDEX, Location: `/download?${query}#pan-downloads` },
+    });
+  }
+  recordRedirectEvent({
+    siteId: site.id,
+    assetId: resolved.assetId,
+    channel: 'pan',
+    provider: resolved.provider,
+    request,
+    ref,
+  });
 
   return NextResponse.redirect(resolved.url, { status: 302, headers: NOINDEX });
 }

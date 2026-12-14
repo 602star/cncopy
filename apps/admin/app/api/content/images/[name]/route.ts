@@ -1,3 +1,4 @@
+import { resolveUploadRoot } from '@/lib/blob-store';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
@@ -21,10 +22,16 @@ export async function GET(
   if (!match) {
     return new NextResponse('not found', { status: 404 });
   }
-  const uploadRoot = (process.env.UPLOAD_ROOT ?? './data/uploads').trim();
-  const target = path.resolve(uploadRoot, 'content-images', name);
+  const root = resolveUploadRoot();
+  // 旧版按 admin 进程的工作目录解析相对路径。
+  const legacy = path.resolve(process.env.UPLOAD_ROOT?.trim() || './data/uploads');
   try {
-    const data = await readFile(target);
+    const data = await readFile(path.join(root, 'content-images', name)).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' || root === legacy) throw error;
+        return readFile(path.join(legacy, 'content-images', name));
+      },
+    );
     return new NextResponse(data, {
       status: 200,
       headers: {

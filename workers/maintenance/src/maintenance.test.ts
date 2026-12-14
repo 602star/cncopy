@@ -25,6 +25,7 @@ import {
   pruneAutoBackups,
   backupsDir,
   pruneAdminSessions,
+  pruneDownloadRecovery,
   AUTO_BACKUP_PREFIX,
 } from './maintenance';
 
@@ -38,7 +39,9 @@ function createTestDb() {
 
 async function ensureTables(pool: ReturnType<typeof createPool>) {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS asset_distributions (id INTEGER PRIMARY KEY, project_id INTEGER, asset_id INTEGER, type TEXT, provider TEXT, url TEXT, access_code TEXT, status TEXT, sort_order INTEGER, operator_note TEXT, pan_health TEXT, verified_at INTEGER, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS conversion_visits (id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL, visitor_hash TEXT NOT NULL, guide_slug TEXT NOT NULL, guide_title TEXT NOT NULL, viewed_at INTEGER NOT NULL, clicked_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS download_request_charges (request_hash TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS ticket_issue_replays (key_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL, response_ciphertext TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS download_attempts (id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, state TEXT NOT NULL, is_range INTEGER NOT NULL DEFAULT 0, bytes_sent INTEGER NOT NULL DEFAULT 0, outcome TEXT, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS projects (
@@ -53,7 +56,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     )`,
     `CREATE TABLE IF NOT EXISTS sites (
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id),
-      slug TEXT, name_zh TEXT, brand_name TEXT, locale TEXT NOT NULL DEFAULT 'zh-CN',
+      domain TEXT DEFAULT 'demo.test',slug TEXT, name_zh TEXT, brand_name TEXT, locale TEXT NOT NULL DEFAULT 'zh-CN',
       theme_json TEXT DEFAULT '{}', seo_json TEXT DEFAULT '{}', analytics_json TEXT DEFAULT '{}',
       status TEXT NOT NULL DEFAULT 'ACTIVE',
       created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch())
@@ -106,6 +109,10 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       entity_type TEXT NOT NULL, entity_id INTEGER, before TEXT, after TEXT, ip_hash TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch())
     )`,
+    `CREATE TABLE IF NOT EXISTS obs_alert_states (
+        fingerprint TEXT PRIMARY KEY, status TEXT, severity TEXT, summary TEXT, messages_json TEXT,
+        first_fired_at INTEGER,last_fired_at INTEGER,last_notified_at INTEGER,resolved_at INTEGER,dedupe_count INTEGER,updated_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS redeem_batches (id INTEGER PRIMARY KEY, name TEXT, sales_channel TEXT, quantity INTEGER)`,
     `CREATE TABLE IF NOT EXISTS gateway_nodes (
       id INTEGER PRIMARY KEY AUTOINCREMENT, node_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       endpoint TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'default',
@@ -118,7 +125,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       bytes_sent INTEGER NOT NULL DEFAULT 0, bytes_origin INTEGER NOT NULL DEFAULT 0,
       active_connections INTEGER NOT NULL DEFAULT 0, cache_hit_ratio REAL NOT NULL DEFAULT 0,
       bandwidth_usage REAL NOT NULL DEFAULT 0, disk_usage REAL NOT NULL DEFAULT 0,
-      reported_at INTEGER NOT NULL DEFAULT (unixepoch())
+      cpu_percent REAL,memory_bytes INTEGER,healthy INTEGER NOT NULL DEFAULT 1,reported_at INTEGER NOT NULL DEFAULT (unixepoch())
     )`,
     `CREATE TABLE IF NOT EXISTS download_sessions (
       id INTEGER PRIMARY KEY AUTOINCREMENT, site_id INTEGER NOT NULL REFERENCES sites(id),
@@ -343,7 +350,9 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 14);
+    assert.equal(report.results.length, 15);
+    assert.equal(report.results.find(r=>r.task==='check-alerts')?.status,'ok');
+    assert.equal(report.results.find(r => r.task === 'check-pan-health')?.status, 'ok');
     for (const r of report.results) {
       assert.ok(r.status === 'ok' || r.status === 'error');
     }
@@ -498,4 +507,20 @@ describe('runBackupTask', () => {
     assert.equal(r.status, 'ok');
     assert.match(r.message, /not due yet/);
   });
+});
+
+it('只清理已过期的代理扣次记录', async () => {
+  const { pool, db } = createTestDb();
+  try {
+    await ensureTables(pool);
+    pool.exec("INSERT INTO download_request_charges VALUES ('expired',1,0), ('active',1,unixepoch()+60)");
+    const result = await pruneDownloadRecovery(db);
+    assert.equal(result.status, 'ok', result.message);
+    assert.equal(result.count, 1);
+    assert.deepEqual(pool.prepare('SELECT request_hash FROM download_request_charges').all(), [
+      { request_hash: 'active' },
+    ]);
+  } finally {
+    pool.close();
+  }
 });

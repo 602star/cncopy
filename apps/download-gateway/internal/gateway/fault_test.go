@@ -154,7 +154,7 @@ func TestCacheRebuildAfterDelete(t *testing.T) {
 	}
 
 	// 删除缓存对象文件。
-	obj, err := s.cache.Get(context.Background(), cacheKeyForAsset(1))
+	obj, err := s.cache.Get(context.Background(), testCacheKey(t, s))
 	if err != nil || obj == nil {
 		t.Fatalf("expected READY cache object, err=%v obj=%v", err, obj)
 	}

@@ -1,4 +1,5 @@
-import { desc, eq, gatewayMetrics, gatewayNodes } from '@cncopy/db';
+import { gatewayAddress, gatewaySnapshot } from '@cncopy/services';
+import { gatewayNodes } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { nodeCreateSchema } from '@/lib/validation';
 import { created, defineApi, ok } from '@/lib/api';
@@ -7,21 +8,7 @@ export const runtime = 'nodejs';
 
 export const GET = defineApi({
   handler: async ({ db }) => {
-    const list = await db.select().from(gatewayNodes).orderBy(gatewayNodes.id);
-
-    // 附带每个节点最新一条指标(N+1,节点数很小)。
-    const nodes = await Promise.all(
-      list.map(async (n) => {
-        const [latest] = await db
-          .select()
-          .from(gatewayMetrics)
-          .where(eq(gatewayMetrics.node_id, n.node_id))
-          .orderBy(desc(gatewayMetrics.reported_at))
-          .limit(1);
-        return { ...n, latest: latest ?? null };
-      }),
-    );
-
+    const nodes = gatewaySnapshot(db);
     return ok({ nodes });
   },
 });
@@ -29,6 +16,8 @@ export const GET = defineApi({
 export const POST = defineApi({
   body: nodeCreateSchema,
   handler: async ({ db, ip }, d) => {
+    if (!gatewayAddress(d.endpoint))
+      return { kind: 'error', error: 'invalid_endpoint', status: 400 };
     const inserted = await db
       .insert(gatewayNodes)
       .values({

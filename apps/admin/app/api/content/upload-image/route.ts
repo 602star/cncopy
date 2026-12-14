@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { resolveUploadRoot } from '@/lib/blob-store';
+import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { defineApi, err, ok } from '@/lib/api';
 
@@ -13,11 +14,6 @@ const MIME_TO_EXT: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
 };
-
-function imageRoot(): string {
-  const uploadRoot = (process.env.UPLOAD_ROOT ?? './data/uploads').trim();
-  return path.resolve(uploadRoot, 'content-images');
-}
 
 /**
  * POST /api/content/upload-image — 后台 Markdown 编辑器本地图片上传（PNG/JPEG/WEBP/GIF，最大 5MB）。
@@ -38,12 +34,18 @@ export const POST = defineApi({
       return err('file_too_large', 413, { message: '图片大小需在 5 MB 以内' });
     }
 
-    const dir = imageRoot();
+    const dir = path.join(resolveUploadRoot(), 'content-images');
     mkdirSync(dir, { recursive: true });
     const filename = `${crypto.randomUUID()}.${ext}`;
     const target = path.join(dir, filename);
     const buf = Buffer.from(await file.arrayBuffer());
-    await writeFile(target, buf, { mode: 0o644 });
+    const temp = path.join(dir, `.tmp-${filename}`);
+    try {
+      await writeFile(temp, buf, { flag: 'wx', mode: 0o644 });
+      await rename(temp, target);
+    } finally {
+      await rm(temp, { force: true });
+    }
 
     return ok({
       ok: true,

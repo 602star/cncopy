@@ -1,0 +1,279 @@
+"""Online SQLite and file snapshots. Requires Python 3.9+ with sqlite3."""
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+from contextlib import closing, contextmanager, ExitStack
+from datetime import datetime
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+DB = "cncopy.db"
+CONTENT = "content-sites.tar.gz"
+UPLOADS = "uploads.tar"
+MANIFEST = "manifest.json"
+STAMP = "%Y%m%d-%H%M%S"
+
+
+def location(name, default):
+    value = os.getenv(name, "").strip()
+    if name == "DATABASE_URL":
+        value = value.removeprefix("file:")
+        if value == ":memory:" or value.startswith("//"):
+            raise ValueError("Expected local SQLite file")
+    value = value or default
+    path = ROOT / value
+    if path.is_symlink() or path.resolve() in (Path("/"), ROOT):
+        raise ValueError(f"Unsafe {name}: {path}")
+    return path.resolve()
+
+
+def targets():
+    paths = {
+        DB: location("DATABASE_URL", "data/cncopy.db"),
+        CONTENT: location("CONTENT_SITES_DIR", "content/sites"),
+        UPLOADS: location("UPLOAD_ROOT", "data/uploads"),
+    }
+    for key, path in paths.items():
+        for other, dest in paths.items():
+            if key != other and (path == dest or path in dest.parents):
+                raise ValueError("Snapshot targets must be separate")
+    return paths
+
+
+def hash_stream(stream):
+    digest = hashlib.sha256()
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(block)
+    return digest.hexdigest()
+
+
+def checksum(path):
+    with path.open("rb") as stream:
+        return hash_stream(stream)
+
+
+def online_backup(source, dest):
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src:
+        with closing(sqlite3.connect(dest)) as dst:
+            src.backup(dst, pages=1024)
+
+
+def verify_database(db, uploads):
+    with closing(sqlite3.connect(db.as_uri() + "?immutable=1", uri=True)) as conn:
+        if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise ValueError("SQLite integrity_check failed")
+        refs = conn.execute("""SELECT project_id, browser_download_url, size, digest
+            FROM release_assets WHERE browser_download_url LIKE 'local://%'""")
+        for project, url, size, digest in refs:
+            match = re.fullmatch(r"local://([0-9]+)/([^/\\]+)", url)
+            if not match or int(match[1]) != project or match[2] in (".", ".."):
+                raise ValueError(f"Invalid local reference: {url}")
+            relative = Path(str(project)) / match[2]
+            if isinstance(uploads, tarfile.TarFile):
+                member = uploads.getmember(f"uploads/{relative}")
+                if not member.isfile() or member.size != size:
+                    raise ValueError(f"Invalid archived upload: {url}")
+                stream = uploads.extractfile(member)
+            else:
+                path = uploads / relative
+                if path.resolve() != path or not path.is_file() or path.stat().st_size != size:
+                    raise ValueError(f"Missing or invalid upload: {url}")
+                stream = path.open("rb")
+            with stream:
+                if digest and hash_stream(stream) != re.sub("^sha256[:=]", "", digest.lower()):
+                    raise ValueError(f"Upload checksum mismatch: {url}")
+
+
+def archive(root, dest, prefix):
+    if root.exists() and not root.is_dir():
+        raise ValueError(f"Not a directory: {root}")
+    with tarfile.open(dest, "w:gz" if dest.name == CONTENT else "w", dereference=True) as tar:
+        def visit(path):
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                raise ValueError(f"Unsupported file: {path}")
+            tar.add(path, arcname=str(prefix / path.relative_to(root)), recursive=False)
+            if path.is_dir():
+                for item in path.iterdir():
+                    if item.name.startswith(".tmp-"):
+                        continue
+                    visit(item)
+        if root.exists():
+            visit(root)
+        if dest.name == UPLOADS:
+            # Before image and asset paths were unified, admin resolved relative
+            # upload roots from apps/admin. Only include its managed images.
+            raw = os.getenv("UPLOAD_ROOT", "").strip() or "data/uploads"
+            legacy = ROOT / "apps/admin" / raw / "content-images"
+            if (not Path(raw).is_absolute() and legacy.is_dir() and not legacy.is_symlink()
+                    and legacy.resolve() != root / "content-images"):
+                for image in legacy.iterdir():
+                    relative = Path("content-images") / image.name
+                    if (re.fullmatch(r"[0-9a-f-]{36}\.(png|jpg|gif|webp)", image.name)
+                            and image.is_file() and not image.is_symlink()
+                            and not (root / relative).exists()):
+                        tar.add(image, arcname=str(prefix / relative), recursive=False)
+
+
+def unpack(source, dest, prefix):
+    dest.mkdir()
+    with tarfile.open(source, "r:*") as tar:
+        for member in tar:
+            name = PurePosixPath(member.name)
+            if ".." in name.parts or not name.is_relative_to(prefix) or "\\" in member.name:
+                raise ValueError(f"Invalid archive path: {name}")
+            path = dest / name.relative_to(prefix)
+            if member.isdir():
+                path.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(member) as src, path.open("xb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+            else:
+                raise ValueError(f"Unsupported archive entry: {name}")
+
+
+def prune(root, daily, weekly):
+    weeks = set()
+    snapshots = sorted((p for p in root.iterdir() if not p.is_symlink()
+                        and re.fullmatch(r"\d{8}-\d{6}", p.name)
+                        and (p / MANIFEST).is_file() and (p / DB).is_file()), reverse=True)
+    for index, path in enumerate(snapshots):
+        week = datetime.strptime(path.name, STAMP).isocalendar()[:2]
+        keep_week = week not in weeks and len(weeks) < weekly
+        weeks.add(week)
+        if index >= daily and not keep_week:
+            shutil.rmtree(path)
+
+
+def backup(paths):
+    root = location("BACKUP_DIR", "backups")
+    daily, weekly = int(os.getenv("KEEP_DAILY", 14)), int(os.getenv("KEEP_WEEKLY", 4))
+    if min(daily, weekly) < 0 or daily + weekly == 0:
+        raise ValueError("Retention must keep at least one snapshot")
+    if any(root == p or p in root.parents or root in p.parents for p in paths.values()):
+        raise ValueError("Backup location overlaps source")
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root, prefix=".pending-") as temp:
+        stage = Path(temp)
+        online_backup(paths[DB], stage / DB)
+        archive(paths[CONTENT], stage / CONTENT, Path("content/sites"))
+        archive(paths[UPLOADS], stage / UPLOADS, Path("uploads"))
+        with tarfile.open(stage / UPLOADS) as uploads:
+            verify_database(stage / DB, uploads)
+        hashes = {name: checksum(stage / name) for name in paths}
+        (stage / MANIFEST).write_text(json.dumps({"version": 1, "sha256": hashes}, indent=2))
+        final = root / datetime.now().strftime(STAMP)
+        stage.rename(final)
+    print(f"[backup] done: {final}")
+    prune(root, daily, weekly)
+
+
+@contextmanager
+def stopped_writers():
+    if os.getenv("RESTORE_OFFLINE") == "1":
+        yield
+        return
+    file = location("COMPOSE_FILE", "deploy/docker-compose/compose.yml")
+    compose = ["docker", "compose", "-f", str(file), "--profile", "*"]
+    running = subprocess.check_output(compose + ["ps", "--services", "--status", "running"],
+                                      text=True).splitlines()
+    writers = sorted(set(running) & {"admin", "web", "gateway", "maintenance", "migrate", "seed"})
+    if not writers:
+        raise ValueError("No running writers found. Set COMPOSE_FILE or stop writers and set RESTORE_OFFLINE=1")
+    try:
+        subprocess.run(compose + ["stop", *writers], check=True)
+        yield
+    finally:
+        subprocess.run(compose + ["start", *writers], check=True)
+
+
+def install(staged, database=None):
+    # All staged items are siblings of their destinations, including across mounts.
+    suffix = ".pre-restore." + datetime.now().strftime(STAMP) + "-" + uuid4().hex[:8]
+    saved, installed = [], []
+    try:
+        for target, new in staged.items():
+            if target.exists():
+                old = target.with_name(target.name + suffix)
+                # Keep SQLite's safety copy and its WAL under the same basename.
+                if new is None and database:
+                    old = Path(str(database) + suffix + str(target)[len(str(database)):])
+                target.rename(old)
+                saved.append((old, target))
+                print(f"[restore] safety copy: {old}")
+            if new:
+                new.rename(target)
+                installed.append((target, new))
+    except BaseException:
+        for target, new in reversed(installed):
+            target.rename(new)
+        for old, target in reversed(saved):
+            old.rename(target)
+        raise
+
+
+def restore(paths, source):
+    folder = source.is_dir()
+    full = folder and (source / MANIFEST).exists()
+    if full:
+        manifest = json.loads((source / MANIFEST).read_text())
+        if manifest.get("version") != 1:
+            raise ValueError("Unknown snapshot version")
+        for name in paths:
+            if checksum(source / name) != manifest["sha256"][name]:
+                raise ValueError(f"Checksum mismatch: {name}")
+    elif folder and (source / UPLOADS).exists():
+        raise ValueError("Missing snapshot manifest")
+    else:
+        print("[restore] Legacy snapshot: keep current uploads and verify local references")
+    with ExitStack() as stack:
+        staged = {}
+        for name, target in paths.items():
+            if name != DB and not full and (name == UPLOADS or not folder or not (source / name).exists()):
+                continue
+            if source == target or target in source.parents:
+                raise ValueError("Snapshot overlaps target")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            stage = Path(stack.enter_context(TemporaryDirectory(dir=target.parent))) / target.name
+            if name == DB:
+                shutil.copyfile(source / DB if folder else source, stage)
+                for ext in ("-wal", "-shm", "-journal"):
+                    staged[Path(str(target) + ext)] = None
+            else:
+                unpack(source / name, stage, "uploads" if name == UPLOADS else "content/sites")
+            if target.exists() and target.is_dir() != stage.is_dir():
+                raise ValueError(f"Invalid target type: {target}")
+            # Restrict database access and preserve the service account on root-run restores.
+            owner = target.stat() if target.exists() else target.parent.stat()
+            if name == DB:
+                stage.chmod(target.stat().st_mode & 0o660 if target.exists() else 0o600)
+            if os.geteuid() == 0:
+                os.chown(stage, owner.st_uid, owner.st_gid)
+                if stage.is_dir():
+                    for item in stage.rglob("*"):
+                        os.chown(item, owner.st_uid, owner.st_gid)
+            staged[target] = stage
+        verify_database(staged[paths[DB]], staged.get(paths[UPLOADS], paths[UPLOADS]))
+        with stopped_writers():
+            install(staged, paths[DB])
+    print("[restore] done")
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["backup"]:
+            backup(targets())
+        elif len(sys.argv) == 3 and sys.argv[1] == "restore" and sys.argv[2]:
+            restore(targets(), Path(sys.argv[2]).resolve())
+        else:
+            sys.exit("Usage: backup.sh | restore.sh SNAPSHOT")
+    except (OSError, sqlite3.Error, ValueError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Snapshot failed: {error}")

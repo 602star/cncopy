@@ -82,7 +82,7 @@ func (s *server) rejectedAttempt(r *http.Request, outcome string) {
 	if token == "" || len(token) > maxTicketLength {
 		return
 	}
-	rd, err := s.resolveDownload(r.Context(), requestHost(r), token)
+	rd, err := s.resolveDownload(r.Context(), requestHost(r), token, false)
 	if err != nil {
 		return
 	}

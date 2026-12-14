@@ -1,0 +1,188 @@
+// @vitest-environment node
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  createConnection,
+  createDb,
+  migrationsFolder,
+  projects,
+  sites,
+  releases,
+  releaseAssets,
+  adCampaigns,
+} from '@cncopy/db';
+import {
+  listPublicAssetNames,
+  listPublicReleases,
+  listReleaseDownloads,
+  getPublicReleaseByTag,
+} from './releases';
+import { attachDistributions, getPanDistributionsForProject } from './distributions';
+import {
+  eventBufferDepth,
+  recordRedeemEvent,
+  recordRedirectEvent,
+  recordFreeDirectEvent,
+} from './events';
+import { recordAdEventBuffered, adEventBufferDepth } from './ad-events';
+
+let pool: ReturnType<typeof createConnection>;
+vi.mock('./db', () => ({ getPool: () => pool }));
+vi.mock('./conversion-db', () => ({ getConversionDb: () => createDb(pool) }));
+
+beforeEach(() => {
+  pool = createConnection(':memory:');
+  for (const file of readdirSync(migrationsFolder())
+    .filter((f) => f.endsWith('.sql'))
+    .sort()) {
+    pool.exec(readFileSync(path.join(migrationsFolder(), file), 'utf8'));
+  }
+  const db = createDb(pool);
+  db.insert(projects)
+    .values([1, 2].map((id) => ({ id, key: 'p' + id, name: 'P' + id })))
+    .run();
+  db.insert(sites).values({ id: 1, project_id: 1, domain: 'demo.test' }).run();
+  db.insert(adCampaigns).values({ id: 1, name: 'sample', creative: {} }).run();
+  db.insert(releases)
+    .values([
+      { id: 1, project_id: 1, tag: 'old' },
+      { id: 2, project_id: 1, tag: 'stable', body: 'details' },
+      { id: 3, project_id: 1, tag: 'hidden', draft: true },
+      { id: 4, project_id: 2, tag: 'stable' },
+    ])
+    .run();
+  db.insert(releaseAssets)
+    .values(
+      [1, 2, 3, 4].map((id) => ({
+        id,
+        release_id: id,
+        project_id: id === 4 ? 2 : 1,
+        name: 'file' + id,
+        size: 64,
+        browser_download_url: 'https://example.test/app',
+      })),
+    )
+    .run();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  pool.close();
+});
+
+it('仅选中版本加载资产，首页和下载页不读取版本正文', async () => {
+  const latest = await listPublicReleases(1, 'latest');
+  expect(latest.map((r) => r.tag)).toEqual(['stable']);
+  expect(latest[0]).not.toHaveProperty('body');
+  expect((await listPublicReleases(1)).map((r) => r.tag)).toEqual(['stable', 'old']);
+  expect((await listPublicReleases(1, 'changelog'))[0]?.body).toBe('details');
+  expect((await listPublicAssetNames(1)).sort()).toEqual(['file1', 'file2']);
+  expect(await listReleaseDownloads(1, 3)).toEqual([]);
+  expect(await listReleaseDownloads(1, 4)).toEqual([]);
+  const assets = await attachDistributions(await listReleaseDownloads(1, 2));
+  expect(assets).toMatchObject([{ name: 'file2', distributions: [] }]);
+  expect(assets[0]).not.toHaveProperty('browser_download_url');
+  expect(await getPanDistributionsForProject(1)).toEqual([]);
+  expect(await getPublicReleaseByTag(1, 'hidden')).toBeNull();
+  expect((await getPublicReleaseByTag(1, 'stable'))?.assets[0]?.name).toBe('file2');
+});
+
+it('真实 SQLite 能接收两类各 5000 条突发事件，归因和时间保留在入队时刻', () => {
+  vi.useFakeTimers();
+  const timestamp = Date.parse('2026-12-12T15:59:59.900Z');
+  vi.setSystemTime(timestamp);
+  const request = new Request('https://demo.test', {
+    headers: { referer: 'https://demo.test/guide?q=1' },
+  });
+  const input = { siteId: 1, assetId: 1, request };
+  for (let i = 0; i < 5000; i++) {
+    recordRedeemEvent({ ...input, outcome: 'success' });
+    recordAdEventBuffered({
+      siteId: 1,
+      campaignId: 1,
+      placementId: null,
+      slotKey: 'demo',
+      eventType: 'rendered',
+    });
+  }
+  expect(eventBufferDepth()).toBe(5000);
+  expect(adEventBufferDepth()).toBe(5000);
+  vi.runAllTimers();
+  recordRedirectEvent({ ...input, channel: 'github', ref: 'guide' });
+  recordRedirectEvent({ ...input, channel: 'pan', provider: 'ali' });
+  recordFreeDirectEvent({ ...input, outcome: 'success' });
+  recordFreeDirectEvent({ ...input, outcome: 'fail', errorCode: 'limit' });
+  recordRedeemEvent({ ...input, outcome: 'fail' });
+  vi.runAllTimers();
+  expect(eventBufferDepth() + adEventBufferDepth()).toBe(0);
+  const rows = pool
+    .prepare('SELECT channel, COUNT(*) AS n FROM download_events GROUP BY channel')
+    .all() as { channel: string; n: number }[];
+  expect(Object.fromEntries(rows.map((r) => [r.channel, r.n]))).toEqual({
+    redeem_success: 5000,
+    'redeem_fail:unknown': 1,
+    free_direct: 1,
+    'free_direct_fail:limit': 1,
+    github: 1,
+    'pan:ali': 1,
+  });
+  expect(pool.prepare('SELECT COUNT(*) AS n FROM ad_events').get()).toEqual({ n: 5000 });
+  expect(pool.prepare("SELECT referrer FROM download_events WHERE channel='github'").get()).toEqual(
+    { referrer: 'ref:guide' },
+  );
+  expect(
+    pool.prepare("SELECT referrer,created_at FROM download_events WHERE channel='pan:ali'").get(),
+  ).toEqual({
+    referrer: 'https://demo.test/guide',
+    created_at: Math.floor(timestamp / 1000),
+  });
+});
+
+vi.mock('./site-context', () => ({
+  resolvePrimarySiteForRoute: async () => ({ id: 1, projectId: 1 }),
+}));
+vi.mock('@cncopy/config', () => ({
+  loadPlatformEnv: () => ({ TICKET_SIGNING_SECRET: 'fixture-secret' }),
+}));
+
+it('状态接口只为同站同文件的失败或超时请求提供渠道，不写券、不返回外部地址', async () => {
+  const { hashTicketToken } = await import('@cncopy/shared');
+  const { POST } = await import('../app/api/download/status/route');
+  const ticket = 'fixture-ticket-1234567890';
+  const now = Math.floor(Date.now() / 1000);
+  pool
+    .prepare(
+      'INSERT INTO download_tickets(id,token_hash,site_id,asset_id,created_at,expires_at,max_requests) VALUES(1,?,1,2,?,?,12)',
+    )
+    .run(hashTicketToken('fixture-secret', ticket), now, now + 600);
+  pool.exec(`INSERT INTO asset_distributions(project_id,type,provider,url,status,pan_health,created_at,updated_at) VALUES
+    (1,'PAN','QUARK','https://pan.quark.cn/s/ok','READY','healthy',1,1),
+    (1,'PAN','OTHER','https://example.test','READY','dead',1,1),
+    (2,'PAN','BAIDU','https://pan.baidu.com/s/other','READY','healthy',1,1)`);
+  const status = (asset_id = 2) =>
+    POST(
+      new Request('https://demo.test/api/download/status', {
+        method: 'POST',
+        body: JSON.stringify({ ticket, asset_id }),
+      }),
+    );
+  expect((await status(1)).status).toBe(404);
+  expect((await (await status()).json()).alternatives).toEqual([]);
+  pool
+    .prepare(
+      "INSERT INTO download_attempts(id,ticket_id,state,is_range,bytes_sent,outcome,started_at,updated_at) VALUES('test',1,'failed',0,0,'UPSTREAM_ERROR',?,?)",
+    )
+    .run(now, now);
+  const result = await (await status()).json();
+  expect(result.state).toBe('failed');
+  expect(result.alternatives.map((r: { channel: string }) => r.channel)).toEqual(['github', 'pan']);
+  expect(JSON.stringify(result)).not.toContain('https://');
+  pool.prepare("UPDATE download_attempts SET state='transferring',updated_at=?").run(now - 60);
+  expect(await (await status()).json()).toMatchObject({
+    state: 'unknown',
+    remaining_requests: 12,
+    alternatives: result.alternatives,
+  });
+  pool.exec('UPDATE releases SET draft=1');
+  expect((await status()).status).toBe(410);
+});

@@ -1,19 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import DownloadClient from '@/components/DownloadClient';
-import type { AssetRow } from '@/components/AssetList';
 import SiteShell from '@/components/SiteShell';
 import PageHeader from '@/components/PageHeader';
 import AdSlot from '@/components/AdSlot';
 import { PinIcon } from '@/components/icons';
 import { buildSiteMetadata } from '@/lib/metadata';
-import { getDistributionsForAssets, getPanDistributionsForProject } from '@/lib/distributions';
-import { listPublicAssetsByProject, listPublicReleases } from '@/lib/releases';
+import { attachDistributions, getPanDistributionsForProject } from '@/lib/distributions';
+import { listReleaseDownloads, listPublicReleases } from '@/lib/releases';
 import { formatDate } from '@/lib/format';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
 import { type BreadcrumbItem } from '@/lib/structured-data';
-import { AdSlotKey, DistributionStatus, PAN_PROVIDER_LABELS } from '@cncopy/shared';
+import { AdSlotKey, PAN_PROVIDER_LABELS } from '@cncopy/shared';
 import { headers } from 'next/headers';
 import { resolveDownloadOrigin } from '@/lib/download-origin';
 import { getPublicFreeDirectConfig } from '@/lib/free-direct';
@@ -26,45 +25,35 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildSiteMetadata(site, { title: '下载', path: '/download' });
 }
 
-export default async function DownloadPage({ searchParams }: { searchParams: Promise<{ ref?: string }> }) {
-  const rawRef = (await searchParams).ref;
+export default async function DownloadPage({ searchParams }: { searchParams: Promise<{ ref?: string; tag?: string; platform?: string; arch?: string; pan?: string }> }) {
+  const { ref: rawRef, tag, platform, arch, pan } = await searchParams;
   const sourceRef = typeof rawRef === 'string' && /^[a-z0-9][a-z0-9-]{0,127}$/.test(rawRef) ? rawRef : undefined;
   const site = await requirePrimarySite();
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
   const freeDirect = getPublicFreeDirectConfig();
-  const [content, releases, rows, rawPanDists] = await Promise.all([
+  const [content, releases, panDists] = await Promise.all([
     loadSiteContent({ id: site.id, slug: site.slug }),
     listPublicReleases(site.projectId),
-    listPublicAssetsByProject(site.projectId),
     getPanDistributionsForProject(site.projectId),
   ]);
 
-  const distMap = await getDistributionsForAssets(rows.map((r) => r.assetId));
-  const assetsByTag: Record<string, AssetRow[]> = {};
-  for (const r of rows) {
-    const list = assetsByTag[r.tag] ?? (assetsByTag[r.tag] = []);
-    list.push({
-      id: r.assetId,
-      name: r.name,
-      size: r.size,
-      content_type: r.content_type,
-      digest: r.digest,
-      distributions: distMap.get(r.assetId) ?? [],
-    });
-  }
+  const preferred = releases.find(r => !r.prerelease) ?? releases[0];
+  const selected = releases.find(r => r.tag === tag) ?? preferred;
+  const versionLabel = selected !== preferred
+    ? '当前版本'
+    : selected?.prerelease ? '最新预发布版' : '最新稳定版';
+  const assets = selected
+    ? await attachDistributions(await listReleaseDownloads(site.projectId, selected.id))
+    : [];
 
-  const latest = releases[0];
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [
     { name: '首页', url: canonical },
     { name: '下载' },
   ];
 
-  // 项目级网盘渠道(就绪/需授权才展示),固定陈列,与版本选择无关。
-  const panDists = rawPanDists.filter(
-    (d) => d.status === DistributionStatus.READY || d.status === DistributionStatus.AUTH_REQUIRED,
-  );
+  const replacement = panDists.find(d => String(d.id) === pan);
 
   return (
     <SiteShell site={site} breadcrumb={breadcrumb} path="/download">
@@ -89,6 +78,12 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
       {/* 网盘下载(项目级渠道,固定陈列) */}
       <section id="pan-downloads" className="mt-8 scroll-mt-20">
         <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">网盘下载</h2>
+        {replacement && (
+          <p role="status" className="mb-3 text-sm">
+            原网盘链接已失效，请改用{PAN_PROVIDER_LABELS[replacement.provider]}。
+            {replacement.accessCode ? `提取码 ${replacement.accessCode}` : replacement.status === 'AUTH_REQUIRED' ? '此渠道需要授权。' : null}
+          </p>
+        )}
         {panDists.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {panDists.map((d) => (
@@ -100,6 +95,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
                 className="inline-flex items-center whitespace-nowrap border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)]"
               >
                 {PAN_PROVIDER_LABELS[d.provider] ?? '网盘'}
+                {d.status === 'AUTH_REQUIRED' ? '（需授权）' : ''}
                 {d.accessCode ? ` · 提取码 ${d.accessCode}` : ''}
               </a>
             ))}
@@ -113,10 +109,10 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
       <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_AFTER_CHANNELS} path="/download" />
 
       <section className="mt-10">
-        <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">
-          {latest ? `最新版本 ${latest.tag}` : '下载文件'}
+        <h2 className="font-display mb-5 break-words text-xl font-bold text-[var(--color-foreground)]">
+          {selected ? `${versionLabel} ${selected.tag}` : '下载文件'}
         </h2>
-        {releases.length > 0 ? (
+        {selected ? (
           <DownloadClient
             sourceRef={sourceRef}
             releases={releases.map((r) => ({
@@ -125,7 +121,11 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
               prerelease: r.prerelease,
               publishedAt: formatDate(r.publishedAt) || null,
             }))}
-            assetsByTag={assetsByTag}
+            key={JSON.stringify([selected.tag, platform, arch])}
+            tag={selected.tag}
+            assets={assets}
+            initialPlatform={platform}
+            initialArch={arch}
             githubVisibility={site.githubVisibility}
             downloadOrigin={downloadOrigin}
             purchaseUrl={content.download.purchaseUrl}

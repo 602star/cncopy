@@ -40,6 +40,8 @@
 | GET | `/api/router` | 网关节点调度决策（返回最优节点 endpoint） |
 | POST | `/api/router/metrics` | 网关带宽/资源占用指标上报 + 节点自动注册/心跳 |
 
+上报的 `bytes_sent` 是进程启动以来累计发送的字节数。`bandwidth_usage` 可传 0 到 1，未提供或为 -1 时按同一节点相邻采样与配置的最大 Mbps 推算。`GET /api/router` 的 `nodes[]` 同时提供原始 `weight`、供 Nginx 使用的 `effective_weight` 和可为空的 `bandwidth_usage`。无健康节点返回 503。
+
 ## Admin 后台（需鉴权）
 
 ### 认证
@@ -77,6 +79,7 @@
 | GET / PUT | `/api/releases/[id]/summary` | 按目标站点读取、保存或发布中文摘要 |
 | POST | `/api/releases/[id]/summary-draft` | 生成摘要编辑稿，包含原文指纹 |
 | GET / POST | `/api/pan-distributions` | 网盘分发列表 / 新建 |
+| POST | `/api/pan-distributions/check` | 管理员手动巡检指定网盘链接，单次最多 50 条 |
 | PATCH / DELETE | `/api/pan-distributions/[id]` | 网盘分发更新 / 删除 |
 
 ### GitHub 同步
@@ -144,6 +147,7 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
+| GET | `/api/alerts` | 后台告警中心，返回当前告警、最近恢复记录及通知开关与配置状态 |
 | POST | `/api/alerts/test` | 测试发送告警通知 |
 | POST | `/api/alerts/alertmanager` | Alertmanager webhook 桥接（`ALERTMANAGER_WEBHOOK_TOKEN`） |
 
@@ -167,7 +171,19 @@
 - 当前标签页用 sessionStorage 恢复未过期凭证，恢复前重新校验站点、资产与余量；不保存明文兑换码。状态查询与 HEAD 探测不计作下载会话。
 
 
-## 统计与转化口径（2026-12-09）
+## 下载失败与备用渠道
+
+- 在 `/api/download/status` 中，失败或心跳超时的下载尝试可返回 `alternatives`。每个选项包含 `channel/id/label/accessCode/automatic`，只给出本站跳转所需信息。前台按 `/go/github/{id}` 或 `/go/pan/{id}` 跳转，保留教程来源 `ref`。跳转接口重新校验项目归属与状态，不签发票据。
+- 仅本次点击触发的非分段传输遇到 `UPSTREAM_ERROR`、`WAITER_TIMEOUT`、`DRAINING`、`TOO_MANY_REQUESTS` 或 `INTERNAL` 时，前台开始 5 秒倒计时。优先选择该文件的公开 GitHub 官方渠道，其次选择巡检可访问、无需授权或提取码的项目网盘。用户可以取消、手动选择或用原链接重试。倒计时中切到后台会取消自动切换。恢复会话、状态不明、用户取消、校验失败和分段请求均不触发自动跳转。
+- 网盘按项目配置，文件版本需用户核对。旧链接已失效时，`/go/pan/{id}` 选择同项目其他可用链接。优先免授权、巡检可访问的渠道，同条件下 `sort_order` 越小越靠前（0 至 9999），最后按 ID 排序。需要授权或提取码时先返回本站下载页。只对实际外跳的供应商记录事件。停用、待上传、跨项目或没有可用备选时返回 404。
+
+## 网盘巡检
+
+- `pan_health` 取值为 `healthy/dead/unknown`，未检测为 null。修改地址会清空检测结果和时间。维护任务每轮最多取 24 条从未检测或距上次检测至少 6 小时的 `READY/AUTH_REQUIRED` 链接，按最早检测时间优先。每批并发 4 条，单条超时 5 秒。
+- 巡检只请求支持的 HTTPS 网盘域名，不跟随重定向，最多分析前 16 KiB。HTTP 404、410 或页面明确提示失效时自动隐藏，复检可访问时恢复展示。超时、限流、服务异常或不支持的域名需人工确认，不改变已下线链接的可用性。页面可访问不保证分享内容和提取码有效。
+- 手动检测接收 `{ ids?, markInvalid? }`，也可检测人工标记的 `INVALID` 链接。默认保存巡检结果，`markInvalid: false` 只读，`markInvalid: true` 将明确失效的链接另标为 `INVALID`。人工禁用和人工标记失效的链接不会自动上线。响应包含 `checked/invalidCount/unknownCount/results`，每条的 `applied` 表示结果是否写入，检测期间改过的链接不会被旧结果覆盖。
+
+## 统计与转化口径（2026-12-14）
 
 `GET /api/stats?range=today|7d|30d|all|custom&site_id=<id>&from=<date>&to=<date>`：
 
@@ -175,6 +191,11 @@
 - `today/7d/30d` 使用上海自然日，近 7/30 天包含今日；`all` 查询全部留存数据。自定义范围必须同时提供 `from/to`。`YYYY-MM-DD` 按上海时区解释，结束日期包含当天；ISO 时间必须包含 `Z` 或明确时区，作为精确边界。
 - 返回 `scope.{from,to,timezone,siteId,range}`，查询为 `[from,to)`，截止当前可观察的秒。趋势分组使用上海日期。返回私有、禁止缓存的响应；CSV 使用相同响应快照，包含范围、时区和转化分析。
 - 既有 `downloads/outcomes/trend` 是服务端记录的**请求级**统计，重试和 Range 会产生多个请求；`completed` 保留兼容键，表示请求成功。`uniqueVisitors` 保留兼容键，实际为去重来源 IP，不等同于独立用户。
+- 仪表盘的 `today.downloads.total` 和分站排行使用直链下载会话，和统计中心的 `downloads.total` 一致。`today.downloads.full_transfers` 对应 `downloads.fullTransfers`，按成功发送整文件的请求计数。
+- `siteRanking` 返回所选范围的各站点数据，含无请求的站点。默认按整文件传输次数、直链请求数降序，最后按站点 ID 升序。请求成功率为 `completed / total`，没有请求时为 null。页面可改按请求数、成功率、外部跳转、兑换成功或发送字节排序。CSV 按页面当前顺序导出全部匹配站点。
+- `redirects` 单独统计 GitHub 和网盘跳转。兼容字段 `today.downloads.by_channel` 和 `redirectChannels` 保留各类事件明细，包括签发与失败事件，不能直接相加作为下载量。
+- `redeems.success` 统计本期签发且关联兑换码的票据，过期和撤销不改变签发结果。`redeems.failed` 统计已记录的兑换失败事件，`total` 为两者之和。免费领取按 `free_quota_grants.ticket_id` 去重，仪表盘的 `today.free_grants` 对应统计中心的 `freeDirect.grants`。
+- 站点健康的 `release_count` 只计算所属项目的公开正式版和预发布版，不含草稿。全局 `overview.releases` 仍为后台所有版本总数。
 - `conversions.funnel` 以所选时间内首次访问教程的会话为队列，按本站、匿名浏览会话、教程去重。阶段为 `visits/clicked/issued/started/succeeded`，后续行为只观察至窗口结束。领取按 Ticket 关联服务端核销，重放不改写原归因；重试和 Range 不增加阶段人数。
 - 整文件请求成功要求已知正文件大小、非 Range、服务端成功且发送字节不少于文件大小。HEAD、零字节响应和单个分段成功不算整文件完成；也不宣称浏览器已保存文件。
 - `conversions.guides` 按整文件成功会话数排序，最多 20 篇，访问不足 10 个会话标记样本少；保留访问时的教程标题。GitHub/网盘另计跳转会话，不计入直链成功。
@@ -185,3 +206,15 @@
 教程访问由页面实际挂载后上报，仅接受本站已发布教程；普通预取、预览和已识别的爬虫不计入。服务器签发 30 分钟匿名会话 Cookie，数据库只保留按站点 HMAC 的会话摘要，不保存原始 Cookie。统计连接的锁等待设为 50ms，采集或归因失败不阻断页面跳转和下载。漏斗从新版开始采集，历史数据不补造。
 
 迁移 `0022` 增加 `conversion_visits`、Ticket/渠道事件的归因引用和索引。下载尝试留存与下载会话设置对齐；教程会话保留到下载会话和事件两者中更长的留存窗口，清理时将旧归因引用置空。
+
+
+迁移 `0023` 为 `download_tickets(code_id, created_at, site_id)` 添加组合索引，加快按发行渠道查询核销记录。
+
+网页端下载和广告事件按入队时间统计，每类最多暂存 10,000 条。满 500 条立即调度写入，低流量时最多等待 1 秒再调度。遇到 SQLite 锁冲突，分别延迟 100 和 500 毫秒重试。队列溢出或写入最终失败时，`cncopy_event_dropped_total` 记录丢失条数，监控模板提供 `WebEventsDropped` 告警。队列在内存中，进程意外退出可能导致尚未写入的事件丢失。
+
+## 网关调度与告警
+
+- 网关每 30 秒通过同机直写或 `POST /api/router/metrics` 上报。HTTP 方式使用 `Authorization: Bearer <GATEWAY_INTERNAL_TOKEN>`，携带 `node_id`、可选的 `endpoint` 和布尔值 `healthy`。旧客户端省略健康字段时按正常处理。手动禁用的节点不会因心跳重新启用。
+- `GET /api/router` 只返回已启用、地址有效、心跳和最新健康指标都在 60 秒内的节点。同秒上报按指标 ID 取最新值。返回 `recommended` 与 `nodes`，每节点包含 `weight`。没有可调度节点时返回 HTTP 503 和 `{"error":"no_healthy_nodes","nodes":[]}`。响应禁止缓存。
+- 后台 `GET /api/nodes` 的 `health` 为 `disabled/offline/stale/unhealthy/ready`，`routable` 还检查节点地址。后台 `GET /api/alerts` 的 `alerts` 包含 `source/status/severity/summary/detail`、累计触发次数和各阶段时间，`enabled` 与 `configured` 分别表示外发总开关和是否配有通知渠道。
+- `POST /api/alerts/alertmanager` 接受带 Bearer 密钥的 Alertmanager 通知，单次最多 500 个有效事件。按 fingerprint 或稳定排序后的标签识别同一告警，只有显式 `resolved` 才关闭对应监控事件。平台巡检按独立快照判断恢复，二者互不清除。

@@ -1,13 +1,7 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createDb } from '@cncopy/db';
-import {
-  notifyAll,
-  readNotifyConfig,
-  hasAnyChannel,
-  type AlertPayload,
-  type AlertSeverity,
-} from '@cncopy/services';
+import { updateAlerts, type AlertEvent } from '@cncopy/services';
 import { createLogger } from '@cncopy/shared';
 import { getPool } from '@/lib/db';
 
@@ -34,6 +28,7 @@ function safeEqual(a: string, b: string): boolean {
  * ALERTMANAGER_WEBHOOK_ALLOW_UNAUTHENTICATED=1。
  */
 interface AmAlert {
+  fingerprint?: string;
   status?: string;
   labels?: Record<string, string>;
   annotations?: Record<string, string>;
@@ -59,31 +54,31 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'invalid_payload' }, { status: 400 });
   }
 
-  const relevant = alerts.filter((a) => a.status === 'firing' || a.status === 'resolved');
+  const relevant = alerts.filter((a) => a?.status === 'firing' || a?.status === 'resolved');
   if (relevant.length === 0) {
     return NextResponse.json({ ok: true, handled: 0 });
   }
 
-  const messages: string[] = [];
-  let severity: AlertSeverity = 'warning';
-  for (const a of relevant) {
-    const sev = a.labels?.severity === 'critical' ? 'critical' : 'warning';
-    if (sev === 'critical') severity = 'critical';
-    const summary = a.annotations?.summary ?? a.labels?.alertname ?? '告警';
-    const desc = a.annotations?.description ?? '';
-    const prefix = a.status === 'resolved' ? '[已恢复] ' : '';
-    messages.push(`${prefix}${summary}${desc ? `：${desc}` : ''}`);
-  }
-
-  const db = createDb(getPool());
-  const cfg = await readNotifyConfig(db);
-  if (!hasAnyChannel(cfg)) {
-    return NextResponse.json({ ok: true, handled: relevant.length, note: 'no channel configured' });
-  }
-
-  const payload: AlertPayload = { summary: 'CnCopy 平台告警（监控）', severity, messages };
-  const res = await notifyAll(cfg, payload);
-  logger.info('alertmanager hook dispatched', { severity, handled: relevant.length, ...res });
+  if (relevant.length > 500)
+    return NextResponse.json({ error: 'too_many_alerts' }, { status: 400 });
+  const events: AlertEvent[] = relevant.map((a) => {
+    const summary = String(a.annotations?.summary || a.labels?.alertname || '监控告警').slice(
+      0,
+      256,
+    );
+    const description = String(a.annotations?.description ?? '').slice(0, 2048);
+    const labels = Object.entries(a.labels ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    const identity = a.fingerprint || (labels.length ? JSON.stringify(labels) : summary);
+    return {
+      key: createHash('sha256').update(String(identity)).digest('hex'),
+      summary,
+      message: description ? summary + ' · ' + description : summary,
+      severity: a.labels?.severity === 'critical' ? 'critical' : 'warning',
+      resolved: a.status === 'resolved',
+    };
+  });
+  const res = await updateAlerts(createDb(getPool()), 'monitor', events);
+  logger.info('alertmanager hook dispatched', { handled: relevant.length, ...res });
 
   return NextResponse.json({ ok: true, handled: relevant.length, ...res });
 }

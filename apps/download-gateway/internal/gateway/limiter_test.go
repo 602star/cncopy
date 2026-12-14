@@ -67,27 +67,40 @@ func TestDownloadLimiterConcurrent(t *testing.T) {
 		t.Fatal("newDownloadLimiter(10) should not return nil")
 	}
 
+	// acquire 达到上限时立即拒绝。等所有请求都已尝试后再释放，避免依赖 goroutine 调度顺序。
+	release := make(chan struct{})
+	results := make(chan bool, 50)
 	var wg sync.WaitGroup
-	success := make(chan struct{}, 100)
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if l.acquire() {
-				success <- struct{}{}
+			ok := l.acquire()
+			results <- ok
+			if ok {
+				<-release
 				l.release()
 			}
 		}()
 	}
-	wg.Wait()
-	close(success)
-
 	count := 0
-	for range success {
-		count++
+	for range 50 {
+		if <-results {
+			count++
+		}
 	}
-	if count != 50 {
-		t.Errorf("all 50 goroutines should succeed, got %d", count)
+	held := l.inUseCount()
+	close(release)
+	wg.Wait()
+	if count != 10 || held != 10 || l.inUseCount() != 0 {
+		t.Fatalf("acquired=%d held=%d after release=%d", count, held, l.inUseCount())
+	}
+	// 释放后 50 次顺序请求都应能正常使用槽位。
+	for range 50 {
+		if !l.acquire() {
+			t.Fatal("slot not reusable")
+		}
+		l.release()
 	}
 }
 

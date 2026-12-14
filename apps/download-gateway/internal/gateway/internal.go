@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -46,8 +48,9 @@ func (s *server) purgeHandler(w http.ResponseWriter, r *http.Request) {
 
 	var purged int
 
-	if req.All {
-		// 清空全部缓存
+	id, parseErr := strconv.ParseInt(strings.TrimPrefix(req.CacheKey, "asset:"), 10, 64)
+	if req.All || (strings.HasPrefix(req.CacheKey, "asset:") && parseErr == nil && id > 0) {
+		// 兼容按资产 ID 清除所有版本
 		objects, err := s.cache.ListObjects(ctx)
 		if err != nil {
 			slog.Error("cache_purge_list_error", "error", err.Error())
@@ -55,11 +58,18 @@ func (s *server) purgeHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, o := range objects {
+			if !req.All && o.CacheKey != req.CacheKey && !strings.HasPrefix(o.CacheKey, req.CacheKey+":") {
+				continue
+			}
 			if err := s.removeCacheObject(ctx, &o); err != nil {
 				slog.Warn("cache_purge_remove_error", "cache_key", o.CacheKey, "error", err.Error())
 			} else {
 				purged++
 			}
+		}
+		if !req.All && purged == 0 {
+			writeJSON(w, 404, map[string]string{"error": "not_found"})
+			return
 		}
 	} else if req.CacheKey != "" {
 		// 按 cacheKey 精确删除
@@ -121,9 +131,9 @@ func (s *server) drainHandler(w http.ResponseWriter, r *http.Request) {
 		s.draining.Store(1)
 		slog.Info("drain_started")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":                true,
-			"draining":          true,
-			"active_downloads":  s.metrics.activeDownloads.Load(),
+			"ok":                    true,
+			"draining":              true,
+			"active_downloads":      s.metrics.activeDownloads.Load(),
 			"active_origin_fetches": s.metrics.activeOriginFetches.Load(),
 		})
 
@@ -132,10 +142,10 @@ func (s *server) drainHandler(w http.ResponseWriter, r *http.Request) {
 		active := s.metrics.activeDownloads.Load()
 		draining := s.draining.Load() == 1
 		writeJSON(w, http.StatusOK, map[string]any{
-			"draining":          draining,
-			"active_downloads":  active,
+			"draining":              draining,
+			"active_downloads":      active,
 			"active_origin_fetches": s.metrics.activeOriginFetches.Load(),
-			"drained":           draining && active == 0,
+			"drained":               draining && active == 0,
 		})
 
 	default:

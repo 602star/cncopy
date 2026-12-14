@@ -1,3 +1,4 @@
+import { measuredMetric, priorMetric, priorMetricJoin } from '@cncopy/services';
 import { desc, eq, gatewayMetrics, gatewayNodes } from '@cncopy/db';
 import { defineIdApi, notFound, ok } from '@/lib/api';
 
@@ -14,12 +15,19 @@ export const GET = defineIdApi({
     if (!node[0]) return notFound();
 
     const metrics = await db
-      .select()
+      .select({ current: gatewayMetrics, previous: priorMetric })
       .from(gatewayMetrics)
+      .leftJoin(priorMetric, priorMetricJoin)
       .where(eq(gatewayMetrics.node_id, node[0].node_id))
-      .orderBy(desc(gatewayMetrics.reported_at))
+      .orderBy(desc(gatewayMetrics.reported_at), desc(gatewayMetrics.id))
       .limit(limit);
 
-    return ok({ metrics: metrics.reverse() });
+    return ok({
+      metrics: metrics
+        .reverse()
+        .map(({ current, previous }) =>
+          measuredMetric(current, previous, node[0]!.max_bandwidth_mbps),
+        ),
+    });
   },
 });

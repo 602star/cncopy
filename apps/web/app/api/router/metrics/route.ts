@@ -1,3 +1,4 @@
+import { gatewayAddress } from '@cncopy/services';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createDb, gatewayMetrics, gatewayNodes } from '@cncopy/db';
@@ -12,15 +13,6 @@ function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
   const bb = Buffer.from(b);
   return ba.length === bb.length && timingSafeEqual(ba, bb);
-}
-
-function isValidHttpUrl(value: string): boolean {
-  try {
-    const u = new URL(value);
-    return u.protocol === 'http:' || u.protocol === 'https:';
-  } catch {
-    return false;
-  }
 }
 
 function finiteNonNegative(v: unknown, fallback: number): number {
@@ -76,6 +68,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'invalid_node_id' }, { status: 400 });
       }
 
+      if (body.healthy !== undefined && typeof body.healthy !== 'boolean') {
+        return NextResponse.json({ error: 'invalid_health' }, { status: 400 });
+      }
       const cleanName =
         typeof payloadName === 'string' && payloadName.trim().length > 0
           ? payloadName.trim().slice(0, 128)
@@ -83,7 +78,11 @@ export async function POST(request: Request) {
 
       let cleanEndpoint: string | undefined;
       if (payloadEndpoint !== undefined && payloadEndpoint !== null && payloadEndpoint !== '') {
-        if (typeof payloadEndpoint !== 'string' || !isValidHttpUrl(payloadEndpoint.trim())) {
+        if (
+          typeof payloadEndpoint !== 'string' ||
+          payloadEndpoint.trim().length > 256 ||
+          !gatewayAddress(payloadEndpoint.trim())
+        ) {
           return NextResponse.json({ error: 'invalid_endpoint' }, { status: 400 });
         }
         cleanEndpoint = payloadEndpoint.trim().slice(0, 256);
@@ -96,40 +95,45 @@ export async function POST(request: Request) {
       const nodeName = cleanName || node_id;
       const nodeEndpoint = cleanEndpoint || 'auto-registered';
 
-      await db
-        .insert(gatewayNodes)
-        .values({
-          node_id,
-          name: nodeName,
-          endpoint: nodeEndpoint,
-          last_heartbeat_at: now,
-          updated_at: now,
-        })
-        .onConflictDoUpdate({
-          target: gatewayNodes.node_id,
-          set: {
+      db.transaction((tx) => {
+        tx.insert(gatewayNodes)
+          .values({
+            node_id,
+            name: nodeName,
+            endpoint: nodeEndpoint,
             last_heartbeat_at: now,
             updated_at: now,
-            // 如果 payload 提供了合法 name/endpoint 则更新
-            ...(cleanName ? { name: cleanName } : {}),
-            ...(cleanEndpoint ? { endpoint: cleanEndpoint } : {}),
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: gatewayNodes.node_id,
+            set: {
+              last_heartbeat_at: now,
+              updated_at: now,
+              // 如果 payload 提供了合法 name/endpoint 则更新
+              ...(cleanName ? { name: cleanName } : {}),
+              ...(cleanEndpoint ? { endpoint: cleanEndpoint } : {}),
+            },
+          })
+          .run();
 
-      // 写入指标
-      await db.insert(gatewayMetrics).values({
-        node_id,
-        bytes_sent: finiteNonNegative(bytes_sent, 0),
-        bytes_origin: finiteNonNegative(bytes_origin, 0),
-        active_connections: finiteNonNegative(active_connections, 0),
-        cache_hit_ratio: finiteNonNegative(cache_hit_ratio, 0),
-        bandwidth_usage: nullableMetric(bandwidth_usage),
-        disk_usage: nullableMetric(disk_usage),
-        // 网关侧不可用时上报 -1（与 bandwidth_usage 同约定）：写 NULL，
-        // 避免把「采样未完成 / 平台不支持」当成「占用为 0」。
-        cpu_percent: nullableMetric(cpu_percent),
-        memory_bytes: nullableMetric(memory_bytes),
-        healthy: true,
+        // 写入指标
+        tx.insert(gatewayMetrics)
+          .values({
+            node_id,
+            bytes_sent: finiteNonNegative(bytes_sent, -1),
+            bytes_origin: finiteNonNegative(bytes_origin, 0),
+            active_connections: finiteNonNegative(active_connections, 0),
+            cache_hit_ratio: finiteNonNegative(cache_hit_ratio, 0),
+            bandwidth_usage: nullableMetric(bandwidth_usage),
+            disk_usage: nullableMetric(disk_usage),
+            // 网关侧不可用时上报 -1（与 bandwidth_usage 同约定）：写 NULL，
+            // 避免把「采样未完成 / 平台不支持」当成「占用为 0」。
+            cpu_percent: nullableMetric(cpu_percent),
+            memory_bytes: nullableMetric(memory_bytes),
+            healthy: body.healthy !== false,
+            reported_at: now,
+          })
+          .run();
       });
 
       return NextResponse.json({ ok: true, node_registered: true });

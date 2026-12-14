@@ -148,7 +148,7 @@ export default function OpsPage() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-[var(--color-foreground)]">数据库快照</h2>
-            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">使用 SQLite 在线备份(WAL 一致快照)</p>
+            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">在线快照仅包含数据库。要同时备份站点内容和上传文件，请运行 deploy/scripts/backup.sh。</p>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setImportOpen(true)}>导入快照</Button>

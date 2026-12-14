@@ -110,6 +110,14 @@ groups:
           summary: "web/admin 健康检查失败"
           description: "{{ $labels.instance }} 的 /api/health 返回非 2xx(控制库不可用)已持续 2 分钟。"
 
+      - alert: WebEventsDropped
+        expr: increase(cncopy_event_dropped_total{job="web"}[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "前台统计事件丢失"
+          description: "近 5 分钟下载或广告事件丢失约 {{ $value }} 条，请检查缓冲队列和 SQLite 写入日志。"
+
       - alert: SQLiteSlowQueries
         expr: increase(cncopy_sqlite_slow_queries_total[5m]) > 0
         for: 5m

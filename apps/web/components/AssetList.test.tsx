@@ -41,8 +41,34 @@ describe('AssetList 校验值展示', () => {
 describe('AssetList 渠道跳转 + SEO 归因', () => {
   const withGithub: AssetRow = {
     ...baseAsset,
-    distributions: [{ id: 1, type: DistributionType.GITHUB } as never],
+    distributions: [
+      {
+        id: 1,
+        assetId: 1,
+        type: DistributionType.GITHUB,
+        provider: 'NONE',
+        url: null,
+        accessCode: null,
+        status: 'READY',
+        sortOrder: 0,
+      },
+    ],
   };
+
+  it('隐藏人工禁用的渠道，并按资产展示授权要求', () => {
+    const props = {
+      githubVisibility: ProjectVisibility.PUBLIC,
+      downloadOrigin: 'https://dl.example.cn',
+    };
+    const asset = (status: 'DISABLED' | 'AUTH_REQUIRED'): AssetRow => ({
+      ...baseAsset,
+      distributions: [{ ...withGithub.distributions[0]!, status }],
+    });
+    const view = render(<AssetList {...props} assets={[asset('DISABLED')]} />);
+    expect(screen.queryByRole('link', { name: /GitHub/ })).toBeNull();
+    view.rerender(<AssetList {...props} assets={[asset('AUTH_REQUIRED')]} />);
+    expect(screen.getByRole('link', { name: /GitHub 官方下载（需授权）/ })).toBeVisible();
+  });
 
   it('无 ref 时 GitHub 跳转不带 ref 参数', () => {
     render(

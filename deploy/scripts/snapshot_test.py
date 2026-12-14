@@ -1,0 +1,140 @@
+import hashlib
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import snapshot
+
+
+class SnapshotTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="cncopy snapshot ")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.db = root / "test.db"
+        self.upload = root / "uploads/7/demo.zip"
+        self.image = root / "uploads/images/cover.png"
+        self.content = root / "sites/demo/中文.md"
+        self.snapshots = root / "snapshots"
+        self.env = dict(os.environ, DATABASE_URL="file:" + str(self.db),
+                        BACKUP_DIR=str(self.snapshots), RESTORE_OFFLINE="1",
+                        UPLOAD_ROOT=str(root / "uploads"), CONTENT_SITES_DIR=str(root / "sites"))
+        for path in (self.upload, self.image, self.content):
+            path.parent.mkdir(parents=True)
+            path.write_text("demo")
+        (self.upload.parent / ".tmp-incomplete").write_text("temp")
+        self.conn = sqlite3.connect(self.db)
+        self.addCleanup(self.conn.close)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("CREATE TABLE release_assets(project_id,browser_download_url,size,digest)")
+        self.conn.execute("INSERT INTO release_assets VALUES(7,'local://7/demo.zip',4,?)",
+                          (hashlib.sha256(b"demo").hexdigest(),))
+        self.conn.commit()
+
+    def script(self, name, *args, success=True):
+        proc = subprocess.run(["bash", Path(__file__).with_name(name + ".sh"), *args],
+                              env=self.env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode == 0, success, proc.stdout + proc.stderr)
+
+    def save(self):
+        self.script("backup")
+        self.conn.close()
+        return next(self.snapshots.iterdir())
+
+    def test_roundtrip_with_wal_and_images(self):
+        snap = self.save()
+        for path in (self.db, self.upload, self.image, self.content):
+            path.write_text("changed")
+        self.script("restore", snap)
+        for path in (self.upload, self.image, self.content):
+            self.assertEqual(path.read_text(), "demo")
+        self.assertFalse((self.upload.parent / ".tmp-incomplete").exists())
+        with sqlite3.connect(self.db) as conn:
+            self.assertEqual(conn.execute("SELECT project_id FROM release_assets").fetchone(), (7,))
+        original = next(p for p in self.db.parent.glob("test.db.pre-restore.*")
+                        if not p.name.endswith(("-wal", "-shm", "-journal")))
+        self.assertEqual(original.read_text(), "changed")
+
+    def test_legacy_admin_images_join_uploads(self):
+        root = self.db.parent
+        old = root / "apps/admin/data/uploads/content-images" / ("a" * 36 + ".png")
+        old.parent.mkdir(parents=True)
+        old.write_text("image")
+        archive = root / snapshot.UPLOADS
+        with patch.object(snapshot, "ROOT", root), patch.dict(os.environ, UPLOAD_ROOT="data/uploads"):
+            snapshot.archive(root / "data/uploads", archive, Path("uploads"))
+        snapshot.unpack(archive, root / "restored", "uploads")
+        self.assertEqual((root / "restored/content-images" / old.name).read_text(), "image")
+
+    def test_missing_or_changed_upload_blocks_publish(self):
+        self.upload.write_text("xxxx")
+        self.script("backup", success=False)
+        self.upload.unlink()
+        self.script("backup", success=False)
+        self.assertFalse(list(self.snapshots.iterdir()))
+
+    def test_bad_archive_leaves_live_files_alone(self):
+        snap = self.save()
+        self.content.write_text("changed")
+        (snap / snapshot.UPLOADS).write_bytes(b"broken")
+        self.script("restore", snap, success=False)
+        self.assertEqual(self.content.read_text(), "changed")
+        self.assertFalse(list(self.db.parent.glob("*.pre-restore.*")))
+
+    def test_legacy_database_and_unsafe_archive(self):
+        snap = self.save()
+        self.content.write_text("keep")
+        self.script("restore", snap / snapshot.DB)
+        self.assertEqual(self.content.read_text(), "keep")
+        legacy = self.db.parent / "legacy"
+        legacy.mkdir()
+        (legacy / snapshot.DB).write_bytes((snap / snapshot.DB).read_bytes())
+        with tarfile.open(legacy / snapshot.CONTENT, "w:gz") as tar:
+            tar.addfile(tarfile.TarInfo("content/sites/../../outside"))
+        self.script("restore", legacy, success=False)
+        self.assertEqual(self.content.read_text(), "keep")
+
+    def test_corrupt_database_blocks_restore(self):
+        snap = self.save()
+        broken = snap / "corrupt.db"
+        broken.write_text("invalid SQLite")
+        self.script("restore", broken, success=False)
+        self.assertFalse(list(self.db.parent.glob("*.pre-restore.*")))
+
+    def test_restart_only_previously_running_writers_on_failure(self):
+        with patch.dict(os.environ, RESTORE_OFFLINE="0", COMPOSE_FILE=""), \
+                patch.object(subprocess, "check_output", return_value="web\ngateway\nproxy\n"), \
+                patch.object(subprocess, "run") as run:
+            with self.assertRaises(RuntimeError):
+                with snapshot.stopped_writers():
+                    raise RuntimeError("failed swap")
+            self.assertEqual([c.args[0][-3:] for c in run.call_args_list], [
+                ["stop", "gateway", "web"], ["start", "gateway", "web"]])
+
+    def test_retention_preserves_unrelated_directories(self):
+        self.snapshots.mkdir()
+        for name in ("20260101-000000", "20260102-000000", "20260110-000000", "other"):
+            path = self.snapshots / name
+            path.mkdir()
+            for file in (snapshot.MANIFEST, snapshot.DB):
+                (path / file).touch()
+        snapshot.prune(self.snapshots, 1, 2)
+        self.assertEqual(sorted(p.name for p in self.snapshots.iterdir()),
+                         ["20260102-000000", "20260110-000000", "other"])
+
+    def test_failed_swap_rolls_back(self):
+        temp = self.content.parent / "new"
+        temp.write_text("new")
+        with self.assertRaises(FileNotFoundError):
+            snapshot.install({self.content: temp, self.image: temp})
+        self.assertEqual(self.content.read_text(), "demo")
+        self.assertEqual(self.image.read_text(), "demo")
+
+
+if __name__ == "__main__":
+    unittest.main()
