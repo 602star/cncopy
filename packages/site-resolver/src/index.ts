@@ -59,6 +59,7 @@ function siteSelection() {
     brand_name: sites.brand_name,
     locale: sites.locale,
     logo_url: sites.logo_url,
+    announcement: sites.announcement,
     theme_json: sites.theme_json,
     seo_json: sites.seo_json,
     analytics_json: sites.analytics_json,
@@ -84,6 +85,7 @@ interface ResolvedRow {
   brand_name: string | null;
   locale: string;
   logo_url: string | null;
+  announcement: ResolvedSite['announcement'];
   theme_json: Record<string, unknown>;
   seo_json: Record<string, unknown>;
   analytics_json: Record<string, unknown>;
@@ -118,6 +120,7 @@ function toResolvedSite(r: ResolvedRow): ResolvedSite {
     docsUrl: r.docs_url,
     githubOwner: r.github_owner,
     githubRepo: r.github_repo,
+    announcement: r.announcement,
     theme: r.theme_json,
     seo: r.seo_json,
     analytics: r.analytics_json,

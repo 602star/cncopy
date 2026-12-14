@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import DownloadFeedback from '@/components/DownloadFeedback';
 import DownloadClient from '@/components/DownloadClient';
 import SiteShell from '@/components/SiteShell';
 import PageHeader from '@/components/PageHeader';
@@ -32,6 +33,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
   const freeDirect = getPublicFreeDirectConfig();
+  const siteKey = freeDirect.turnstileEnabled ? freeDirect.turnstileSiteKey : undefined;
   const [content, releases, panDists] = await Promise.all([
     loadSiteContent({ id: site.id, slug: site.slug }),
     listPublicReleases(site.projectId),
@@ -87,8 +89,8 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
         {panDists.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {panDists.map((d) => (
+              <div key={d.id} className="max-w-full">
               <a
-                key={d.id}
                 href={`/go/pan/${d.id}${sourceRef ? `?ref=${encodeURIComponent(sourceRef)}` : ''}`}
                 target="_blank"
                 rel="noreferrer noopener"
@@ -98,6 +100,8 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
                 {d.status === 'AUTH_REQUIRED' ? '（需授权）' : ''}
                 {d.accessCode ? ` · 提取码 ${d.accessCode}` : ''}
               </a>
+              <DownloadFeedback pan={d.id} siteKey={siteKey} />
+              </div>
             ))}
           </div>
         ) : (
@@ -112,6 +116,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
         <h2 className="font-display mb-5 break-words text-xl font-bold text-[var(--color-foreground)]">
           {selected ? `${versionLabel} ${selected.tag}` : '下载文件'}
         </h2>
+        <DownloadFeedback key={selected?.id} tag={selected?.tag} assets={assets.map(({ id, name }) => ({ id, name }))} siteKey={siteKey} />
         {selected ? (
           <DownloadClient
             sourceRef={sourceRef}

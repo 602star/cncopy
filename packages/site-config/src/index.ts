@@ -31,6 +31,7 @@ export interface ResolvedSite {
   githubOwner: string | null;
   /** 上游 GitHub repo(projects.github_repo),与 githubOwner 组合为 sameAs 链接。 */
   githubRepo: string | null;
+  announcement?: { text: string; url?: string | null; start?: string | null; end?: string | null } | null;
   theme: Record<string, unknown>;
   seo: Record<string, unknown>;
   analytics: Record<string, unknown>;

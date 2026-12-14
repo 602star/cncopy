@@ -19,6 +19,7 @@ export const PATCH = defineIdApi({
         ...(d.start_at !== undefined ? { start_at: d.start_at ? new Date(d.start_at) : null } : {}),
         ...(d.end_at !== undefined ? { end_at: d.end_at ? new Date(d.end_at) : null } : {}),
         ...(d.priority !== undefined ? { priority: d.priority } : {}),
+        ...(d.frequency_cap !== undefined ? { frequency_cap: d.frequency_cap } : {}),
         ...(d.weight !== undefined ? { weight: d.weight } : {}),
         ...(d.enabled !== undefined ? { enabled: d.enabled } : {}),
       })

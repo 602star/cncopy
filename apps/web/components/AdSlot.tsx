@@ -2,7 +2,7 @@ import { headers } from 'next/headers';
 import { getSlot, recordAdRendered } from '@/lib/ads';
 import AdUnit from './AdUnit';
 import AdSponsors from './AdSponsors';
-import AdPopup from './AdPopup';
+import CappedSlot from './CappedSlot';
 
 /**
  * 服务端广告位组件:按 site + slot_key 解析广告位(含形态 format)并分派渲染。
@@ -14,7 +14,7 @@ import AdPopup from './AdPopup';
  *   - sponsors → 赞助商墙(logo 网格);
  *   - popup → 弹窗(客户端延时 + 频控)。
  *
- * rendered 事件:统一在服务端记录(popup 也在此记录,表示"本页已投放")。
+ * 弹窗及限频活动等客户端确认投放后再记录曝光。
  */
 export default async function AdSlot({
   siteId,
@@ -37,7 +37,9 @@ export default async function AdSlot({
 
   if (!slot || slot.ads.length === 0) return null;
 
-  // 统一记 rendered(best-effort)
+  if (slot.format === 'popup' || slot.ads.some(ad => ad.frequencyCap)) {
+    return <CappedSlot key={JSON.stringify(slot)} slot={slot} siteId={siteId} />;
+  }
   for (const ad of slot.ads) void recordAdRendered(siteId, ad);
 
   switch (slot.format) {
@@ -51,8 +53,6 @@ export default async function AdSlot({
           ))}
         </div>
       );
-    case 'popup':
-      return <AdPopup ad={slot.ads[0]!} />;
     case 'banner':
     default:
       return <AdUnit ad={slot.ads[0]!} />;

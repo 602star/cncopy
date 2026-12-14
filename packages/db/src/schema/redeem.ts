@@ -127,3 +127,13 @@ export const downloadRequestCharges = sqliteTable(
     index('download_request_charges_ticket_idx').on(table.ticket_id),
   ],
 );
+
+// 只有专用 API 批次才有此记录。随机种子与独立的服务端密钥共同派生卡密。
+export const cardInventory = sqliteTable('card_inventory', {
+  code_id: integer('code_id').primaryKey().references(() => redeemCodes.id, { onDelete: 'cascade' }),
+  seed: text('seed').notNull(),
+  prefix: text('prefix').notNull(),
+  order_id: text('order_id').unique(),
+  idempotency_key: text('idempotency_key').unique(),
+  issued_at: integer('issued_at', { mode: 'timestamp' }),
+});

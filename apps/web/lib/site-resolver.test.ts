@@ -36,6 +36,7 @@ function setupDb(): ReturnType<typeof createPool> {
       brand_name TEXT,
       locale TEXT NOT NULL DEFAULT 'zh-CN',
       logo_url TEXT,
+      announcement TEXT,
       theme_json TEXT NOT NULL DEFAULT '{}',
       seo_json TEXT NOT NULL DEFAULT '{}',
       analytics_json TEXT NOT NULL DEFAULT '{}',
@@ -59,6 +60,7 @@ function setupDb(): ReturnType<typeof createPool> {
       (1, 1, 'demo.example.cn', 'demo', 'dl.demo.example.cn', '演示', '演示', 'zh-CN', 'ACTIVE'),
       (2, 1, 'disabled.example.cn', 'disabled', NULL, NULL, NULL, 'zh-CN', 'DISABLED'),
       (3, 1, 'mixed.example.cn', 'mixed', NULL, NULL, NULL, 'zh-CN', 'ACTIVE');
+    UPDATE sites SET announcement = '{"text":"公告"}' WHERE id = 1;
     INSERT INTO site_hosts (site_id, hostname, host_type, is_canonical, enabled) VALUES
       (1, 'demo.example.cn', 'PRIMARY', 1, 1),
       (1, 'www.demo.example.cn', 'ALIAS', 0, 1),
@@ -79,6 +81,7 @@ describe('resolveSiteByHost', () => {
     expect(res.kind).toBe('primary');
     if (res.kind === 'primary') {
       expect(res.site.id).toBe(1);
+      expect(res.site.announcement?.text).toBe('公告');
       expect(res.site.domain).toBe('demo.example.cn');
     }
   });

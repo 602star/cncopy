@@ -116,7 +116,16 @@ export default function SitesPage() {
 
   function startEdit(s: Site) {
     setEditing(s);
+    const localTime = (iso?: string | null) => {
+      if (!iso) return '';
+      const date = new Date(iso);
+      return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    };
     setEditForm({
+      message: s.announcement?.text ?? '',
+      link: s.announcement?.url ?? '',
+      start: localTime(s.announcement?.start),
+      end: localTime(s.announcement?.end),
       domain: s.domain,
       www_domain: s.www_domain ?? '',
       download_domain: s.download_domain ?? '',
@@ -131,6 +140,10 @@ export default function SitesPage() {
   async function saveEdit() {
     if (!editing || !editForm) return;
     const errs = validateFields({ domain: editForm.domain }, [req('domain', '域名')]);
+    if (editForm.message.trim()) {
+      if (editForm.start && editForm.end && editForm.start >= editForm.end) errs.end = '结束时间须晚于开始时间';
+      if (editForm.link.trim() && !/^https?:\/\//i.test(editForm.link.trim())) errs.link = '请输入完整的 HTTP 或 HTTPS 链接';
+    }
     setEditErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setSaving(true);
@@ -142,6 +155,11 @@ export default function SitesPage() {
         name_zh: editForm.name_zh || null,
         brand_name: editForm.brand_name || null,
         locale: editForm.locale,
+        announcement: editForm.message.trim() ? {
+          text: editForm.message.trim(), url: editForm.link.trim() || null,
+          start: editForm.start ? new Date(editForm.start).toISOString() : null,
+          end: editForm.end ? new Date(editForm.end).toISOString() : null,
+        } : null,
         logo_url: editForm.logo_url || null,
       });
       showToast('站点已更新', 'success');

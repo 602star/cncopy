@@ -51,6 +51,9 @@ export const sites = sqliteTable(
     name_zh: text('name_zh'),
     brand_name: text('brand_name'),
     locale: text('locale').notNull().default('zh-CN'),
+    announcement: text('announcement', { mode: 'json' }).$type<{
+      text: string; url?: string | null; start?: string | null; end?: string | null;
+    }>(),
     logo_url: text('logo_url'),
     theme_json: text('theme_json', { mode: 'json' })
       .$type<Record<string, unknown>>()

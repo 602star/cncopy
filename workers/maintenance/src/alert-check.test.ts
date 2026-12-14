@@ -13,14 +13,14 @@ import {
   sites,
   releases,
   releaseAssets,
-  assetDistributions,
+  assetDistributions, downloadFeedback,
   settings,
   SETTINGS_KEYS,
   gatewayNodes,
   gatewayMetrics,
 } from '@cncopy/db';
 import {
-  gatewaySnapshot,
+  gatewaySnapshot, createRedeemBatch, issueCard,
   routeGateways,
   readAlertCenter,
   updateAlerts,
@@ -284,4 +284,23 @@ test('完整备份运行中可执行巡检，定时器不重入，停止时等�
     release();
     await stop();
   }
+});
+
+test('已发未兑换也扣减 API 库存，反馈处理后不再告警', t => {
+  const { db } = fixture(t);
+  db.insert(projects).values({ key: 'p', name: 'p' }).run();
+  db.insert(sites).values({ project_id: 1, domain: 'test.example' }).run();
+  db.insert(downloadFeedback).values({ site_id: 1, target: '下载页', reason: '下载异常', updated_at: now }).run();
+  const { batchId } = createRedeemBatch({
+    db, siteId: 1, name: 'cards', quantity: 1, maxUses: 2, validFrom: after(-60), expiresAt: null,
+    scopeType: 'site', scopeId: null, salesChannel: null, note: null, createdBy: null,
+    codePepper: 'test', cardSecret: 'test-key',
+  });
+  const active = (key: string) => collectAlerts(db, now).some(a => a.key === key);
+  assert.ok(active('feedback:1'));
+  assert.ok(!active('stock:1'));
+  db.update(downloadFeedback).set({ resolved_at: now }).run();
+  issueCard(db, { siteId: 1, batchId, orderId: 'order', key: 'key', secret: 'test-key', pepper: 'test' }, now);
+  assert.ok(!active('feedback:1'));
+  assert.ok(active('stock:1'));
 });

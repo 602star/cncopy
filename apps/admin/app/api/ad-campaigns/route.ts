@@ -26,6 +26,7 @@ export const POST = defineApi({
         end_at: d.end_at ? new Date(d.end_at) : null,
         priority: d.priority,
         weight: d.weight,
+        frequency_cap: d.frequency_cap ?? null,
       })
       .returning();
 

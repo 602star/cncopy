@@ -9,7 +9,7 @@
 | 表 | 说明 |
 |----|------|
 | `projects` | 项目（对应一个上游 GitHub 仓库 / 官方软件） |
-| `sites` | 站点（多租户单元，`project_id` 关联项目，含 slug / 品牌 / 主题 / SEO 配置） |
+| `sites` | 站点（多租户单元，`project_id` 关联项目，含 slug / 品牌 / 主题 / SEO 配置及可空的公告 JSON `announcement`） |
 | `site_hosts` | 站点 Host 映射（PRIMARY/ALIAS、canonical、enabled），Host → site_id 解析 |
 
 ## 发布与分发（`releases.ts`）
@@ -26,12 +26,14 @@
 |----|------|
 | `redeem_batches` | 兑换码批次（授权范围、总量、过期时间） |
 | `redeem_codes` | 兑换码（HMAC 哈希存储，状态机：未使用/已使用/禁用/过期） |
+| `card_inventory` | 自动发卡专用库存，保存随机种子、前缀、发放时间和全局唯一订单号、幂等键 |
 | `download_tickets` | 下载授权票据（签名、范围、剩余次数、TTL） |
 
 ## 下载数据面（`download.ts`）
 
 | 表 | 说明 |
 |----|------|
+| `download_feedback` | 按站点、目标、原因合并的反馈及处理时间 |
 | `download_sessions` | 下载会话（ticket / asset / 客户端 IP） |
 | `download_events` | 下载事件（渠道跳转 / 兑换 / 下载结果，缓冲批量写） |
 
@@ -40,9 +42,9 @@
 | 表 | 说明 |
 |----|------|
 | `ad_slots` | 标准广告位（HOME_AFTER_HERO / DOWNLOAD_TOP / FOOTER_PROMO 等） |
-| `ad_campaigns` | 广告活动（创意、目标 URL、起止时间、优先级/权重） |
+| `ad_campaigns` | 广告活动（创意、目标 URL、起止时间、优先级/权重、滚动曝光上限 `frequency_cap`） |
 | `ad_placements` | 广告投放（campaign × slot × 站点 + device/page 规则） |
-| `ad_events` | 广告事件（曝光 / 点击，缓冲写） |
+| `ad_events` | 广告事件（曝光 / 可见曝光 / 点击，缓冲写） |
 
 ## 网关（`gateway.ts`）
 

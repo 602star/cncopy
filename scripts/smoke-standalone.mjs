@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHmac, randomBytes } from 'node:crypto';
 import console from 'node:console';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -27,6 +28,9 @@ const env = {
   ...process.env, NODE_ENV: 'production', NODE_PATH: '', DATABASE_URL: dbFile,
   UPLOAD_ROOT: path.join(fixture, 'data', 'uploads'),
   ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'standalone-smoke-password', SESSION_SECRET: 'standalone-smoke-session-secret',
+  CARD_SIGNING_SECRET: randomBytes(32).toString('hex'),
+  CARD_DERIVATION_SECRET: randomBytes(32).toString('hex'),
+  REDEEM_CODE_PEPPER: randomBytes(32).toString('hex'),
   TICKET_SIGNING_SECRET: 'standalone-smoke-ticket-secret',
 };
 const seeded = spawnSync(process.execPath, [dbRequire.resolve('tsx/cli'), path.join(root, 'packages/db/scripts/seed.ts')], {
@@ -111,6 +115,44 @@ try {
   const cookie = login.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie, 'Login must issue a session');
   await request(bases.admin, '/api/projects', { headers: { cookie } });
+  const adminHeaders = { cookie, 'content-type': 'application/json' };
+  const { sites } = await (await request(bases.admin, '/api/sites', { headers: adminHeaders })).json();
+  const site = sites.find(s => s.domain === 'demo.example.cn');
+  const webHeaders = { host: site.domain, 'content-type': 'application/json' };
+  const batch = await fetch(bases.admin + '/api/redeem-batches', {
+    method: 'POST', headers: adminHeaders,
+    body: JSON.stringify({ site_id: site.id, name: 'smoke', auto_issue: true, quantity: 2, max_uses: 1 }),
+  });
+  assert.equal(batch.status, 201);
+  const { batch_id, codes } = await batch.json();
+  assert.deepEqual(codes, []);
+  const batchKey = createHmac('sha256', env.CARD_SIGNING_SECRET)
+    .update('issue-v1:' + site.id + ':' + batch_id).digest('hex');
+  const issue = async (order_id) => {
+    const body = JSON.stringify({ batch_id, order_id });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', batchKey).update([ts, order_id, body].join('\n')).digest('hex');
+    return (await request(bases.web, '/api/cards/issue', {
+      method: 'POST', body,
+      headers: { ...webHeaders, 'idempotency-key': order_id, 'x-timestamp': ts, 'x-signature': signature },
+    })).json();
+  };
+  const [first, retry, second] = await Promise.all([issue('o1'), issue('o1'), issue('o2')]);
+  assert.ok(first.code && first.code === retry.code && first.code !== second.code);
+  const detail = await (await request(bases.admin, '/api/redeem-codes/lookup', {
+    method: 'POST', headers: adminHeaders, body: JSON.stringify({ code: first.code }),
+  })).json();
+  assert.equal(detail.order_id, 'o1');
+  const feedback = await fetch(bases.web + '/api/download-feedback', {
+    method: 'POST', headers: webHeaders, body: JSON.stringify({ reason: '下载异常' }),
+  });
+  assert.equal(feedback.status, 204);
+  const dashboard = await (await request(bases.admin, '/api/dashboard', { headers: adminHeaders })).json();
+  const pending = dashboard.todos.feedback[0];
+  assert.equal(pending.reason, '下载异常');
+  await request(bases.admin, '/api/download-feedback/' + pending.id, {
+    method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ reports: pending.reports }),
+  });
   const httpSmoke = spawnSync(process.execPath, [path.join(root, 'scripts/smoke-docker-http.mjs')], {
     env: { ...env, CNCOPY_DATA_DIR: path.join(fixture, 'data'), CNCOPY_CONTENT_DIR: path.join(fixture, 'admin/content'),
       SMOKE_WEB_URL: bases.web, SMOKE_ADMIN_URL: bases.admin, SMOKE_ADMIN_PASSWORD: env.ADMIN_PASSWORD },

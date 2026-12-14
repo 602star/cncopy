@@ -31,7 +31,7 @@ export function getAdClickTarget(
   return findAdClickTarget(createDb(getPool()), siteId, placementId);
 }
 
-export function recordAdRendered(siteId: number, ad: ResolvedAd): void {
+export function recordAdRendered(siteId: number, ad: Pick<ResolvedAd, 'placementId' | 'campaignId' | 'slotKey'>): void {
   recordAdEventBuffered({
     siteId,
     campaignId: ad.campaignId,

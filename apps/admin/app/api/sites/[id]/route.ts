@@ -31,6 +31,7 @@ export const PATCH = defineIdApi({
         ...(d.name_zh !== undefined ? { name_zh: d.name_zh ?? null } : {}),
         ...(d.brand_name !== undefined ? { brand_name: d.brand_name ?? null } : {}),
         ...(d.locale !== undefined ? { locale: d.locale } : {}),
+        ...(d.announcement !== undefined ? { announcement: d.announcement } : {}),
         ...(d.logo_url !== undefined ? { logo_url: d.logo_url ?? null } : {}),
         ...(d.theme_json !== undefined ? { theme_json: d.theme_json } : {}),
         ...(d.seo_json !== undefined ? { seo_json: d.seo_json } : {}),

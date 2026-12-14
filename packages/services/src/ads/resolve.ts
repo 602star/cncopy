@@ -67,6 +67,7 @@ async function collectCandidates(
       creative: adCampaigns.creative,
       priority: adCampaigns.priority,
       weight: adCampaigns.weight,
+      cap: adCampaigns.frequency_cap,
       page_rule: adPlacements.page_rule,
       device_rule: adPlacements.device_rule,
       reserved_height: adSlots.reserved_height,
@@ -113,6 +114,7 @@ async function collectCandidates(
     const alt = typeof creative.alt === 'string' ? creative.alt : (row.name ?? '');
     collected.candidates.push({
       ad: {
+        ...(row.cap ? { frequencyCap: row.cap } : {}),
         placementId: row.placement_id,
         campaignId: row.campaign_id,
         slotKey: row.slot_key,
@@ -199,6 +201,7 @@ export async function resolveSlot(
       format,
       reservedHeight,
       ads: candidates.slice(0, limit).map((c) => c.ad),
+      alternatives: candidates.slice(limit, limit + 12).map(c => c.ad),
     };
   }
 
@@ -211,5 +214,16 @@ export async function resolveSlot(
   for (const c of candidates) if (c.priority > maxPriority) maxPriority = c.priority;
   const tier = candidates.filter((c) => c.priority === maxPriority);
   const ad = pickWeighted(tier, (c) => c.weight, random).ad;
-  return { slotKey, format, reservedHeight, ads: [ad] };
+  if (!ad.frequencyCap) return { slotKey, format, reservedHeight, ads: [ad] };
+  // 首选活动达到频控后，客户端依次尝试同优先级和较低优先级的候选。
+  const remaining = candidates.filter(c => c.ad !== ad);
+  const alternatives: ResolvedAd[] = [];
+  while (remaining.length && alternatives.length < 12) {
+    const tier = remaining.filter(c => c.priority === remaining[0]!.priority);
+    const next = pickWeighted(tier, c => c.weight, random);
+    alternatives.push(next.ad);
+    if (!next.ad.frequencyCap) break;
+    remaining.splice(remaining.indexOf(next), 1);
+  }
+  return { slotKey, format, reservedHeight, ads: [ad], alternatives };
 }

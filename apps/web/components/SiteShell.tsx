@@ -13,6 +13,7 @@ import { listPublicAssetNames } from '@/lib/releases';
 import { isPreviewRequest } from '@/lib/site-context';
 import { AdSlotKey } from '@cncopy/shared';
 import { themeToCssVars, themeDarkToCssVars, parseTheme, ToastContainer } from '@cncopy/ui';
+import Announcement from './Announcement';
 import AdSlot from './AdSlot';
 import BackToTop from './BackToTop';
 import { BrandLogo } from './BrandLogo';
@@ -131,6 +132,7 @@ export default async function SiteShell({
         </div>
       ) : null}
 
+      {site.announcement && <Announcement siteId={site.id} notice={site.announcement} />}
       {/* 期刊式报头:细顶线 + 品牌字标 + 导航 */}
       <header className="sticky top-0 z-50 border-b border-[var(--color-foreground)]/80 bg-[var(--color-background)]/92 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">

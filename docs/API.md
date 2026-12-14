@@ -23,6 +23,8 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
+| POST | `/api/cards/issue` | 按站点和批次签名发卡，见[接入示例](CARD_ISSUANCE.md) |
+| POST | `/api/download-feedback` | 提交 `reason` 和可选的网盘 `pan` 或版本 `tag` 与文件 `asset`。同一站点每 IP 每进程每分钟最多 5 次。启用 Turnstile 时带 `token` |
 | POST | `/api/redeem` | 兑换码 → 下载 Ticket；支持 `Idempotency-Key` 防重复核销 |
 | POST | `/api/free-ticket` | 免费领取直链；支持 `Idempotency-Key` 防重复扣配额 |
 | POST | `/api/download/status` | `{ticket, asset_id}` 查询凭证余量与下载请求状态，不扣额度 |
@@ -30,7 +32,7 @@
 | GET | `/go/github/[assetId]` | GitHub 官方渠道跳转（记录事件 + 302） |
 | GET | `/go/pan/[distributionId]` | 网盘（PAN）渠道跳转（防开放重定向 / 跨租户） |
 | GET | `/go/ad/[placementId]` | 广告点击跳转（记录 click + 302） |
-| POST | `/api/ad/viewable` | 广告可见性事件上报（本地持久队列批量写） |
+| POST | `/api/ad/viewable` | 广告可见性上报，客户端限频后另传 `event=rendered` 记录实际投放 |
 
 网关 `GET /d/{ticket}` 和 `HEAD` 使用相同格式的 SHA256 强 ETag。带 `If-Range` 的续传只有在强校验器匹配时才返回分段，版本不匹配时重新返回整文件。冷缓存收到错误的上游分段时返回 502。严格校验下缺少摘要返回 `DIGEST_REQUIRED`，无法为校验预留空间返回 `CACHE_UNAVAILABLE`，均为 503。
 
@@ -61,7 +63,7 @@
 | GET / POST | `/api/projects` | 项目列表 / 新建 |
 | GET / PATCH | `/api/projects/[id]` | 项目详情 / 更新 |
 | GET / POST | `/api/sites` | 站点列表 / 新建 |
-| GET / PATCH | `/api/sites/[id]` | 站点详情 / 更新 |
+| GET / PATCH | `/api/sites/[id]` | 站点详情 / 更新，`announcement` 接收 `{text, url?, start?, end?}`，时间用带时区的 ISO 8601，设为 null 下线 |
 | GET / PUT / POST | `/api/sites/[id]/content` | 正式内容读取、保存草稿、发布 / 恢复 / 文件副本重试 |
 | GET | `/api/sites/[id]/export` | 默认导出正式内容，`?draft=1` 导出草稿 |
 | POST | `/api/preview-token` | `{siteId, revisionId?}` 签发站点或固定内容版本的预览令牌 |
@@ -100,15 +102,17 @@
 | GET / POST | `/api/redeem-batches` | 兑换批次列表 / 新建 |
 | GET | `/api/redeem-batches/[id]/detail` | 批次明细 |
 | GET | `/api/redeem-batches/[id]/export` | 批次导出 |
-| PATCH | `/api/redeem-codes/[id]` | 兑换码更新（禁用等） |
+| POST | `/api/redeem-codes/lookup` | 请求体 `{code}`，返回次数、有效期、订单、最近 30 张 Ticket 及其最近 200 次下载尝试 |
+| PATCH | `/api/redeem-codes/[id]` | 每次传一个字段，`enabled` 启停、`add_uses` 增加总次数、`extend_days` 从较晚的当前时间或到期时间起延期 |
 | POST | `/api/redeem-codes/batch-status` | 兑换码批量状态 |
 
 ### 广告
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
+| GET | `/api/ad-performance` | 近 30 天按活动、站点、广告位和投放分组的事件数及未来 7 天到期的已启用活动 |
 | GET / POST | `/api/ad-campaigns` | 广告活动列表 / 新建 |
-| PATCH / DELETE | `/api/ad-campaigns/[id]` | 广告活动更新 / 删除 |
+| PATCH / DELETE | `/api/ad-campaigns/[id]` | 广告活动更新 / 删除。频控字段 `frequency_cap` 为 `{max_impressions, window_minutes}` 或 null。按同站点浏览器本地存储跨投放位计数，未配置的弹窗每个投放位 24 小时一次 |
 | GET / POST | `/api/ad-placements` | 广告投放列表 / 新建 |
 | PATCH / DELETE | `/api/ad-placements/[id]` | 广告投放更新 / 删除 |
 | GET | `/api/ad-slots` | 标准广告位列表 |
@@ -118,7 +122,8 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/dashboard` | 经营 Dashboard 聚合 KPI |
+| GET | `/api/dashboard` | 经营 Dashboard 聚合 KPI 与 `todos.feedback` 待处理反馈 |
+| PATCH | `/api/download-feedback/[id]` | 传入当前 `{reports}` 标记已处理，若累计次数发生变化则返回 409。下一轮平台巡检同步告警状态 |
 | GET | `/api/stats` | 访问统计（`range=today|7d|30d|all|custom`） |
 | GET | `/api/metrics` | Prometheus 指标（admin 进程） |
 | GET | `/api/observability` | 进程内实时观测快照（结构化 JSON，另含 `services`：web / admin 自身进程占用） |

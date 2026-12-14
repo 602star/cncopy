@@ -1,4 +1,4 @@
-import { eq, redeemBatches, redeemCodes, sql } from '@cncopy/db';
+import { cardInventory, eq, redeemBatches, redeemCodes, sql } from '@cncopy/db';
 import { createRedeemBatch } from '@cncopy/services';
 import { writeAudit } from '@/lib/audit';
 import { redeemBatchCreateSchema } from '@/lib/validation';
@@ -17,11 +17,14 @@ export const GET = defineApi({
         sales_channel: redeemBatches.sales_channel,
         note: redeemBatches.note,
         created_at: redeemBatches.created_at,
+        api_count: sql<number>`count(${cardInventory.code_id})`,
+        issued_count: sql<number>`count(${cardInventory.issued_at})`,
         used_count: sql<number>`COALESCE(SUM(${redeemCodes.used_count}), 0)`,
         enabled_count: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.enabled} = 1 THEN 1 ELSE 0 END), 0)`,
       })
       .from(redeemBatches)
       .leftJoin(redeemCodes, eq(redeemCodes.batch_id, redeemBatches.id))
+      .leftJoin(cardInventory, eq(cardInventory.code_id, redeemCodes.id))
       .groupBy(redeemBatches.id)
       .orderBy(redeemBatches.id);
     return ok({ batches: list });
@@ -34,9 +37,15 @@ export const POST = defineApi({
     const pepper = process.env.REDEEM_CODE_PEPPER;
     if (!pepper) return err('redeem_pepper_unconfigured', 503);
 
-    // 完整明文只在本次返回一次;之后后台仅能看到 prefix。
+    if (d.expires_at && Date.parse(d.expires_at) <= Math.max(Date.now(), d.valid_from ? Date.parse(d.valid_from) : 0)) {
+      return err('invalid_expiry', 400, { message: '过期时间必须晚于当前时间及生效时间' });
+    }
+    const cardSecret = d.auto_issue ? process.env.CARD_DERIVATION_SECRET : undefined;
+    if (d.auto_issue && (!cardSecret || cardSecret.length < 32)) {
+      return err('card_secret_unconfigured', 503, { message: '请先配置自动发卡派生密钥' });
+    }
     const result = createRedeemBatch({
-      db,
+      db, cardSecret,
       name: d.name,
       quantity: d.quantity,
       siteId: d.site_id,
@@ -58,6 +67,7 @@ export const POST = defineApi({
       entity_id: result.batchId,
       after: {
         name: d.name,
+        auto_issue: !!d.auto_issue,
         quantity: d.quantity,
         site_id: d.site_id,
         max_uses: d.max_uses ?? null,

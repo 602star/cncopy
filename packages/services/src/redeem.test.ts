@@ -209,3 +209,49 @@ test('redeem retry with same idempotency key returns encrypted original ticket w
   assert.throws(() => redeemCode({ ...input, siteId: 2 }), /IDEMPOTENCY_CONFLICT/);
   assert.equal(db.select().from(schema.downloadTickets).all().length, 1);
 });
+
+test('专用发卡批次不导出明文，重试只发同一码，手工批次及跨站请求不可分配', async () => {
+  const { issueCard } = await import('./card-issuance');
+  const db = makeDb();
+  seedTenant(db);
+  const options = {
+    db, siteId: 1, name: 'api', quantity: 2, maxUses: 1, validFrom: null, expiresAt: null,
+    scopeType: 'site' as const, scopeId: null, salesChannel: null, note: null, createdBy: null,
+    codePepper: 'pepper', codePrefix: 'api',
+  };
+  const secret = 'test-only'.repeat(5);
+  const manual = createRedeemBatch(options);
+  const batch = createRedeemBatch({ ...options, cardSecret: secret });
+  assert.deepEqual(batch.codes, []);
+  const input = { siteId: 1, batchId: batch.batchId, orderId: 'o1', key: 'k1', secret, pepper: 'pepper' };
+  assert.equal(issueCard(db, { ...input, batchId: manual.batchId }).error, 'out_of_stock');
+  assert.equal(issueCard(db, { ...input, siteId: 2 }).error, 'out_of_stock');
+  assert.equal(issueCard(db, { ...input, secret: 'bad' }).error, 'key_mismatch');
+  const first = issueCard(db, input);
+  assert.match(first.code!, /^API-/);
+  assert.equal(redeemCode({
+    db, siteId: 1, projectId: 1, assetId: 1, normalizedCode: normalizeCode(first.code),
+    codePepper: 'pepper', ticketSecret: 'ticket-secret',
+  }).kind, 'ok');
+  assert.deepEqual(issueCard(db, input), first);
+  assert.equal(issueCard(db, { ...input, orderId: 'o2' }).error, 'order_conflict');
+  assert.equal(issueCard(db, { ...input, key: 'k2' }).error, 'order_conflict');
+  const second = issueCard(db, { ...input, orderId: 'o2', key: 'k2' });
+  assert.ok(second.code && second.code !== first.code);
+  assert.equal(issueCard(db, { ...input, orderId: 'o3', key: 'k3' }).error, 'out_of_stock');
+});
+
+test('签名绑定站点、批次、时间戳、幂等键和原始请求体', async () => {
+  const { verifyCardRequest } = await import('./card-issuance');
+  const { createHmac } = await import('node:crypto');
+  const secret = 'secret';
+  const batchKey = createHmac('sha256', secret).update('issue-v1:1:2').digest('hex');
+  const signature = createHmac('sha256', batchKey).update('1800000000\nabc\n{}').digest('hex');
+  const args = { secret, siteId: 1, batchId: 2, key: 'abc', signature, timestamp: '1800000000', body: '{}' };
+  const now = 1800000000000;
+  assert.ok(verifyCardRequest(args, now));
+  assert.ok(!verifyCardRequest(args, now + 300001));
+  for (const patch of [{ siteId: 2 }, { batchId: 3 }, { key: 'abd' }, { body: '{ }' }, { signature: '0' }]) {
+    assert.ok(!verifyCardRequest({ ...args, ...patch }, now));
+  }
+});

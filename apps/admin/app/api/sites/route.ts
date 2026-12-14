@@ -47,6 +47,7 @@ export const POST = defineApi({
         name_zh: d.name_zh ?? null,
         brand_name: d.brand_name ?? null,
         locale: d.locale,
+        announcement: d.announcement ?? null,
         logo_url: d.logo_url ?? null,
         theme_json: d.theme_json,
         seo_json: d.seo_json,

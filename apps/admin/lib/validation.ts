@@ -61,13 +61,24 @@ export const siteCreateSchema = z.object({
   brand_name: z.string().nullish(),
   slug: z.string().max(100).nullish(),
   locale: z.string().max(32).default('zh-CN'),
+  announcement: z.object({
+    text: z.string().trim().min(1).max(240),
+    url: z.string().url().max(2048).regex(/^https?:\/\//i).nullish(),
+    start: z.string().datetime({ offset: true }).nullish(),
+    end: z.string().datetime({ offset: true }).nullish(),
+  }).refine(a => !a.start || !a.end || Date.parse(a.start) < Date.parse(a.end), '公告结束时间须晚于开始时间').nullish(),
   logo_url: z.string().nullish(),
   theme_json: z.record(z.string(), z.unknown()).default({}),
   seo_json: z.record(z.string(), z.unknown()).default({}),
   analytics_json: z.record(z.string(), z.unknown()).default({}),
 });
 
+// Zod 4 的 partial 仍会填充内部默认值。PATCH 只应写入调用者提交的字段。
 export const siteUpdateSchema = siteCreateSchema.partial().extend({
+  locale: siteCreateSchema.shape.locale.removeDefault().optional(),
+  theme_json: siteCreateSchema.shape.theme_json.removeDefault().optional(),
+  seo_json: siteCreateSchema.shape.seo_json.removeDefault().optional(),
+  analytics_json: siteCreateSchema.shape.analytics_json.removeDefault().optional(),
   status: z.enum(SITE_STATUS_VALUES as [SiteStatus, ...SiteStatus[]]).optional(),
 });
 
@@ -82,6 +93,7 @@ export const hostCreateSchema = z.object({
 export const hostUpdateSchema = hostCreateSchema.partial();
 
 export const redeemBatchCreateSchema = z.object({
+  auto_issue: z.boolean().optional(),
   name: z.string().min(1).max(200),
   quantity: z.number().int().min(1).max(5000),
   site_id: z.number().int().positive(),
@@ -113,11 +125,18 @@ export const adCampaignCreateSchema = z.object({
     .default({ image_url: '', alt: '' } as Record<string, unknown>),
   start_at: z.string().datetime({ offset: true }).nullish(),
   end_at: z.string().datetime({ offset: true }).nullish(),
+  frequency_cap: z.object({
+    max_impressions: z.number().int().min(1).max(1000),
+    window_minutes: z.number().int().min(1).max(525600),
+  }).nullish(),
   priority: z.number().int().min(-1000).max(1000).default(0),
   weight: z.number().int().min(1).max(1_000_000).default(1),
 });
 
 export const adCampaignUpdateSchema = adCampaignCreateSchema.partial().extend({
+  creative: adCampaignCreateSchema.shape.creative.removeDefault().optional(),
+  priority: adCampaignCreateSchema.shape.priority.removeDefault().optional(),
+  weight: adCampaignCreateSchema.shape.weight.removeDefault().optional(),
   enabled: z.boolean().optional(),
 });
 

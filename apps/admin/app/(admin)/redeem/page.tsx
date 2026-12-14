@@ -1,5 +1,6 @@
 'use client';
 
+import CodeLookup from './CodeLookup';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, Button, Input, Select, Table, Pagination, showToast, type Column } from '@cncopy/ui';
@@ -14,6 +15,7 @@ import { AlertIcon, CopyIcon, DownloadIcon } from '../_components/icons';
 interface RedeemBatch {
   id: number;
   name: string;
+  api_count: number; issued_count: number;
   quantity: number;
   sales_channel: string | null;
   note: string | null;
@@ -78,6 +80,8 @@ export default function RedeemPage() {
   );
   const batches = data?.batches ?? [];
 
+  const [automatic, setAutomatic] = useState(false);
+  const [expiry, setExpiry] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [generated, setGenerated] = useState<GeneratedResult | null>(null);
   const [showAllCodes, setShowAllCodes] = useState(false);
@@ -207,6 +211,8 @@ export default function RedeemPage() {
       // 明文码只在本次响应返回一次,必须就地保存到 state 展示给用户。
       setSubmitting(true);
       const result = await apiPost<Omit<GeneratedResult, 'site_label'>>('/api/redeem-batches', {
+        auto_issue: automatic,
+        expires_at: expiry ? new Date(expiry).toISOString() : null,
         name: form.batch_name,
         site_id: Number(form.site_id),
         quantity: Number(form.code_count),
@@ -216,7 +222,10 @@ export default function RedeemPage() {
         code_prefix: form.code_prefix.trim() || null,
       });
       const siteLabel = sites.find((s) => s.value === form.site_id)?.label ?? `#${form.site_id}`;
-      setGenerated({ ...result, site_label: siteLabel });
+      setGenerated(automatic ? null : { ...result, site_label: siteLabel });
+      if (automatic) showToast('已生成自动发卡批次 #' + result.batch_id, 'success');
+      setAutomatic(false);
+      setExpiry('');
       setShowAllCodes(false);
       setShowForm(false);
       setForm({
@@ -281,6 +290,7 @@ export default function RedeemPage() {
         }
       />
 
+      <CodeLookup reload={reload} />
       {/* 生成结果:明文码只显示这一次 */}
       {generated && (
         <Card className="mb-6 border-l-2 border-l-[var(--color-success)]">
@@ -426,6 +436,8 @@ export default function RedeemPage() {
                 />
               )}
             </div>
+            <Input label="过期时间（可选，本地时间）" type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} />
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />自动发卡 API 专用批次（不显示或导出明文）</label>
             <div className="space-y-2">
               <Button type="submit" loading={submitting} disabled={submitting}>
                 {submitting
@@ -434,7 +446,7 @@ export default function RedeemPage() {
                     : '正在生成…'
                   : '生成兑换码'}
               </Button>
-              {Number(form.code_count) >= 1000 && (
+              {!automatic && Number(form.code_count) >= 1000 && (
                 <p className="text-xs text-[var(--color-muted-foreground)]">
                   大批量生成时请耐心等待，完成后明文兑换码只会显示这一次。
                 </p>
@@ -482,7 +494,7 @@ function batchColumns(router: ReturnType<typeof useRouter>): Column<RedeemBatch>
           onClick={() => router.push(`/redeem/${b.id}`)}
           className="font-medium text-[var(--color-primary)] hover:underline"
         >
-          {b.name}
+          {b.name}{b.api_count > 0 && <span className="ml-2 text-xs">API 已发 {b.issued_count}/{b.api_count}</span>}
         </button>
       ),
     },

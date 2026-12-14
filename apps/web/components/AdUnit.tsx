@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useAdViewable } from './useAdViewable';
+import { useState } from 'react';
 import type { ResolvedAd } from '@cncopy/services';
 
 /**
@@ -15,56 +16,8 @@ import type { ResolvedAd } from '@cncopy/services';
  */
 export default function AdUnit({ ad }: { ad: ResolvedAd }) {
   const reserved = ad.reservedHeight ?? 90;
-  const containerRef = useRef<HTMLDivElement>(null);
-  const firedRef = useRef(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [broken, setBroken] = useState(false);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || firedRef.current) return;
-
-    const report = () => {
-      if (firedRef.current) return;
-      firedRef.current = true;
-      try {
-        void fetch('/api/ad/viewable', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ placementId: ad.placementId }),
-          keepalive: true,
-        });
-      } catch {
-        // 静默:广告统计失败不影响渲染。
-      }
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            if (timerRef.current === null) {
-              timerRef.current = setTimeout(() => {
-                timerRef.current = null;
-                report();
-                observer.disconnect();
-              }, 1000);
-            }
-          } else if (timerRef.current !== null) {
-            clearTimeout(timerRef.current);
-            timerRef.current = null;
-          }
-        }
-      },
-      { threshold: 0.5 },
-    );
-
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-    };
-  }, [ad.placementId]);
+  const containerRef = useAdViewable<HTMLDivElement>(ad.placementId, broken);
 
   // 破图静默隐藏(不占用预留高度)。
   if (broken) return null;

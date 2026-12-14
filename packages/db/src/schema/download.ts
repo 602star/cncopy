@@ -100,3 +100,17 @@ export const downloadAttempts = sqliteTable('download_attempts', {
   updated_at: integer('updated_at', { mode: 'timestamp' }).notNull(),
 }, table => [index('download_attempts_ticket_started_idx').on(table.ticket_id, table.started_at),
   index('download_attempts_updated_idx').on(table.updated_at)]);
+
+// 同站点、下载目标和原因合并为一条待办，后续反馈会重新打开已处理的记录。
+export const downloadFeedback = sqliteTable('download_feedback', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  site_id: integer('site_id').notNull().references(() => sites.id, { onDelete: 'cascade' }),
+  target: text('target').notNull(),
+  reason: text('reason').notNull(),
+  reports: integer('reports').notNull().default(1),
+  updated_at: integer('updated_at', { mode: 'timestamp' }).notNull(),
+  resolved_at: integer('resolved_at', { mode: 'timestamp' }),
+}, t => [
+  uniqueIndex('feedback_target_idx').on(t.site_id, t.target, t.reason),
+  index('feedback_pending_idx').on(t.resolved_at, t.updated_at),
+]);

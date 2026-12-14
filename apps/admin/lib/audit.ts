@@ -21,6 +21,7 @@ export interface AuditInput {
     | 'asset_distribution'
     | 'release'
     | 'gateway_node'
+    | 'download_feedback'
     | 'system';
   entity_id?: number;
   before?: Record<string, unknown> | null;

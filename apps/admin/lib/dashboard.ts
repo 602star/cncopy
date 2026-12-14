@@ -1,6 +1,7 @@
 import { gatewaySnapshot } from '@cncopy/services';
 import { and, count, eq, gte, gt, or, sql, lt, inArray } from '@cncopy/db';
 import {
+  downloadFeedback as feedback, desc, isNull,
   projects,
   sites,
   releases,
@@ -219,6 +220,10 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
     },
     site_health: siteHealth,
     todos: {
+      feedback: db.select({ id: feedback.id, domain: sites.domain, reason: feedback.reason, target: feedback.target,
+        reports: feedback.reports, updated_at: feedback.updated_at })
+        .from(feedback).innerJoin(sites, eq(sites.id, feedback.site_id))
+        .where(isNull(feedback.resolved_at)).orderBy(desc(feedback.updated_at)).all(),
       pending_pan: pendingPan,
       sync_errors: syncErrors,
       disabled_sites: disabledSites,

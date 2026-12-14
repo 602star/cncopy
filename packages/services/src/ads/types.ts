@@ -10,6 +10,7 @@ import type { AdSlotFormat } from '@cncopy/shared';
 export const AD_FORMAT_IMAGE = 'image' as const;
 
 export interface ResolvedAd {
+  frequencyCap?: { max_impressions: number; window_minutes: number };
   placementId: number;
   campaignId: number;
   slotKey: string;
@@ -25,6 +26,7 @@ export interface ResolvedSlot {
   format: AdSlotFormat;
   reservedHeight: number | null;
   ads: ResolvedAd[];
+  alternatives?: ResolvedAd[];
 }
 
 export interface ResolveAdContext {

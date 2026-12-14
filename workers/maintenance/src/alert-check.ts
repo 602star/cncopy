@@ -11,7 +11,7 @@ import {
   sites,
   projects,
   redeemBatches,
-  redeemCodes,
+  redeemCodes, cardInventory, downloadFeedback as feedback, isNull,
   type Db,
 } from '@cncopy/db';
 import {
@@ -118,6 +118,12 @@ export function collectAlerts(db: Db, now: Date) {
       '网盘失效 · ' + d.project + ' / ' + d.provider,
       `项目 ${d.project} 的 ${d.provider} 分享链接已失效，请更换或停用`,
     );
+  for (const f of db.select({ id: feedback.id, domain: sites.domain, target: feedback.target,
+    reason: feedback.reason, reports: feedback.reports }).from(feedback)
+    .innerJoin(sites, eq(feedback.site_id, sites.id)).where(isNull(feedback.resolved_at)).all()) {
+    add('feedback:' + f.id, '下载反馈 · ' + f.domain + ' · ' + f.reason,
+      f.domain + ' ' + f.target + ' 收到反馈「' + f.reason + '」，累计 ' + f.reports + ' 次，请在仪表盘处理');
+  }
   const nowSec = Math.floor(now.getTime() / 1000);
   const batchStocks = db
     .select({
@@ -125,14 +131,16 @@ export function collectAlerts(db: Db, now: Date) {
       name: redeemBatches.name,
       channel: redeemBatches.sales_channel,
       quantity: redeemBatches.quantity,
-      available: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.enabled} = 1 AND (${redeemCodes.expires_at} IS NULL OR ${redeemCodes.expires_at} > ${nowSec}) AND (${redeemCodes.max_uses} IS NULL OR ${redeemCodes.used_count} < ${redeemCodes.max_uses}) THEN 1 ELSE 0 END), 0)`,
+      automatic: sql<number>`count(${cardInventory.code_id})`,
+      available: sql<number>`COALESCE(SUM(CASE WHEN ${cardInventory.issued_at} IS NULL AND (${cardInventory.code_id} IS NULL OR (${redeemCodes.used_count} = 0 AND ${redeemCodes.valid_from} <= ${nowSec})) AND ${redeemCodes.enabled} = 1 AND (${redeemCodes.expires_at} IS NULL OR ${redeemCodes.expires_at} > ${nowSec}) AND (${redeemCodes.max_uses} IS NULL OR ${redeemCodes.used_count} < ${redeemCodes.max_uses}) THEN 1 ELSE 0 END), 0)`,
     })
     .from(redeemBatches)
     .leftJoin(redeemCodes, eq(redeemCodes.batch_id, redeemBatches.id))
+    .leftJoin(cardInventory, eq(cardInventory.code_id, redeemCodes.id))
     .groupBy(redeemBatches.id)
     .all();
   for (const b of batchStocks) {
-    if (b.quantity >= 10) {
+    if (b.quantity >= 10 || b.automatic > 0) {
       const avail = Number(b.available) || 0;
       if (avail / b.quantity < 0.1) {
         const ch = b.channel ? `（渠道 ${b.channel}）` : '';

@@ -86,3 +86,29 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: '关闭' }));
   expect(screen.queryByRole('region')).toBeNull();
 });
+
+it('冻结的 Intel Mac UA 优先使用 ARM Client Hints', async () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Macintosh; Intel Mac OS X');
+  const hints = { getHighEntropyValues: async () => ({ platform: 'macOS', architecture: 'arm', bitness: '64' }) };
+  Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: hints });
+  try {
+    const assets = ['app-macos-x64.dmg', 'app-macos-arm64.dmg'].map((name, id) => ({ ...props.assets[0]!, name, id }));
+    render(<DownloadClient {...props} assets={assets} />);
+    expect(await screen.findByRole('button', { name: 'ARM64', pressed: true })).toBeVisible();
+    expect(screen.getByText('app-macos-arm64.dmg')).toBeVisible();
+    expect(screen.queryByText('app-macos-x64.dmg')).toBeNull();
+  } finally { Reflect.deleteProperty(navigator, 'userAgentData'); }
+});
+
+it('用户已手动切换时忽略延迟返回的 Client Hints', async () => {
+  const { act } = await import('@testing-library/react');
+  const hints = { getHighEntropyValues: async () => ({ platform: 'Linux', architecture: 'arm' }) };
+  Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: hints });
+  try {
+    render(<DownloadClient {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Windows' }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Windows', pressed: true })).toBeVisible();
+  } finally { Reflect.deleteProperty(navigator, 'userAgentData'); }
+});

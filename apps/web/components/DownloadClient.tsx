@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import type { ProjectVisibility } from '@cncopy/shared/enums';
@@ -101,12 +101,15 @@ export default function DownloadClient({
   const [detectFallback, setDetectFallback] = useState(false);
   const [autoApplied, setAutoApplied] = useState(false);
 
+  const detection = useRef(0);
+
   // 只在没有明确筛选时自动检测，避免跨设备分享的链接被当前系统覆盖。
   useEffect(() => {
     if (!explicitPlatform && !explicitArch) autoDetect();
   }, []);
 
   function chooseFilters(nextPlatform: PlatformFilter, nextArch: ArchFilter) {
+    detection.current++;
     setAutoApplied(false);
     setPlatform(nextPlatform);
     setArch(nextArch);
@@ -174,9 +177,30 @@ export default function DownloadClient({
     return { recommended: top, others: sorted.slice(1) };
   }, [filtered, platform, arch]);
 
-  function autoDetect() {
-    const p = detectPlatform();
-    const a = detectArch();
+  async function autoDetect() {
+    const request = ++detection.current;
+    let p = detectPlatform();
+    let a = detectArch();
+    const hints = (navigator as Navigator & {
+      userAgentData?: { getHighEntropyValues?: (keys: string[]) => Promise<{
+        architecture?: string; bitness?: string; platform?: string;
+      }> };
+    }).userAgentData;
+    if (hints?.getHighEntropyValues) {
+      try {
+        const info = await hints.getHighEntropyValues(['architecture', 'platform', 'bitness']);
+        const os = info.platform?.toLowerCase();
+        if (os === 'macos' || os === 'windows' || os === 'linux' || os === 'android') p = os;
+        const cpu = info.architecture?.toLowerCase();
+        if (cpu === 'arm') a = info.bitness === '32' ? 'arm32' : 'arm64';
+        else if (cpu === 'arm64' || cpu === 'aarch64') a = 'arm64';
+        else if (cpu === 'x86') a = info.bitness === '32' ? 'x86' : info.bitness === '64' || p === 'macos' ? 'x64' : a;
+        else if (cpu === 'x86_64' || cpu === 'x64') a = 'x64';
+      } catch {
+        // 浏览器可能拒绝返回高熵信息，沿用 UA 检测结果。
+      }
+    }
+    if (request !== detection.current) return;
     setDetected(p);
     setDetectedArch(a);
 

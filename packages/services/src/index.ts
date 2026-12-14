@@ -1,4 +1,5 @@
 export * from './ads';
+export * from './card-issuance';
 export * from './free-direct';
 export * from './redeem';
 export * from './distributions';

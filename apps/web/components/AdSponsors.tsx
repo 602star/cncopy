@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdViewable } from './useAdViewable';
 import { useState } from 'react';
 import type { ResolvedAd } from '@cncopy/services';
 
@@ -8,7 +9,7 @@ import type { ResolvedAd } from '@cncopy/services';
  * - 响应式 logo 网格,保持 logo 比例不拉伸;
  * - 每个 logo 可点击(有 target_url 时走平台跳转以记录 click);
  * - 破图静默隐藏;右上角「广告」合规标识。
- * 事件:rendered 由服务端 AdSlot 记录;click 走 /go/ad/:id。
+ * 可见曝光口径与横幅一致，点击走 /go/ad/:id。
  */
 export default function AdSponsors({ ads }: { ads: ResolvedAd[] }) {
   if (ads.length === 0) return null;
@@ -32,6 +33,7 @@ export default function AdSponsors({ ads }: { ads: ResolvedAd[] }) {
 
 function SponsorLogo({ ad }: { ad: ResolvedAd }) {
   const [broken, setBroken] = useState(false);
+  const ref = useAdViewable<HTMLAnchorElement>(ad.placementId, broken);
   if (broken) return null;
 
   const img = (
@@ -47,6 +49,7 @@ function SponsorLogo({ ad }: { ad: ResolvedAd }) {
 
   return (
     <a
+      ref={ref}
       href={ad.targetUrl ? `/go/ad/${ad.placementId}` : undefined}
       rel="sponsored noopener"
       title={ad.alt}

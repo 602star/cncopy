@@ -1,7 +1,7 @@
 'use client';
 
 import { Card, Badge, Skeleton, Table, type Column } from '@cncopy/ui';
-import { apiGet, useApi } from '@/lib/api-client';
+import { apiGet, apiPatch, useApi } from '@/lib/api-client';
 import {
   SearchIcon,
   TrendingIcon,
@@ -59,7 +59,7 @@ interface ServiceUsage {
 interface DashboardData {
   overview: { projects: number; sites: number; releases: number; disabled_sites: number };
   site_health: SiteHealth[];
-  todos: { pending_pan: number; sync_errors: SyncError[]; disabled_sites: number };
+  todos: { feedback: { id: number; domain: string; target: string; reason: string; reports: number; updated_at: string }[]; pending_pan: number; sync_errors: SyncError[]; disabled_sites: number };
   today: { redirects: number; free_grants: number; downloads: { total: number; completed: number; full_transfers: number; by_channel: ChannelStat[]; by_site: SiteDownloadStat[]; total_bytes: number }; redeems: { total: number; success: number; failed: number; active_batches: number }; ads: { impressions: number; clicks: number; viewable: number; ctr: string } };
   nodes: NodeStatus[];
   services: ServiceUsage[];
@@ -169,7 +169,7 @@ export function DashboardClient() {
   if (!data) return null;
 
   const { overview, site_health, todos, today, nodes, services } = data;
-  const todoCount = todos.pending_pan + todos.sync_errors.length + todos.disabled_sites;
+  const todoCount = todos.feedback.length + todos.pending_pan + todos.sync_errors.length + todos.disabled_sites;
   const activeSites = site_health.filter((s) => s.status === 'ACTIVE').length;
   const draftSites = site_health.filter((s) => s.status === 'DRAFT').length;
   const healthyNodes = nodes.filter((n) => n.healthy === true).length;
@@ -384,6 +384,22 @@ export function DashboardClient() {
       {todoCount > 0 && (
         <div><SectionTitle>待办 <span className="ml-2 rounded-full bg-[var(--color-warning-soft)] px-2 py-0.5 font-data text-xs font-medium text-[var(--color-warning-soft-foreground)]">{todoCount}</span></SectionTitle>
           <div className="space-y-3">
+            {todos.feedback.map(f => (
+              <Card key={'feedback-' + f.id}>
+                <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                  <div className="min-w-0 break-words">
+                    <p className="font-medium">下载反馈 · {f.reason} · 累计 {f.reports} 次</p>
+                    <p>{f.domain} · {f.target} · {formatTime(f.updated_at)}</p>
+                  </div>
+                  <a href={f.target.startsWith('网盘') ? '/pan' : '/releases'} className="underline">排查</a>
+                  <button className="text-[var(--color-primary)]" onClick={async () => {
+                    try { await apiPatch('/api/download-feedback/' + f.id, { reports: f.reports }); }
+                    catch { /* api-client 已提示 */ }
+                    await reload();
+                  }}>标记已处理</button>
+                </div>
+              </Card>
+            ))}
             {todos.pending_pan > 0 && (
               <Card><div className="flex items-start gap-3"><span className="mt-0.5 text-[var(--color-warning)]"><HardDriveIcon className="h-4 w-4" /></span><div className="flex-1"><p className="font-medium text-[var(--color-foreground)]">待上传网盘文件</p><p className="text-sm text-[var(--color-muted-foreground)]">有 {todos.pending_pan} 个 PAN Distribution 处于 PENDING 状态</p></div><Badge variant="warning">{todos.pending_pan}</Badge></div></Card>
             )}

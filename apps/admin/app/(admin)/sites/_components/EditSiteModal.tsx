@@ -43,6 +43,11 @@ export function EditSiteModal({
           <Input label="品牌名" value={form.brand_name} onChange={(e) => onChange({ ...form, brand_name: e.target.value })} />
           <Input label="Locale" value={form.locale} onChange={(e) => onChange({ ...form, locale: e.target.value })} />
           <Input label="Logo URL" value={form.logo_url} onChange={(e) => onChange({ ...form, logo_url: e.target.value })} placeholder="https://…" />
+          <p className="col-span-full border-t border-[var(--color-border)] pt-4 text-sm">顶部公告 · 清空正文即可下线，起止时间可留空（本地时间）</p>
+          <Input label="公告正文" maxLength={240} value={form.message} onChange={e => onChange({ ...form, message: e.target.value })} />
+          <Input label="跳转链接（可选）" error={errors.link} placeholder="https://…" value={form.link} onChange={e => onChange({ ...form, link: e.target.value })} />
+          <Input type="datetime-local" label="开始时间" value={form.start} onChange={e => onChange({ ...form, start: e.target.value })} />
+          <Input type="datetime-local" label="结束时间" error={errors.end} value={form.end} onChange={e => onChange({ ...form, end: e.target.value })} />
         </div>
       )}
     </Modal>

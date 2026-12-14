@@ -113,6 +113,8 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     `CREATE TABLE IF NOT EXISTS obs_alert_states (
         fingerprint TEXT PRIMARY KEY, status TEXT, severity TEXT, summary TEXT, messages_json TEXT,
         first_fired_at INTEGER,last_fired_at INTEGER,last_notified_at INTEGER,resolved_at INTEGER,dedupe_count INTEGER,updated_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS download_feedback (id INTEGER PRIMARY KEY, site_id INTEGER, target TEXT, reason TEXT, reports INTEGER, resolved_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS card_inventory (code_id INTEGER PRIMARY KEY, issued_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS redeem_batches (id INTEGER PRIMARY KEY, name TEXT, sales_channel TEXT, quantity INTEGER)`,
     `CREATE TABLE IF NOT EXISTS gateway_nodes (
       id INTEGER PRIMARY KEY AUTOINCREMENT, node_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,

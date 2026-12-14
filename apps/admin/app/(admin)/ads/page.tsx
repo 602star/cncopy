@@ -1,5 +1,6 @@
 'use client';
 
+import Performance from './Performance';
 import { useEffect, useState } from 'react';
 import {
   Card,
@@ -41,6 +42,7 @@ interface AdCampaign {
   start_at: string | null;
   end_at: string | null;
   priority: number;
+  frequency_cap: { max_impressions: number; window_minutes: number } | null;
   weight: number;
   enabled: boolean;
 }
@@ -70,6 +72,7 @@ type CampaignForm = {
   image_url: string;
   alt: string;
   priority: string;
+  maximum: string; minutes: string;
   weight: string;
   start_at: string;
   end_at: string;
@@ -118,6 +121,7 @@ const EMPTY_CAMPAIGN: CampaignForm = {
   image_url: '',
   alt: '',
   priority: '0',
+  maximum: '', minutes: '1440',
   weight: '1',
   start_at: '',
   end_at: '',
@@ -132,7 +136,7 @@ const EMPTY_PLACEMENT: PlacementForm = {
 };
 
 export default function AdsPage() {
-  const [tab, setTab] = useState<'campaigns' | 'placements' | 'slots'>('campaigns');
+  const [tab, setTab] = useState<'campaigns' | 'placements' | 'slots' | 'performance'>('campaigns');
   const [campaigns, setCampaigns] = useState<AdCampaign[]>([]);
   const [placements, setPlacements] = useState<AdPlacement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -223,6 +227,11 @@ export default function AdsPage() {
       int('priority', '优先级'),
       int('weight', '权重'),
     ]);
+    if (campaignForm.maximum.trim()) {
+      const max = Number(campaignForm.maximum), minutes = Number(campaignForm.minutes);
+      if (!Number.isInteger(max) || max < 1 || max > 1000) errs.maximum = '请输入 1 到 1000 的整数';
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 525600) errs.minutes = '请输入 1 到 525600 的整数';
+    }
     setCampaignErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setBusy(true);
@@ -234,6 +243,9 @@ export default function AdsPage() {
           image_url: campaignForm.image_url || '',
           alt: campaignForm.alt || campaignForm.name,
         },
+        frequency_cap: campaignForm.maximum.trim() ? {
+          max_impressions: Number(campaignForm.maximum), window_minutes: Number(campaignForm.minutes),
+        } : null,
         priority: Number(campaignForm.priority) || 0,
         weight: Number(campaignForm.weight) || 1,
         start_at: fromLocalInput(campaignForm.start_at),
@@ -403,6 +415,8 @@ export default function AdsPage() {
       image_url: typeof cr.image_url === 'string' ? cr.image_url : '',
       alt: typeof cr.alt === 'string' ? cr.alt : '',
       priority: String(c.priority ?? 0),
+      maximum: String(c.frequency_cap?.max_impressions ?? ''),
+      minutes: String(c.frequency_cap?.window_minutes ?? 1440),
       weight: String(c.weight ?? 1),
       start_at: toLocalInput(c.start_at),
       end_at: toLocalInput(c.end_at),
@@ -445,6 +459,7 @@ export default function AdsPage() {
           options={[
             { value: 'campaigns', label: '广告活动' },
             { value: 'placements', label: '广告位投放' },
+            { value: 'performance', label: '效果排行' },
             { value: 'slots', label: '广告位定义' },
           ]}
           value={tab}
@@ -452,7 +467,7 @@ export default function AdsPage() {
         />
       </div>
 
-      {tab === 'campaigns' ? (
+      {tab === 'performance' ? <Performance /> : tab === 'campaigns' ? (
         <CampaignsView
           campaigns={campaigns}
           loading={loading}
@@ -486,6 +501,8 @@ export default function AdsPage() {
           <Input label="创意图片 URL" value={campaignForm.image_url} onChange={(e) => setCampaignForm({ ...campaignForm, image_url: e.target.value })} placeholder="https://…/banner.png" />
           <Input label="替代文字" value={campaignForm.alt} onChange={(e) => setCampaignForm({ ...campaignForm, alt: e.target.value })} />
           <Input label="优先级" value={campaignForm.priority} error={campaignErrors.priority} onChange={(e) => setCampaignForm({ ...campaignForm, priority: e.target.value })} />
+          <Input label="每访客最多曝光（留空关闭活动频控）" value={campaignForm.maximum} error={campaignErrors.maximum} onChange={e => setCampaignForm({ ...campaignForm, maximum: e.target.value })} />
+          <Input label="滚动窗口（分钟，1440 为一天）" value={campaignForm.minutes} error={campaignErrors.minutes} onChange={e => setCampaignForm({ ...campaignForm, minutes: e.target.value })} />
           <Input label="权重" value={campaignForm.weight} error={campaignErrors.weight} onChange={(e) => setCampaignForm({ ...campaignForm, weight: e.target.value })} />
           <div>
             <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">开始时间</label>

@@ -10,7 +10,7 @@ import {
   sites,
   releases,
   releaseAssets,
-  adCampaigns,
+  adCampaigns, downloadFeedback,
 } from '@cncopy/db';
 import {
   listPublicAssetNames,
@@ -210,4 +210,54 @@ it('状态接口只为同站同文件的失败或超时请求提供渠道，不�
   });
   pool.exec('UPDATE releases SET draft=1');
   expect((await status()).status).toBe(410);
+});
+
+it('反馈拒绝跨项目文件和隐藏版本，重复反馈合并并重新打开，超限返回 429', async () => {
+  const { POST } = await import('../app/api/download-feedback/route');
+  const report = (asset: number, tag = 'stable') => POST(new Request('https://demo.test/api/download-feedback', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ asset, tag, reason: '安装包损坏' }),
+  }));
+  expect((await report(4)).status).toBe(404);
+  expect((await report(3, 'hidden')).status).toBe(404);
+  expect((await report(2)).status).toBe(204);
+  const db = createDb(pool);
+  db.update(downloadFeedback).set({ resolved_at: new Date() }).run();
+  expect((await report(2)).status).toBe(204);
+  expect(db.select().from(downloadFeedback).all()).toMatchObject([{ reports: 2, site_id: 1, resolved_at: null }]);
+  expect((await report(2)).status).toBe(204);
+  expect((await report(2)).status).toBe(429);
+});
+
+it('签名发卡接口拒绝无效签名，重复请求只分配一次，响应禁止缓存', async () => {
+  const { createHmac } = await import('node:crypto');
+  const { createRedeemBatch } = await import('@cncopy/services');
+  const { POST } = await import('../app/api/cards/issue/route');
+  const secret = 'd'.repeat(64);
+  const signing = 's'.repeat(64);
+  vi.stubEnv('CARD_DERIVATION_SECRET', secret);
+  vi.stubEnv('CARD_SIGNING_SECRET', signing);
+  vi.stubEnv('REDEEM_CODE_PEPPER', 'fixture-pepper');
+  const { batchId } = createRedeemBatch({
+    db: createDb(pool), siteId: 1, name: 'test', quantity: 1, maxUses: 1, validFrom: null, expiresAt: null,
+    scopeType: 'site', scopeId: null, salesChannel: null, note: null, createdBy: null,
+    cardSecret: secret, codePepper: 'fixture-pepper',
+  });
+  const key = createHmac('sha256', signing).update('issue-v1:1:' + batchId).digest('hex');
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const body = JSON.stringify({ batch_id: batchId, order_id: 'demo:1' });
+  const sig = createHmac('sha256', key).update([timestamp, 'demo:1', body].join('\n')).digest('hex');
+  const send = (signature: string, raw = body) => POST(new Request('https://demo.test/api/cards/issue', {
+    method: 'POST', body: raw, headers: {
+      'Content-Type': 'application/json', 'Idempotency-Key': 'demo:1', 'X-Signature': signature, 'X-Timestamp': timestamp,
+    },
+  }));
+  expect((await send(sig, ' '.repeat(4100))).status).toBe(413);
+  expect((await send('bad')).status).toBe(401);
+  const issued = await send(sig);
+  expect(issued.status).toBe(200);
+  expect(issued.headers.get('Cache-Control')).toBe('no-store');
+  const result = await issued.json();
+  expect(result.code).toMatch(/^[A-F0-9-]+$/);
+  expect(await (await send(sig)).json()).toEqual(result);
 });

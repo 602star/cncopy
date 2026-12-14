@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAdViewableTarget, recordAdViewable } from '@/lib/ads';
+import { getAdViewableTarget, recordAdViewable, recordAdRendered } from '@/lib/ads';
 import { clientIp } from '@/lib/client-ip';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
@@ -13,7 +13,7 @@ const VIEWABLE_LIMIT_PER_IP = 120;
 const VIEWABLE_WINDOW_MS = 60_000;
 
 /**
- * 广告 viewable 上报(依据 §24.5 viewable 语义)。
+ * 广告可见事件与客户端频控后的实际投放上报。
  * 客户端 IntersectionObserver 触发;站点作用域解析 + 限流 + noindex + best-effort,不阻塞页面。
  */
 export async function POST(request: Request): Promise<NextResponse> {
@@ -31,9 +31,14 @@ export async function POST(request: Request): Promise<NextResponse> {
       });
     }
 
+    let rendered = false;
     let placementId: unknown;
     try {
-      const body = (await request.json()) as { placementId?: unknown };
+      const body = (await request.json()) as { placementId?: unknown; event?: unknown };
+      if (body?.event !== undefined && body.event !== 'rendered' && body.event !== 'viewable') {
+        return new NextResponse('bad request', { status: 400, headers: NOINDEX });
+      }
+      rendered = body.event === 'rendered';
       placementId = body.placementId;
     } catch {
       return new NextResponse('bad request', { status: 400, headers: NOINDEX });
@@ -49,7 +54,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       return new NextResponse('not found', { status: 404, headers: NOINDEX });
     }
 
-    recordAdViewable(site.id, {
+    const record = rendered ? recordAdRendered : recordAdViewable;
+    record(site.id, {
       campaignId: target.campaignId,
       placementId: id,
       slotKey: target.slotKey,

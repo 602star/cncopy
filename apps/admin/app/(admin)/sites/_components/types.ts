@@ -13,6 +13,7 @@ export interface Site {
   name_zh: string | null;
   brand_name: string | null;
   locale: string;
+  announcement?: { text: string; url?: string | null; start?: string | null; end?: string | null } | null;
   logo_url: string | null;
   status: string;
   theme_json: SiteTheme | null;
@@ -28,6 +29,7 @@ export interface EditForm {
   name_zh: string;
   brand_name: string;
   locale: string;
+  message: string; link: string; start: string; end: string;
   logo_url: string;
 }
 

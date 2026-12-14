@@ -69,7 +69,7 @@ export default async function GuidePage({
         ) : null}
         {article.body ? (
           <div className="mt-6 border-l-2 border-[var(--color-accent)] bg-[var(--color-card-background)] p-6 sm:p-8">
-            <ReleaseBody body={article.body} />
+            <ReleaseBody body={article.body} guide />
           </div>
         ) : null}
       </article>

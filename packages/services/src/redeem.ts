@@ -1,4 +1,6 @@
-import { validConversionVisitId } from '@cncopy/db';
+import { randomBytes } from 'node:crypto';
+import { deriveCard } from './card-issuance';
+import { cardInventory, validConversionVisitId } from '@cncopy/db';
 import { issueTicketOnce } from './ticket-replay';
 import { and, eq, gt, inArray, isNull, lt, lte, or, sql, type Db } from '@cncopy/db';
 import {
@@ -10,7 +12,7 @@ import {
   hashCode,
   hashTicketToken,
   isCodeInValidityWindow,
-  normalizeCode,
+  normalizeCode, normalizePrefix,
   ReleaseStatus,
   scopeMatches,
   TICKET_TTL_MS,
@@ -171,6 +173,7 @@ function redeemCodeOnce(input: RedeemInput): RedeemOutcome {
 }
 
 export interface CreateBatchInput {
+  cardSecret?: string;
   db: Db;
   name: string;
   quantity: number;
@@ -190,13 +193,13 @@ export interface CreateBatchInput {
 
 export interface CreateBatchResult {
   batchId: number;
-  /** 明文兑换码,只在本次创建返回一次,后续不可恢复。 */
+  /** 人工批次的明文只返回一次，自动发卡批次返回空数组。 */
   codes: string[];
 }
 
 /**
  * 生成一批兑换码并入库(依据 §21.2 / §21.3)。
- * DB 只存 HMAC 摘要与 prefix;明文仅通过返回值一次性交付给调用方(后台导出)。
+ * 人工批次仅存摘要和前缀。自动批次另存随机种子，签名发卡时使用独立密钥派生明文。
  */
 export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
   const { db, codePepper, ...rest } = input;
@@ -218,16 +221,21 @@ export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
     }
     const batchId = inserted.id;
 
+    const inventory = new Map<string, { seed: string; prefix: string }>();
+    const prefix = normalizePrefix(rest.codePrefix);
     const codes: string[] = [];
     const validFrom = rest.validFrom ?? new Date();
     const rows: typeof redeemCodes.$inferInsert[] = [];
     for (let i = 0; i < rest.quantity; i += 1) {
-      const plaintext = generateCode(16, rest.codePrefix);
+      const seed = rest.cardSecret ? randomBytes(16).toString('hex') : '';
+      const plaintext = rest.cardSecret ? deriveCard(rest.cardSecret, seed, prefix) : generateCode(16, rest.codePrefix);
       const normalized = normalizeCode(plaintext);
-      codes.push(plaintext);
+      const hash = hashCode(codePepper, normalized);
+      if (rest.cardSecret) inventory.set(hash, { seed, prefix });
+      else codes.push(plaintext);
       rows.push({
         site_id: rest.siteId,
-        code_hash: hashCode(codePepper, normalized),
+        code_hash: hash,
         code_prefix: codePrefix(normalized),
         max_uses: rest.maxUses,
         valid_from: validFrom,
@@ -243,7 +251,12 @@ export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
     // 分块插入:SQLite 单条语句参数数量有上限(~32766),5000 行 × 10 列会超限。
     const CHUNK = 1000; // 每块 1000 行 × 10 列 = 10000 参数,远低于上限。
     for (let start = 0; start < rows.length; start += CHUNK) {
-      tx.insert(redeemCodes).values(rows.slice(start, start + CHUNK)).run();
+      const insert = tx.insert(redeemCodes).values(rows.slice(start, start + CHUNK));
+      if (!rest.cardSecret) insert.run();
+      else {
+        const saved = insert.returning({ code_id: redeemCodes.id, hash: redeemCodes.code_hash }).all();
+        tx.insert(cardInventory).values(saved.map(({code_id, hash}) => ({ code_id, ...inventory.get(hash)! }))).run();
+      }
     }
 
     return { batchId, codes };
