@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { uniqueIndex, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { conversionVisits } from './conversions';
 import { sites } from './tenant';
 import { releaseAssets } from './releases';
@@ -7,6 +7,7 @@ import { redeemCodes, downloadTickets } from './redeem';
 export const downloadSessions = sqliteTable(
   'download_sessions',
   {
+    event_id: text('event_id'),
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
     site_id: integer('site_id', { mode: 'number' })
       .notNull()
@@ -33,6 +34,7 @@ export const downloadSessions = sqliteTable(
     created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [
+    uniqueIndex('download_sessions_event_id_idx').on(table.event_id),
     index('download_sessions_site_created_idx').on(table.site_id, table.created_at),
     index('download_sessions_asset_created_idx').on(table.asset_id, table.created_at),
     index('download_sessions_created_idx').on(table.created_at),
@@ -44,6 +46,7 @@ export const downloadSessions = sqliteTable(
 export const downloadEvents = sqliteTable(
   'download_events',
   {
+    event_id: text('event_id'),
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
     site_id: integer('site_id', { mode: 'number' })
       .notNull()
@@ -62,6 +65,7 @@ export const downloadEvents = sqliteTable(
     created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [
+    uniqueIndex('download_events_event_id_idx').on(table.event_id),
     index('download_events_site_created_idx').on(table.site_id, table.created_at),
     index('download_events_asset_created_idx').on(table.asset_id, table.created_at),
     index('download_events_created_idx').on(table.created_at),

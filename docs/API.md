@@ -30,7 +30,7 @@
 | GET | `/go/github/[assetId]` | GitHub 官方渠道跳转（记录事件 + 302） |
 | GET | `/go/pan/[distributionId]` | 网盘（PAN）渠道跳转（防开放重定向 / 跨租户） |
 | GET | `/go/ad/[placementId]` | 广告点击跳转（记录 click + 302） |
-| POST | `/api/ad/viewable` | 广告可见性事件上报（内存缓冲批量写） |
+| POST | `/api/ad/viewable` | 广告可见性事件上报（本地持久队列批量写） |
 
 网关 `GET /d/{ticket}` 和 `HEAD` 使用相同格式的 SHA256 强 ETag。带 `If-Range` 的续传只有在强校验器匹配时才返回分段，版本不匹配时重新返回整文件。冷缓存收到错误的上游分段时返回 502。严格校验下缺少摘要返回 `DIGEST_REQUIRED`，无法为校验预留空间返回 `CACHE_UNAVAILABLE`，均为 503。
 
@@ -212,7 +212,9 @@
 
 迁移 `0023` 为 `download_tickets(code_id, created_at, site_id)` 添加组合索引，加快按发行渠道查询核销记录。
 
-网页端下载和广告事件按入队时间统计，每类最多暂存 10,000 条。满 500 条立即调度写入，低流量时最多等待 1 秒再调度。遇到 SQLite 锁冲突，分别延迟 100 和 500 毫秒重试。队列溢出或写入最终失败时，`cncopy_event_dropped_total` 记录丢失条数，监控模板提供 `WebEventsDropped` 告警。队列在内存中，进程意外退出可能导致尚未写入的事件丢失。
+网页端下载和广告事件按入队时间统计，每类最多暂存 100,000 条。满 500 条立即调度写入，低流量时等待约 1 秒。网关按节点保存下载统计，每批在同一事务中写入下载会话与事件。
+
+两端先写独立的 SQLite 队列，业务库提交成功后才移除。进程重启时自动重放，沿用原事件编号和时间，避免重复计数。写库失败从 100 毫秒开始退避，最长 30 秒。单条约束错误隔离一小时后重试。队列已满或入队失败仍可能丢失新事件，分别查看 `cncopy_event_dropped_total` 和 `event_writer_dropped_total`。
 
 ## 网关调度与告警
 

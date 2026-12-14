@@ -53,20 +53,21 @@ func Run() {
 	}
 	defer cache.Close()
 
-	// 事件写库:与控制库同一份 DB,但走读写连接(best-effort 异步写入)。
-	// 打不开不致命:下载主路径不受影响,仅告警并继续。
+	// 统计使用独立持久队列，启动时从上次未确认的事件继续写入。
 	eventMetrics := &metrics{}
-	var events *eventWriter
 	eventDB, err := openEventDB(cfg.DatabaseURL)
 	if err != nil {
-		slog.Warn("event_db_open_error", "error", err.Error())
-	} else {
-		events = newEventWriter(eventDB, cfg.EventQueueSize, cfg.EventBatchSize, cfg.EventFlushInterval, eventMetrics)
-		defer func() {
-			events.Close()  // 排空剩余事件并停止消费循环
-			eventDB.Close() // 关闭底层连接
-		}()
+		slog.Error("event_db_open_error", "error", err)
+		os.Exit(1)
 	}
+	defer eventDB.Close()
+	path, _ := sqlitePath(cfg.DatabaseURL)
+	events, err := newEventWriter(eventDB, path+".gateway-"+hashIP(cfg.NodeID)[:16]+".db", cfg.EventQueueSize, cfg.EventBatchSize, cfg.EventFlushInterval, eventMetrics)
+	if err != nil {
+		slog.Error("event_queue_open_error", "error", err)
+		os.Exit(1)
+	}
+	defer events.Close()
 
 	// Ticket 请求额度专用写连接(§8.4:同一 Ticket 短窗口内允许有限次 Range/重试,
 	// 每次请求原子扣减 max_requests,扣尽则标记 consumed)。独立于 eventDB 的连接,

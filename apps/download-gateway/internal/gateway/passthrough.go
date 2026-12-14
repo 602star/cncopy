@@ -48,11 +48,17 @@ func (s *server) passthroughRange(w http.ResponseWriter, r *http.Request, rd *re
 	setAssetETag(w, rd.asset.Digest)
 	w.Header().Set("X-Cache", "BYPASS")
 	w.WriteHeader(http.StatusPartialContent)
-	written, err := io.CopyN(w, resp.Body, size)
+	// 仅由 Write 记录客户端错误，避免 ReadFrom 将上游截断也记为客户端断开。
+	written, err := io.CopyN(struct{ io.Writer }{w}, resp.Body, size)
 	s.metrics.originBytes.Add(written)
 	addOriginBytes(ctx, written)
 	if err != nil {
-		setOutcome(ctx, "UPSTREAM_ERROR")
+		cw, _ := w.(*countingWriter)
+		if ctx.Err() != nil || (cw != nil && cw.err != nil) {
+			setOutcome(ctx, "CLIENT_ABORT")
+		} else {
+			setOutcome(ctx, "UPSTREAM_ERROR")
+		}
 		panic(http.ErrAbortHandler)
 	}
 }

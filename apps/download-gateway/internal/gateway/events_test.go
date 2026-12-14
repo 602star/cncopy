@@ -13,7 +13,7 @@ import (
 func testEventSchema() string {
 	return `
 	CREATE TABLE download_sessions (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
 		site_id INTEGER NOT NULL,
 		asset_id INTEGER NOT NULL,
 		ticket_id INTEGER,
@@ -35,7 +35,7 @@ func testEventSchema() string {
 		created_at INTEGER NOT NULL
 	);
 	CREATE TABLE download_events (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE,
 		site_id INTEGER NOT NULL,
 		asset_id INTEGER NOT NULL,
 		channel TEXT NOT NULL,
@@ -63,7 +63,11 @@ func testEventDB(t *testing.T) (*sql.DB, *eventWriter, *metrics) {
 		t.Fatalf("create event schema: %v", err)
 	}
 	m := &metrics{}
-	return db, newEventWriter(db, 256, 64, 50*time.Millisecond, m), m
+	ew, err := newEventWriter(db, path+".queue", 256, 64, 50*time.Millisecond, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, ew, m
 }
 
 func TestEventWriteFields(t *testing.T) {
@@ -182,10 +186,16 @@ func TestEventWriteNullAssociations(t *testing.T) {
 // TestEventWriteQueueFullDrops 验证队列满时入队即丢弃并计数(主路径不阻塞)。
 func TestEventWriteQueueFullDrops(t *testing.T) {
 	m := &metrics{}
-	ew := &eventWriter{
-		events:  make(chan downloadResult, 1),
-		metrics: m,
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer db.Close()
+	ew, err := newEventWriter(db, ":memory:", 1, 64, time.Hour, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ew.Close()
 	ew.write(downloadResult{siteID: 1}) // 入队成功,队列深度 → 1
 	ew.write(downloadResult{siteID: 2}) // 队列满,应被丢弃
 	if m.eventDroppedTotal.Load() != 1 {
@@ -207,7 +217,10 @@ func TestEventWriteFlushError(t *testing.T) {
 		t.Fatalf("schema: %v", err)
 	}
 	m := &metrics{}
-	ew := newEventWriter(db, 64, 16, 50*time.Millisecond, m)
+	ew, err := newEventWriter(db, path+".queue", 64, 16, 50*time.Millisecond, m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	db.Close() // 让后续 flush 失败
 
 	ew.write(downloadResult{siteID: 1, assetID: 1, channel: "direct", startedAt: time.Now()})
@@ -275,5 +288,51 @@ func TestHashIP(t *testing.T) {
 	// 同输入稳定。
 	if hashIP("1.2.3.4") != hashIP("1.2.3.4") {
 		t.Fatal("hashIP not deterministic")
+	}
+}
+
+func TestEventQueueReplayAfterCommitAndBeforeAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(testEventSchema()); err != nil {
+		t.Fatal(err)
+	}
+	q := path + ".queue"
+	first, err := newEventWriter(db, q, 16, 16, time.Hour, &metrics{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.write(downloadResult{siteID: 1, assetID: 1, startedAt: time.Now(), channel: "direct", bytesSent: 999})
+	batch, err := first.load()
+	if err != nil || len(batch) != 1 {
+		t.Fatal(err)
+	}
+	if err := first.writeBatch(batch); err != nil {
+		t.Fatal(err)
+	}
+	first.write(downloadResult{siteID: 2, assetID: 2, startedAt: time.Now(), channel: "direct", bytesSent: 1})
+	db.Close()
+	first.Close()
+	db, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	next, err := newEventWriter(db, q, 16, 16, time.Hour, &metrics{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Close()
+	if next.metrics.eventQueueDepth.Load() != 0 {
+		t.Fatal("pending rows after replay")
+	}
+	for _, table := range []string{"download_events", "download_sessions"} {
+		var rows, total int
+		if err := db.QueryRow("SELECT count(*),sum(bytes_sent) FROM "+table).Scan(&rows, &total); err != nil || rows != 2 || total != 1000 {
+			t.Fatalf("%s rows=%d total=%d: %v", table, rows, total, err)
+		}
 	}
 }

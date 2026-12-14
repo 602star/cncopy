@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { runFullBackupTask, verifiedBackups } from './full-backup';
+import { runBackupCycle, backupHealth, startBackupScheduler } from './backup-scheduler';
+import { verifiedBackups } from './full-backup';
 import { tmpdir } from 'node:os';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -224,21 +225,63 @@ test('完整备份独立开关，失败告警，恢复演练成功后解除告�
     }
     rmSync(root, { recursive: true, force: true });
   });
-  assert.equal((await runFullBackupTask(db)).message, 'disabled');
+  assert.equal((await runBackupCycle(db)).message, 'disabled');
   db.insert(settings).values({ key: SETTINGS_KEYS.FULL_BACKUP_ENABLED, value: 'true' }).run();
-  const failure = await runFullBackupTask(db);
+  const failure = await runBackupCycle(db);
   assert.equal(failure.status, 'error');
-  await checkAlerts(db, [failure]);
+  await checkAlerts(db);
   const alert = () =>
     readAlertCenter(db).alerts.find((a) => a.fingerprint === 'platform:backup:full-backup');
   assert.equal(alert()?.status, 'firing');
   mkdirSync(env.CONTENT_SITES_DIR);
   writeFileSync(path.join(env.CONTENT_SITES_DIR, '首页.md'), 'test');
-  const success = await runFullBackupTask(db);
+  const success = await runBackupCycle(db);
   assert.equal(success.status, 'ok', success.message);
-  await checkAlerts(db, [success]);
+  await checkAlerts(db);
   assert.equal(alert()?.status, 'resolved');
   assert.equal(verifiedBackups().length, 1);
-  assert.equal((await runFullBackupTask(db)).count, 0);
+  assert.equal((await runBackupCycle(db)).count, 0);
+  assert.equal(backupHealth(db).overdue, false);
+  assert.equal(backupHealth(db, new Date(Date.now() + 16 * 60_000)).overdue, true);
+  pool.exec(
+    "UPDATE obs_job_heartbeats SET last_status='running',last_started_at=unixepoch()-3700 WHERE job_key='full-backup'",
+  );
+  assert.equal(backupHealth(db).timeout, true);
   assert.equal(pool.open, true);
+});
+
+test('完整备份运行中可执行巡检，定时器不重入，停止时等待当前任务完成', async (t) => {
+  const { db } = fixture(t);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  const stop = startBackupScheduler(
+    () => db,
+    0,
+    5,
+    async () => {
+      calls++;
+      await gate;
+      return { task: 'full-backup', status: 'ok', message: 'done' };
+    },
+  );
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(calls, 1);
+    await checkAlerts(db);
+    let stopped = false;
+    const closing = stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(stopped, false);
+    release();
+    await closing;
+    assert.equal(stopped, true);
+  } finally {
+    release();
+    await stop();
+  }
 });

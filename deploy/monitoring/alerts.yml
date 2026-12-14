@@ -29,6 +29,21 @@ groups:
           summary: "缓存磁盘水位过高"
           description: "cache_disk_ratio={{ $value }},超过 90%,建议清理可重建的缓存对象。"
 
+      - alert: GatewayDeliveryErrors
+        expr: increase(ticket_settlement_errors_total[5m]) > 0 or increase(event_writer_dropped_total[5m]) > 0 or increase(event_writer_flush_errors_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "网关额度结算或统计事件写入异常"
+          description: "请检查 SQLite 写锁、队列深度与磁盘容量。"
+
+      - alert: GatewayOriginStalled
+        expr: increase(origin_idle_timeouts_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关回源传输停滞"
+
       - alert: DigestErrors
         expr: increase(digest_errors[5m]) > 0
         labels:
@@ -109,6 +124,24 @@ groups:
         annotations:
           summary: "web/admin 健康检查失败"
           description: "{{ $labels.instance }} 的 /api/health 返回非 2xx(控制库不可用)已持续 2 分钟。"
+
+      - alert: FullBackupProblem
+        expr: cncopy_full_backup_problem == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "完整备份异常"
+          description: "状态 {{ $labels.state }}，请检查独立备份任务、运行时间和最近演练。"
+
+      - alert: WebEventWriteRetries
+        expr: increase(cncopy_event_flush_total{job="web",outcome="failed"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "前台统计写入持续失败"
+          description: "请检查控制库写锁、磁盘空间、统计队列深度和单条事件延迟重试日志。"
 
       - alert: WebEventsDropped
         expr: increase(cncopy_event_dropped_total{job="web"}[5m]) > 0

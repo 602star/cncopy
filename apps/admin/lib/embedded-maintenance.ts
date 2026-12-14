@@ -1,5 +1,5 @@
 import { createDb } from '@cncopy/db';
-import { maintenanceIntervalMs, runMaintenance } from '@cncopy/maintenance';
+import { maintenanceIntervalMs, runMaintenance, startBackupScheduler } from '@cncopy/maintenance';
 import { createLogger } from '@cncopy/shared';
 import { getPool } from './db';
 
@@ -59,6 +59,9 @@ export function startEmbeddedMaintenance(options?: {
     intervalMs: interval,
   });
 
+  const stopBackup = options?.runCycle
+    ? undefined
+    : startBackupScheduler(() => createDb(getPool()), initialDelay);
   const initialTimer = setTimeout(() => {
     void tick();
   }, initialDelay);
@@ -72,6 +75,7 @@ export function startEmbeddedMaintenance(options?: {
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    void stopBackup?.();
     clearTimeout(initialTimer);
     clearInterval(periodicTimer);
     if (g.__cncopyMaintenanceStop === stop) {

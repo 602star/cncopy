@@ -48,14 +48,7 @@ func (s *server) consumeRequest(ctx context.Context, t *Ticket, key string) erro
 		return errors.New("ticket database unavailable")
 	}
 	if key == "" {
-		res, err := s.ticketDB.ExecContext(ctx, chargeSQL, t.ID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return errTicketExhausted
-		}
-		return nil
+		return errors.New("missing request charge key")
 	}
 	// 首条语句即获取 SQLite 写锁，去重记录和扣次在同一事务提交。
 	tx, err := s.ticketDB.BeginTx(ctx, nil)
@@ -63,9 +56,9 @@ func (s *server) consumeRequest(ctx context.Context, t *Ticket, key string) erro
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO download_request_charges(request_hash,ticket_id,expires_at)
- VALUES(?,?,unixepoch()+60) ON CONFLICT(request_hash) DO UPDATE SET expires_at=excluded.expires_at
- WHERE download_request_charges.expires_at<=unixepoch()`, key, t.ID)
+	res, err := tx.ExecContext(ctx, `INSERT INTO download_request_charges(request_hash,ticket_id,expires_at,pending)
+ VALUES(?,?,unixepoch()+180,1) ON CONFLICT(request_hash) DO UPDATE SET expires_at=excluded.expires_at,pending=1
+ WHERE download_request_charges.expires_at<=unixepoch() AND download_request_charges.pending=0`, key, t.ID)
 	if err != nil {
 		return err
 	}
@@ -82,7 +75,11 @@ func (s *server) consumeRequest(ctx context.Context, t *Ticket, key string) erro
 		if !valid {
 			return errTicketExhausted
 		}
-		return nil
+		// 多个代理尝试共享一次预占。任何一次成功后，其余尝试均不得退款。
+		if _, err = tx.ExecContext(ctx, `UPDATE download_request_charges SET pending=pending+1,expires_at=unixepoch()+180 WHERE request_hash=? AND pending>0`, key); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	res, err = tx.ExecContext(ctx, chargeSQL, t.ID)
 	if err != nil {
@@ -117,4 +114,61 @@ func validateTicket(t *Ticket, now time.Time) error {
 		return errTicketExhausted
 	}
 	return nil
+}
+
+// 在独立超时内结算，客户端关闭连接不会取消返还。已确认或已退款的记录不会再次改变额度。
+func (s *server) settleRequest(ticketID int64, key string, confirm bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	if confirm {
+		_, err := s.ticketDB.ExecContext(ctx, `UPDATE download_request_charges SET pending=0, expires_at=unixepoch()+60
+ WHERE request_hash=? AND ticket_id=? AND pending>0`, key, ticketID)
+		return err
+	}
+	tx, err := s.ticketDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM download_request_charges WHERE request_hash=? AND ticket_id=? AND pending=1`, key, ticketID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		_, err = tx.ExecContext(ctx, `UPDATE download_tickets SET max_requests=max_requests+1,consumed_at=NULL
+ WHERE id=? AND status='ACTIVE' AND expires_at>unixepoch()`, ticketID)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE download_request_charges SET pending=pending-1 WHERE request_hash=? AND ticket_id=? AND pending>1`, key, ticketID)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// 长下载定期续期。网关异常退出后，维护任务可释放无人结算的预占额度。
+func (s *server) renewCharge(ticketID int64, key string) func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				res, err := s.ticketDB.ExecContext(ctx, `UPDATE download_request_charges SET expires_at=unixepoch()+180 WHERE request_hash=? AND ticket_id=? AND pending>0`, key, ticketID)
+				if err != nil {
+					if ctx.Err() == nil {
+						s.metrics.settlementErrors.Add(1)
+					}
+					continue
+				}
+				if n, _ := res.RowsAffected(); n == 0 {
+					return
+				}
+			}
+		}
+	}()
+	return cancel
 }

@@ -107,6 +107,8 @@ cat > "$DEPLOY_DIR/.env.gateway" << 'EOF'
 
 # 只信任会覆盖 X-Cncopy-Download-Id 的直接代理 IP/CIDR，默认不信任
 GATEWAY_RETRY_PROXY_CIDRS=
+# 连续等待上游正文的超时，正常下载不受总时长限制
+GATEWAY_ORIGIN_IDLE_TIMEOUT=45s
 GATEWAY_DATABASE_URL=file:/opt/cncopy/data/cncopy.db
 # 控制库需要写入票据扣次，不能使用 NFS/SMB 跨机共享 SQLite。
 

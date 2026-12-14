@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { uniqueIndex, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { AdSlotFormat } from '@cncopy/shared';
 import { sites } from './tenant';
 
@@ -57,6 +57,7 @@ export const adPlacements = sqliteTable(
 export const adEvents = sqliteTable(
   'ad_events',
   {
+    event_id: text('event_id'),
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
     site_id: integer('site_id', { mode: 'number' })
       .notNull()
@@ -71,6 +72,7 @@ export const adEvents = sqliteTable(
     created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [
+    uniqueIndex('ad_events_event_id_idx').on(table.event_id),
     index('ad_events_site_created_idx').on(table.site_id, table.created_at),
     index('ad_events_campaign_created_idx').on(table.campaign_id, table.created_at),
   ],

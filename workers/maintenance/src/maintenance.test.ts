@@ -41,7 +41,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
   const statements = [
     `CREATE TABLE IF NOT EXISTS asset_distributions (id INTEGER PRIMARY KEY, project_id INTEGER, asset_id INTEGER, type TEXT, provider TEXT, url TEXT, access_code TEXT, status TEXT, sort_order INTEGER, operator_note TEXT, pan_health TEXT, verified_at INTEGER, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS conversion_visits (id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL, visitor_hash TEXT NOT NULL, guide_slug TEXT NOT NULL, guide_title TEXT NOT NULL, viewed_at INTEGER NOT NULL, clicked_at INTEGER)`,
-    `CREATE TABLE IF NOT EXISTS download_request_charges (request_hash TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS download_request_charges (request_hash TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, expires_at INTEGER NOT NULL,pending INTEGER DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS ticket_issue_replays (key_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL, response_ciphertext TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS download_attempts (id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, state TEXT NOT NULL, is_range INTEGER NOT NULL DEFAULT 0, bytes_sent INTEGER NOT NULL DEFAULT 0, outcome TEXT, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS projects (
@@ -350,7 +350,8 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 16);
+    assert.equal(report.results.length, 15);
+    assert.ok(!report.results.some(r => r.task==='full-backup'));
     assert.equal(report.results.find(r=>r.task==='check-alerts')?.status,'ok');
     assert.equal(report.results.find(r => r.task === 'check-pan-health')?.status, 'ok');
     for (const r of report.results) {
@@ -509,14 +510,25 @@ describe('runBackupTask', () => {
   });
 });
 
-it('只清理已过期的代理扣次记录', async () => {
+it('清理已确认记录，过期的在途预占只返还一次，保留有效预占', async () => {
   const { pool, db } = createTestDb();
   try {
     await ensureTables(pool);
-    pool.exec("INSERT INTO download_request_charges VALUES ('expired',1,0), ('active',1,unixepoch()+60)");
+    seedBase(pool);
+    pool.exec(
+      "INSERT INTO download_tickets (token_hash,code_id,site_id,asset_id,expires_at,consumed_at,max_requests) VALUES ('hold',1,1,1,unixepoch()+1000,unixepoch(),0)",
+    );
+    pool.exec(
+      "INSERT INTO download_request_charges VALUES ('expired',1,0,0), ('abandoned',1,0,2), ('active',1,unixepoch()+60,1)",
+    );
     const result = await pruneDownloadRecovery(db);
     assert.equal(result.status, 'ok', result.message);
-    assert.equal(result.count, 1);
+    assert.equal(result.count, 2);
+    assert.equal((await pruneDownloadRecovery(db)).count, 0);
+    assert.deepEqual(pool.prepare('SELECT max_requests,consumed_at FROM download_tickets').get(), {
+      max_requests: 1,
+      consumed_at: null,
+    });
     assert.deepEqual(pool.prepare('SELECT request_hash FROM download_request_charges').all(), [
       { request_hash: 'active' },
     ]);

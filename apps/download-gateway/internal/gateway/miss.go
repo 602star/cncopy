@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -71,14 +72,18 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 
-	// 使用与客户端断连解耦的 fetchCtx(保留 request_id / result 等值),
-	// 使 shouldContinueOnDisconnect 在客户端断开后仍能完成回源落盘与提交。
-	parent := context.WithoutCancel(ctx)
-	if s.verifyBeforeSending(r) {
-		parent = ctx
-	}
-	fetchCtx, cancelFetch := context.WithCancel(parent)
+	// 断开时也要能中断正在等待的响应头或正文。仅已开始落盘且达到策略阈值的对象可继续回填。
+	fetchCtx, cancelFetch := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelFetch()
+	size := rd.asset.Size
+	policy := s.policy.continueOnDisconnect(size)
+	strict := s.verifyBeforeSending(r)
+	stop := context.AfterFunc(ctx, func() {
+		if n := entry.cached.Load(); strict || n == 0 || !shouldContinueOnDisconnect(policy, size, n) {
+			cancelFetch()
+		}
+	})
+	defer stop()
 
 	resp, err := s.fetchWithRetry(fetchCtx, upstreamURL, "")
 	if err != nil {
@@ -243,6 +248,7 @@ func (s *server) streamOrigin(fetchCtx context.Context, w http.ResponseWriter, r
 					}
 					partial.Close()
 					partial = nil
+					entry.cached.Store(0)
 					entry.bypass = true
 					if entry.done != nil {
 						s.flight.release(entry)
@@ -253,6 +259,7 @@ func (s *server) streamOrigin(fetchCtx context.Context, w http.ResponseWriter, r
 					reserved.release()
 				} else {
 					reserved.consume(int64(n))
+					entry.cached.Store(total)
 				}
 			}
 			hasher.Write(buf[:n])
@@ -267,6 +274,10 @@ func (s *server) streamOrigin(fetchCtx context.Context, w http.ResponseWriter, r
 			break
 		}
 		if readErr != nil {
+			if errors.Is(readErr, context.Canceled) && ctx.Err() != nil {
+				setOutcome(ctx, "CLIENT_ABORT")
+				return
+			}
 			fail("UPSTREAM_ERROR", "UPSTREAM_TRUNCATED")
 			return
 		}

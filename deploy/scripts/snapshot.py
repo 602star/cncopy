@@ -323,6 +323,13 @@ def restore(paths, source, rehearsal=False):
             install(staged, paths[DB])
         else:
             with stopped_writers():
+                # Pending events belong to the old database, even when IDs are reused.
+                db = paths[DB]
+                for item in db.parent.iterdir():
+                    if (item.name.startswith(db.name + ".") and item.is_file()
+                            and re.fullmatch(r"\.(?:web-(?:ad|download)|gateway-[a-f0-9]{16})\.db(?:-(?:wal|shm|journal))?",
+                                             item.name[len(db.name):])):
+                        staged[item] = None
                 install(staged, paths[DB])
     print("[restore] done")
 

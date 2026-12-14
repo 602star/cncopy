@@ -15,9 +15,14 @@ interface PendingEvent {
   conversion_visit_id?: number | null;
 }
 
-const buffer = createEventBuffer<PendingEvent>('download', (batch) => {
-  getConversionDb().insert(downloadEvents).values(batch).run();
+const buffer = createEventBuffer<PendingEvent>('download', (batch, ids) => {
+  getConversionDb()
+    .insert(downloadEvents)
+    .values(batch.map((event, i) => ({ ...event, event_id: ids[i] })))
+    .onConflictDoNothing({ target: downloadEvents.event_id })
+    .run();
 });
+export const replayDownloadEvents = buffer.start;
 export const eventBufferDepth = buffer.depth;
 
 /** SHA256(ip),与 download-gateway 的 hashIP 约定一致(不落明文 IP)。 */
@@ -54,8 +59,7 @@ export function recordRedirectEvent(input: {
     created_at: new Date(),
     site_id: input.siteId,
     asset_id: input.assetId,
-    channel:
-      input.channel === 'pan' ? `pan:${input.provider ?? 'NONE'}` : input.channel,
+    channel: input.channel === 'pan' ? `pan:${input.provider ?? 'NONE'}` : input.channel,
     ip_hash: hashIp(clientIp(input.request)),
     referrer,
     conversion_visit_id: conversionAttribution(input.request, input.siteId, input.ref),

@@ -61,6 +61,20 @@ class SnapshotTest(unittest.TestCase):
                         if not p.name.endswith(("-wal", "-shm", "-journal")))
         self.assertEqual(original.read_text(), "changed")
 
+    def test_restore_isolates_old_event_queues(self):
+        snap = self.save()
+        queues = [".web-ad.db", ".web-download.db-wal", ".gateway-0123456789abcdef.db"]
+        other = Path(str(self.db) + ".web-other.db")
+        other.write_text("keep")
+        for suffix in queues:
+            Path(str(self.db) + suffix).write_text("pending")
+        self.script("restore", snap)
+        for suffix in queues:
+            self.assertFalse(Path(str(self.db) + suffix).exists())
+            saved, = self.db.parent.glob("test.db.pre-restore.*" + suffix)
+            self.assertEqual(saved.read_text(), "pending")
+        self.assertEqual(other.read_text(), "keep")
+
     def test_legacy_admin_images_join_uploads(self):
         root = self.db.parent
         old = root / "apps/admin/data/uploads/content-images" / ("a" * 36 + ".png")

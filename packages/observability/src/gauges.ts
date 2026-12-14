@@ -72,7 +72,7 @@ const eventDroppedCount = registerOrReuse<Counter>(
   () =>
     new Counter({
       name: 'cncopy_event_dropped_total',
-      help: 'Download and ad events lost due to overflow or flush failure.',
+      help: 'Download and ad events lost due to queue overflow or enqueue failure.',
       labelNames: ['service'] as const,
     }),
 );

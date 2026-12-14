@@ -22,6 +22,7 @@ export {
   logRetentionDays,
 } from './maintenance';
 export type { MaintenanceResult, MaintenanceReport } from './maintenance';
+export { startBackupScheduler, runBackupCycle, backupHealth } from './backup-scheduler';
 export { checkAlerts } from './alert-check';
 
 export { runFullBackupTask, fullBackupSettings, verifiedBackups } from './full-backup';

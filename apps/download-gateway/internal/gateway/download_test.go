@@ -114,6 +114,9 @@ func downloadServer(t *testing.T, path string) (*server, Repo) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ticketDB.Close() })
+	if _, err := ticketDB.Exec("CREATE TABLE IF NOT EXISTS download_request_charges(request_hash TEXT PRIMARY KEY,ticket_id INTEGER,expires_at INTEGER,pending INTEGER DEFAULT 0)"); err != nil {
+		t.Fatal(err)
+	}
 	return &server{
 		ticketDB: ticketDB,
 		cfg:      cfg,

@@ -25,7 +25,6 @@ func TestProxyRetryLastRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("CREATE TABLE download_request_charges(request_hash TEXT PRIMARY KEY,ticket_id INTEGER,expires_at INTEGER)")
 	exec("UPDATE download_tickets SET max_requests=1 WHERE id=1")
 	req := func(s *server, method, peer, id, part string, want int) {
 		t.Helper()

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -129,8 +130,10 @@ func (s *server) fetchUpstream(ctx context.Context, upstreamURL, rangeHeader str
 			return nil, err
 		}
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, current, nil)
+		requestCtx, cancel := context.WithCancel(ctx)
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, current, nil)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 		req.Header.Set("User-Agent", "cncopy-download-gateway/1.0")
@@ -140,9 +143,11 @@ func (s *server) fetchUpstream(ctx context.Context, upstreamURL, rangeHeader str
 
 		resp, err := s.originClient().Do(req)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 		if isRedirectStatus(resp.StatusCode) {
+			cancel()
 			loc := resp.Header.Get("Location")
 			resp.Body.Close()
 			if loc == "" {
@@ -158,6 +163,11 @@ func (s *server) fetchUpstream(ctx context.Context, upstreamURL, rangeHeader str
 			current = next.String()
 			continue
 		}
+		timeout := s.cfg.OriginIdleTimeout
+		if timeout <= 0 {
+			timeout = 45 * time.Second
+		}
+		resp.Body = &originBodyReader{ReadCloser: resp.Body, cancel: cancel, timeout: timeout, metrics: s.metrics}
 		return resp, nil
 	}
 }
@@ -198,4 +208,28 @@ func isRedirectStatus(code int) bool {
 		return true
 	}
 	return false
+}
+
+// 只在读取上游响应体时计时，慢客户端或磁盘写入不会触发上游超时。
+type originBodyReader struct {
+	io.ReadCloser
+	cancel  context.CancelFunc
+	timeout time.Duration
+	metrics *metrics
+}
+
+func (b *originBodyReader) Read(p []byte) (int, error) {
+	timer := time.AfterFunc(b.timeout, b.cancel)
+	n, err := b.ReadCloser.Read(p)
+	if !timer.Stop() {
+		if b.metrics != nil {
+			b.metrics.originTimeouts.Add(1)
+		}
+		return n, context.DeadlineExceeded
+	}
+	return n, err
+}
+func (b *originBodyReader) Close() error {
+	b.cancel()
+	return b.ReadCloser.Close()
 }

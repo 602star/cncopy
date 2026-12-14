@@ -73,6 +73,10 @@
 | `GEOIP_DB` | `./data/GeoLite2-Country.mmdb` | 国家/地区统计数据路径（空则禁用） |
 | `GEOIP_CITY_DB` | `./data/GeoLite2-City.mmdb` | 城市分布统计数据路径（空则禁用） |
 | `GEOIP_ASN_DB` | `./data/GeoLite2-ASN.mmdb` | 运营商/ASN 统计数据路径（空则禁用） |
+| `GATEWAY_ORIGIN_IDLE_TIMEOUT` | `45s` | 单次等待上游正文数据的最长时间，使用正的 Go 时长，覆盖回源、Range 和预热 |
+| `EVENT_QUEUE_SIZE` | `4096` | 每个网关节点持久统计队列的事件上限，重启后保持相同的 `NODE_ID` 以重放 |
+| `EVENT_BATCH_SIZE` | `512` | 网关统计单批最大条数 |
+| `EVENT_FLUSH_INTERVAL` | `1s` | 网关低流量时的统计写入间隔 |
 | `GATEWAY_RETRY_PROXY_CIDRS` | 空 | 可为下载重试生成请求编号的直接代理 IP 或 CIDR，逗号分隔，详见 RUNBOOK |
 | `GATEWAY_PORT` | `8080` | 下载端口 |
 | `GATEWAY_MGMT_PORT` | `0` | 管理端口（0=禁用，单端口模式） |

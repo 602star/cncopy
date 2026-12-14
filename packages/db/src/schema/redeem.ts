@@ -114,6 +114,8 @@ export const freeQuotaGrants = sqliteTable(
 export const downloadRequestCharges = sqliteTable(
   'download_request_charges',
   {
+    // 同一受信代理请求的在途次数，0 表示已确认扣次。
+    pending: integer('pending').notNull().default(0),
     request_hash: text('request_hash').primaryKey(),
     ticket_id: integer('ticket_id', { mode: 'number' })
       .notNull()

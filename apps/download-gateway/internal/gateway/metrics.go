@@ -10,6 +10,8 @@ import (
 
 // metrics 网关业务指标(§22.12 / §15.2)。全部用原子计数,可并发读写。
 type metrics struct {
+	settlementErrors        atomic.Int64
+	originTimeouts          atomic.Int64
 	cachePressure           atomic.Int64
 	prewarmSuccess          atomic.Int64
 	prewarmErrors           atomic.Int64
@@ -113,6 +115,8 @@ func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric("client_bytes", "counter", "Total bytes sent to clients.", m.clientBytes.Load())
 	writeMetric("upstream_errors", "counter", "Total upstream fetch errors.", m.upstreamErrors.Load())
 	writeMetric("digest_errors", "counter", "Total digest/size verification failures.", m.digestErrors.Load())
+	writeMetric("ticket_settlement_errors_total", "counter", "Ticket settlement write failures.", m.settlementErrors.Load())
+	writeMetric("origin_idle_timeouts_total", "counter", "Stalled origin response reads.", m.originTimeouts.Load())
 	writeMetric("cache_reservation_denied_total", "counter", "Cache reservations denied by the disk budget.", m.cachePressure.Load())
 	writeMetric("partial_count", "gauge", "Current partial files count.", m.partialCount.Load())
 	writeMetric("cache_disk_ratio", "gauge", "Cache root filesystem usage ratio (0-1).", st.cacheDiskRatio)
@@ -121,7 +125,7 @@ func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric("local_hits_total", "counter", "Total downloads served from local uploaded files.", m.localHitsTotal.Load())
 	writeMetric("local_bytes", "counter", "Total bytes served from local uploaded files.", m.localBytes.Load())
 	writeMetric("event_writer_queue_depth", "gauge", "Current queued download events awaiting flush.", m.eventQueueDepth.Load())
-	writeMetric("event_writer_dropped_total", "counter", "Total download events dropped due to full queue.", m.eventDroppedTotal.Load())
+	writeMetric("event_writer_dropped_total", "counter", "Total download events dropped on queue overflow or enqueue failure.", m.eventDroppedTotal.Load())
 	writeMetric("event_writer_flush_errors_total", "counter", "Total event batch flush failures.", m.eventFlushErrorsTotal.Load())
 	writeMetric("hit_flush_errors_total", "counter", "Total hit stat flush failures.", m.hitFlushErrorsTotal.Load())
 	writeMetric("hit_tracker_dropped_total", "counter", "Total hit stats dropped due to accumulator key cap.", m.hitDroppedTotal.Load())

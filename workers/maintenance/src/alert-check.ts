@@ -21,6 +21,7 @@ import {
   type AlertSeverity,
 } from '@cncopy/services';
 import { createLogger } from '@cncopy/shared';
+import { backupHealth } from './backup-scheduler';
 
 const logger = createLogger('alert-check');
 export function collectAlerts(db: Db, now: Date) {
@@ -144,27 +145,40 @@ export function collectAlerts(db: Db, now: Date) {
     }
   }
 
+  const backup = backupHealth(db, now);
+  if (backup.failed)
+    add(
+      'backup:full-backup',
+      '完整备份或恢复演练失败',
+      '请检查维护日志、备份空间、站点目录和上传文件。',
+      'critical',
+    );
+  if (backup.timeout)
+    add('backup:timeout', '完整备份超时', '备份运行超过一小时，请检查备份进程和存储。', 'critical');
+  if (backup.overdue)
+    add(
+      'backup:overdue',
+      '完整备份未按时执行',
+      '调度心跳或已验证备份已超出宽限期，请检查独立备份任务。',
+      'critical',
+    );
   return alerts;
 }
 
 export async function checkAlerts(
   db: Db,
-  results: ReadonlyArray<{task:string;status:string}> = [],
+  results: ReadonlyArray<{ task: string; status: string }> = [],
 ): Promise<{ task: string; status: 'ok' | 'error'; message: string; count?: number }> {
   const task = 'check-alerts';
   try {
     const now = new Date();
     const alerts = collectAlerts(db, now);
-    for (const result of results) {
-      if (result.status !== 'error' || !['auto-backup', 'full-backup'].includes(result.task)) continue;
-      const full = result.task === 'full-backup';
+    if (results.some((r) => r.task === 'auto-backup' && r.status === 'error')) {
       alerts.push({
-        key: 'backup:' + result.task,
+        key: 'backup:auto-backup',
         severity: 'critical',
-        summary: full ? '完整备份或恢复演练失败' : '数据库定时快照失败',
-        message: full
-          ? '未能确认本轮完整备份成功。请查看维护日志，检查 Python、磁盘空间、站点目录和上传文件。'
-          : '数据库快照任务失败。请查看维护日志及数据库目录的可用空间与写入权限。',
+        summary: '数据库定时快照失败',
+        message: '请查看维护日志及数据库目录的可用空间与写入权限。',
       });
     }
     const result = await updateAlerts(db, 'platform', alerts, now);

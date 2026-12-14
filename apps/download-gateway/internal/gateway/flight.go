@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"sync"
+	"sync/atomic"
 )
 
 // fetchCoordinator 按 cache_key 协调 MISS 回源,保证同一时刻只有一个 owner fetch。
@@ -11,6 +12,7 @@ type fetchCoordinator struct {
 }
 
 type fetchEntry struct {
+	cached  atomic.Int64 // 已写入临时文件的字节数，供取消回调判断是否继续回填
 	bypass  bool
 	prewarm bool // 仅 owner 写入，等待者在 done 关闭后读取
 	key     string

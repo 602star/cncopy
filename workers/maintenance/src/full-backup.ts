@@ -6,6 +6,8 @@ import { eq, resolveDbFile, settings, SETTINGS_KEYS, type Db } from '@cncopy/db'
 import { createLogger, findRepoRoot } from '@cncopy/shared';
 import type { MaintenanceResult } from './maintenance';
 
+export const BACKUP_TIMEOUT_MS = 3_600_000;
+export const BACKUP_TIMEOUT_MESSAGE = '完整备份超过 1 小时，已终止，请检查磁盘和恢复演练日志。';
 const run = promisify(execFile);
 const logger = createLogger('maintenance');
 const files = ['cncopy.db', 'content-sites.tar.gz', 'uploads.tar', 'manifest.json'];
@@ -74,7 +76,7 @@ export async function runFullBackupTask(db: Db): Promise<MaintenanceResult> {
     // Python 在持有目录锁时再次检查到期时间，兼容独立和内嵌维护进程。
     await run('python3', ['-I', '-B', script, 'scheduled', String(intervalHours)], {
       cwd: root,
-      timeout: 3600000,
+      timeout: BACKUP_TIMEOUT_MS,
       env: { ...process.env, DATABASE_URL: 'file:' + resolveDbFile(), BACKUP_DIR: fullBackupDir() },
     });
     const latest = verifiedBackups()[0];
@@ -86,7 +88,9 @@ export async function runFullBackupTask(db: Db): Promise<MaintenanceResult> {
     return {
       task,
       status: 'error',
-      message: '完整备份或隔离恢复演练失败，请检查维护日志、磁盘空间和文件路径。',
+      message: (error as { killed?: boolean })?.killed
+        ? BACKUP_TIMEOUT_MESSAGE
+        : '完整备份或隔离恢复演练失败，请检查维护日志、磁盘空间和文件路径。',
     };
   }
 }

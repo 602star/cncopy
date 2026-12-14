@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "tsx src/cli.ts",
+    "backup-once": "tsx src/cli.ts --backup-once",
     "run-once": "tsx src/cli.ts --run-once",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",

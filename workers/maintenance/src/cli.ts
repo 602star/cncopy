@@ -1,13 +1,15 @@
 import { createConnection, createDb } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
 import { runMaintenance, maintenanceIntervalMs } from './maintenance';
+import { runBackupCycle, startBackupScheduler } from './backup-scheduler';
 
 /**
  * Maintenance Worker 独立进程入口。
  *
  * 用法：
  *   pnpm --filter @cncopy/maintenance start        # 常驻循环（默认每 5 分钟一轮）
- *   pnpm --filter @cncopy/maintenance run-once     # 单次运行后退出（cron / systemd timer 友好）
+ *   pnpm --filter @cncopy/maintenance run-once     # 单次常规维护
+ *   pnpm --filter @cncopy/maintenance backup-once  # 独立检查完整备份是否到期
  */
 
 const logger = createLogger('maintenance-worker');
@@ -16,6 +18,11 @@ async function runOnceCycle(): Promise<void> {
   const conn = createConnection();
   const db = createDb(conn);
   try {
+    if (process.argv.includes('--backup-once')) {
+      const result = await runBackupCycle(db);
+      if (result.status === 'error') throw new Error(result.message);
+      return;
+    }
     const report = await runMaintenance(db);
     logger.info('maintenance run-once completed', {
       durationMs: report.durationMs,
@@ -37,7 +44,9 @@ async function runLoop(): Promise<void> {
 
   const runGuarded = (label: string): Promise<void> => {
     if (inFlight || stopping) {
-      logger.warn('maintenance cycle skipped (previous cycle still running or stopping)', { label });
+      logger.warn('maintenance cycle skipped (previous cycle still running or stopping)', {
+        label,
+      });
       return Promise.resolve();
     }
     inFlight = (async () => {
@@ -56,6 +65,7 @@ async function runLoop(): Promise<void> {
     return inFlight;
   };
 
+  const stopBackup = startBackupScheduler(() => db);
   // 启动后立即执行一轮
   await runGuarded('initial');
 
@@ -69,7 +79,7 @@ async function runLoop(): Promise<void> {
     if (stopping) return;
     stopping = true;
     clearInterval(timer);
-    Promise.resolve(inFlight)
+    Promise.all([inFlight, stopBackup()])
       .catch(() => {})
       .finally(() => {
         conn.close();
@@ -81,7 +91,7 @@ async function runLoop(): Promise<void> {
   process.on('SIGINT', cleanup);
 }
 
-const shouldRunOnce = process.argv.includes('--run-once');
+const shouldRunOnce = process.argv.includes('--run-once') || process.argv.includes('--backup-once');
 
 if (shouldRunOnce) {
   runOnceCycle()

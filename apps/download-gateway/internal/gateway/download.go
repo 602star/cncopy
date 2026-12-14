@@ -94,6 +94,9 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// 请求额度原子扣减(§8.4):仅真实下载 GET 计入;HEAD 探测不扣。
 	// 可信代理重试必须在此验证扣次记录，其他请求照常扣减。
 	if r.Method == http.MethodGet {
+		if key == "" {
+			key = "direct:" + newRequestID() + newRequestID()
+		}
 		if err := s.consumeRequest(r.Context(), rd.ticket, key); err != nil {
 			if errors.Is(err, errTicketExhausted) {
 				writeError(w, http.StatusForbidden, "TICKET_EXHAUSTED", "ticket request quota exhausted")
@@ -103,6 +106,8 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		stopRenewal := s.renewCharge(rd.ticket.ID, key)
+		defer stopRenewal()
 	}
 
 	s.metrics.activeDownloads.Add(1)
@@ -138,13 +143,25 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withResult(r.Context(), &res))
 	defer func() {
 		res.bytesSent = cw.n
-		if cw.err != nil || r.Context().Err() != nil {
+		if (cw.err != nil || r.Context().Err() != nil) && res.outcome == "success" {
 			res.outcome = "CLIENT_ABORT"
 		}
 		if cw.status >= 400 && res.outcome == "success" {
 			res.outcome = fmt.Sprintf("HTTP_%d", cw.status)
 		}
-		attempt.finish(cw.n, res.outcome)
+		if r.Method == http.MethodGet {
+			// 错误响应中的 JSON 不属于下载内容。已收到文件后主动中断仍计次。
+			delivered := cw.status == http.StatusOK || cw.status == http.StatusPartialContent
+			confirm := delivered && (res.outcome == "success" || (res.outcome == "CLIENT_ABORT" && cw.n > 0))
+			if err := s.settleRequest(rd.ticket.ID, key, confirm); err != nil {
+				s.metrics.settlementErrors.Add(1)
+				slog.Error("ticket_settle_failed", "ticket_id", rd.ticket.ID, "error", err)
+			}
+			if !delivered {
+				res.bytesSent = 0
+			}
+		}
+		attempt.finish(res.bytesSent, res.outcome)
 		if r.Method == http.MethodGet {
 			s.recordDownload(res)
 		}

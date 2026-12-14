@@ -41,7 +41,6 @@ import {
 import type { Db } from '@cncopy/db';
 import { TicketStatus, createLogger } from '@cncopy/shared';
 import { checkPanLinks } from '@cncopy/services';
-import { runFullBackupTask } from './full-backup';
 import { checkAlerts } from './alert-check';
 
 const logger = createLogger('maintenance');
@@ -247,8 +246,21 @@ export async function expireTickets(db: Db): Promise<MaintenanceResult> {
 export async function pruneDownloadRecovery(db: Db): Promise<MaintenanceResult> {
   try {
     const now = nowUnix();
-    const charges = db.run(sql`DELETE FROM download_request_charges WHERE request_hash IN
-      (SELECT request_hash FROM download_request_charges WHERE expires_at <= ${now} LIMIT 50000)`);
+    // 已确认记录只清理。未确认且停止续期的预占按请求返还一次，删除和返还在同一写事务。
+    const charges = db.transaction((tx) => {
+      const confirmed = tx.run(sql`DELETE FROM download_request_charges WHERE request_hash IN
+        (SELECT request_hash FROM download_request_charges WHERE pending=0 AND expires_at<=${now} LIMIT 50000)`);
+      const abandoned = tx.all<{
+        ticket_id: number;
+      }>(sql`DELETE FROM download_request_charges WHERE request_hash IN
+        (SELECT request_hash FROM download_request_charges WHERE pending>0 AND expires_at<=${now} LIMIT 1000)
+        RETURNING ticket_id`);
+      for (const { ticket_id } of abandoned) {
+        tx.run(sql`UPDATE download_tickets SET max_requests=max_requests+1, consumed_at=NULL
+          WHERE id=${ticket_id} AND status='ACTIVE' AND expires_at>${now}`);
+      }
+      return confirmed.changes + abandoned.length;
+    });
     const replays = db.run(sql`DELETE FROM ticket_issue_replays WHERE key_hash IN
       (SELECT key_hash FROM ticket_issue_replays WHERE expires_at < ${now} LIMIT 1000)`);
     const retention = await downloadSessionRetentionDays(db);
@@ -257,7 +269,7 @@ export async function pruneDownloadRecovery(db: Db): Promise<MaintenanceResult> 
     const eventRetention = await downloadEventRetentionDays(db);
     const visits = db.run(sql`DELETE FROM conversion_visits WHERE id IN
       (SELECT id FROM conversion_visits WHERE viewed_at < ${now - Math.max(retention, eventRetention) * 86400} LIMIT 1000)`);
-    const count = charges.changes + replays.changes + attempts.changes + visits.changes;
+    const count = charges + replays.changes + attempts.changes + visits.changes;
     return { task: 'prune-download-recovery', status: 'ok', message: `Pruned ${count} row(s)`, count };
   } catch (error) {
     return { task: 'prune-download-recovery', status: 'error', message: String(error) };
@@ -697,7 +709,6 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['clean-metrics', cleanMetrics],
     ['check-consistency', checkConsistency],
     ['check-pan-health', checkPanHealth],
-    ['full-backup', runFullBackupTask],
     ['check-alerts', (db) => checkAlerts(db, results)],
     ['prune-system-logs', pruneLogs],
     ['prune-download-events', pruneDownloadEvents],

@@ -12,9 +12,14 @@ interface PendingAdEvent {
   ip_hash: string | null;
 }
 
-const buffer = createEventBuffer<PendingAdEvent>('ad', (batch) => {
-  getConversionDb().insert(adEvents).values(batch).run();
+const buffer = createEventBuffer<PendingAdEvent>('ad', (batch, ids) => {
+  getConversionDb()
+    .insert(adEvents)
+    .values(batch.map((event, i) => ({ ...event, event_id: ids[i] })))
+    .onConflictDoNothing({ target: adEvents.event_id })
+    .run();
 });
+export const replayAdEvents = buffer.start;
 
 export interface AdEventRecord {
   siteId: number;

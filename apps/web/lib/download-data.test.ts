@@ -67,6 +67,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   pool.close();
 });
 
@@ -88,6 +89,7 @@ it('仅选中版本加载资产，首页和下载页不读取版本正文', asyn
 });
 
 it('真实 SQLite 能接收两类各 5000 条突发事件，归因和时间保留在入队时刻', () => {
+  vi.stubEnv('DATABASE_URL','file::memory:');
   vi.useFakeTimers();
   const timestamp = Date.parse('2026-12-12T15:59:59.900Z');
   vi.setSystemTime(timestamp);
