@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createConnection, createDb } from '@cncopy/db';
 import { createEventBuffer } from './event-buffer';
 import { recordEventsDropped } from '@cncopy/observability';
 
@@ -95,4 +96,42 @@ it('延迟重试的异常事件不阻塞新到的小批量事件', () => {
   expect(written).toEqual([2]);
   expect(queue.depth()).toBe(1);
   queue.close();
+});
+
+it('异常事件连续三次失败后释放容量，数据库切换后不写入旧事件', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'web-dead-'));
+  const file = path.join(dir, 'pending.db');
+  const pool = createConnection(':memory:');
+  const write = vi.fn((rows: number[]) => {
+    if (rows.includes(1))
+      throw Object.assign(new Error(), { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' });
+  });
+  const queue = createEventBuffer<number>('ad', write, {
+    file,
+    limit: 1,
+    control: () => createDb(pool),
+  });
+  try {
+    queue.enqueue(1);
+    vi.advanceTimersByTime(7205000);
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(queue.depth()).toBe(0);
+    queue.enqueue(2);
+    pool.pragma('user_version=1');
+    vi.advanceTimersByTime(1100);
+    expect(write).toHaveBeenCalledTimes(3);
+    const inspect = createConnection(file);
+    expect(inspect.prepare('SELECT reason FROM dead ORDER BY rowid').pluck().all()).toEqual([
+      'SQLITE_CONSTRAINT_FOREIGNKEY',
+      'RESTORED',
+    ]);
+    inspect.close();
+    queue.enqueue(3);
+    vi.advanceTimersByTime(1100);
+    expect(write).toHaveBeenLastCalledWith([3], expect.anything());
+  } finally {
+    queue.close();
+    pool.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

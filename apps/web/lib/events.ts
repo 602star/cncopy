@@ -15,14 +15,18 @@ interface PendingEvent {
   conversion_visit_id?: number | null;
 }
 
-const buffer = createEventBuffer<PendingEvent>('download', (batch, ids) => {
-  getConversionDb()
-    .insert(downloadEvents)
-    .values(batch.map((event, i) => ({ ...event, event_id: ids[i] })))
-    .onConflictDoNothing({ target: downloadEvents.event_id })
-    .run();
-});
-export const replayDownloadEvents = buffer.start;
+const buffer = createEventBuffer<PendingEvent>(
+  'download',
+  (batch, ids) => {
+    getConversionDb()
+      .insert(downloadEvents)
+      .values(batch.map((event, i) => ({ ...event, event_id: ids[i] })))
+      .onConflictDoNothing({ target: downloadEvents.event_id })
+      .run();
+  },
+  { control: getConversionDb },
+);
+export const replayDownloadEvents = buffer.watchReplay;
 export const eventBufferDepth = buffer.depth;
 
 /** SHA256(ip),与 download-gateway 的 hashIP 约定一致(不落明文 IP)。 */

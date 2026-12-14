@@ -18,6 +18,8 @@ export interface TransferStatus {
   alternatives?: DownloadAlternative[];
   attempt_id?: string | null;
   freshClick?: boolean;
+  pending_requests?: number;
+  refunded?: boolean;
 }
 
 export default function DownloadFallback({

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"time"
 )
 
@@ -50,6 +51,7 @@ func addCacheBytes(ctx context.Context, n int64) {
 
 // downloadResult 一次下载请求的统计信息(§22.12 / §15.2 / M9 Direct bytes)。
 type downloadResult struct {
+	generation     int64
 	eventID        string
 	finishedAt     int64
 	siteID         int64
@@ -83,11 +85,15 @@ func hashIP(ip string) string {
 
 // recordDownload 上报一次下载事件(best-effort,事件写库为 nil 时直接跳过)。
 func (s *server) recordDownload(r downloadResult) {
-	if s.events == nil {
+	writer := s.events.Load()
+	if writer == nil || r.generation < 0 {
+		s.metrics.eventDroppedTotal.Add(1)
 		return
 	}
-	s.events.write(r)
+	writer.write(r)
 }
+
+var errRestored = errors.New("queue belongs to previous database")
 
 // writeBatch 在单事务内批量写 download_sessions + download_events(两表原子)。
 func (e *eventWriter) writeBatch(batch []downloadResult) error {
@@ -102,6 +108,15 @@ func (e *eventWriter) writeBatch(batch []downloadResult) error {
 		return err
 	}
 	defer tx.Rollback()
+	var generation int64
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&generation); err != nil {
+		return err
+	}
+	for _, row := range batch {
+		if row.generation != generation {
+			return errRestored
+		}
+	}
 
 	sessionStmt, err := tx.PrepareContext(ctx, `INSERT INTO download_sessions
 		(site_id, asset_id, ticket_id, code_id, cache_mode, started_at, completed_at,

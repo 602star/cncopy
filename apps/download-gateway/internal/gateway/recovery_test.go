@@ -53,7 +53,9 @@ func TestProxyRetryLastRequest(t *testing.T) {
 	exec("UPDATE download_tickets SET max_requests=2,consumed_at=NULL WHERE id=1")
 	results := make(chan error, 2)
 	for _, s := range []*server{first, next} {
-		go func(s *server) { results <- s.consumeRequest(context.Background(), &Ticket{ID: 1}, "same") }(s)
+		go func(s *server) {
+			results <- s.consumeRequest(context.Background(), &Ticket{TokenHash: hashTicketToken(testSecret, testToken), ID: 1}, "same")
+		}(s)
 	}
 	for i := 0; i < 2; i++ {
 		if err := <-results; err != nil {

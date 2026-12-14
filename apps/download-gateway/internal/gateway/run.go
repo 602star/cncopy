@@ -55,20 +55,6 @@ func Run() {
 
 	// 统计使用独立持久队列，启动时从上次未确认的事件继续写入。
 	eventMetrics := &metrics{}
-	eventDB, err := openEventDB(cfg.DatabaseURL)
-	if err != nil {
-		slog.Error("event_db_open_error", "error", err)
-		os.Exit(1)
-	}
-	defer eventDB.Close()
-	path, _ := sqlitePath(cfg.DatabaseURL)
-	events, err := newEventWriter(eventDB, path+".gateway-"+hashIP(cfg.NodeID)[:16]+".db", cfg.EventQueueSize, cfg.EventBatchSize, cfg.EventFlushInterval, eventMetrics)
-	if err != nil {
-		slog.Error("event_queue_open_error", "error", err)
-		os.Exit(1)
-	}
-	defer events.Close()
-
 	// Ticket 请求额度专用写连接(§8.4:同一 Ticket 短窗口内允许有限次 Range/重试,
 	// 每次请求原子扣减 max_requests,扣尽则标记 consumed)。独立于 eventDB 的连接,
 	// 避免与 eventWriter 的单写者串行化;打开失败时终止启动，防止绕过额度。
@@ -81,6 +67,13 @@ func Run() {
 		defer ticketDB.Close()
 	}
 
+	eventDB, err := openEventDB(cfg.DatabaseURL)
+	if err != nil {
+		slog.Warn("event_connection_fallback", "error", err)
+		eventDB = ticketDB
+	} else {
+		defer eventDB.Close()
+	}
 	ipResolver, err := newClientIPResolver(cfg.TrustProxyMode, cfg.TrustedProxyCIDRs, cfg.RealIPHeader)
 	if err != nil {
 		slog.Error("client_ip_resolver_error", "error", err.Error())
@@ -95,12 +88,14 @@ func Run() {
 		flight:     newFetchCoordinator(),
 		httpClient: newOriginClient(),
 		metrics:    eventMetrics,
-		events:     events,
 		controlDB:  eventDB,
 		ticketDB:   ticketDB,
 		ipResolver: ipResolver,
 	}
 
+	path, _ := sqlitePath(cfg.DatabaseURL)
+	stopEvents := gw.startEvents(path+".gateway-"+hashIP(cfg.NodeID)[:16]+".db", 30*time.Second)
+	defer stopEvents()
 	// 可选 GeoIP(国家/城市/运营商统计):对应 mmdb 未配置或加载失败时降级,不影响下载。
 	gw.geoip = newGeoIPResolver(cfg.GeoIPDB, cfg.GeoIPCityDB, cfg.GeoIPASNDB)
 	if gw.geoip != nil {

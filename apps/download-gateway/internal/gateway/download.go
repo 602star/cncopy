@@ -114,7 +114,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	defer s.metrics.activeDownloads.Add(-1)
 
 	// 外层计数包裹器:统计本请求发送给客户端的字节数(用于事件 bytes_sent)。
-	attempt := s.beginAttempt(r, rd.ticket.ID)
+	attempt := s.beginAttempt(r, rd.ticket.ID, key)
 	cw := &countingWriter{ResponseWriter: w, onHeader: attempt.setHeader}
 	w = cw
 
@@ -130,6 +130,11 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		requests:  1,
 		startedAt: time.Now(),
 	}
+	if r.Method == http.MethodGet && s.events.Load() != nil {
+		if err := s.ticketDB.QueryRowContext(r.Context(), "PRAGMA user_version").Scan(&res.generation); err != nil {
+			res.generation = -1
+		}
+	}
 	if r.Header.Get("Range") != "" {
 		res.ranges = 1
 	}
@@ -143,6 +148,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withResult(r.Context(), &res))
 	defer func() {
 		res.bytesSent = cw.n
+		refunded := false
 		if (cw.err != nil || r.Context().Err() != nil) && res.outcome == "success" {
 			res.outcome = "CLIENT_ABORT"
 		}
@@ -153,7 +159,9 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 			// 错误响应中的 JSON 不属于下载内容。已收到文件后主动中断仍计次。
 			delivered := cw.status == http.StatusOK || cw.status == http.StatusPartialContent
 			confirm := delivered && (res.outcome == "success" || (res.outcome == "CLIENT_ABORT" && cw.n > 0))
-			if err := s.settleRequest(rd.ticket.ID, key, confirm); err != nil {
+			var err error
+			refunded, err = s.settleRequest(rd.ticket.ID, key, confirm)
+			if err != nil {
 				s.metrics.settlementErrors.Add(1)
 				slog.Error("ticket_settle_failed", "ticket_id", rd.ticket.ID, "error", err)
 			}
@@ -161,7 +169,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 				res.bytesSent = 0
 			}
 		}
-		attempt.finish(res.bytesSent, res.outcome)
+		attempt.finish(res.bytesSent, res.outcome, refunded)
 		if r.Method == http.MethodGet {
 			s.recordDownload(res)
 		}

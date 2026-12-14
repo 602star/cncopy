@@ -16,7 +16,7 @@ type server struct {
 	flight      *fetchCoordinator
 	httpClient  *http.Client
 	metrics     *metrics
-	events      *eventWriter
+	events      atomic.Pointer[eventWriter]
 	hits        *hitTracker
 	controlDB   *sql.DB           // 控制库读写连接(best-effort digest 回写;复用 eventDB 连接)
 	ticketDB    *sql.DB           // 控制库专用写连接(ticket 请求额度原子扣减)

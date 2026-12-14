@@ -131,19 +131,44 @@ export default function RedeemDownload({
     const saved = readDownloadSession(assetId);
     if (!saved) return;
     setRestoring(true);
-    checkStatus(saved.ticket).then(status => {
-      if (!active) return;
-      if (!status.valid) { storeDownloadSession(assetId, null); clearIssuanceKeys(assetId); return; }
-      setTicket(saved.ticket); setTicketSource(saved.source); setExpiresAt(status.expires_at);
-      setMaxRequests(status.remaining_requests); setTransfer(status); setOpen(true);
-      lastAttempt.current = status.attempt_id; pollBaseline.current = null;
-      if (['preparing', 'transferring'].includes(status.state)) { setPolling(true); setPollSince(Date.now()); }
-    }).catch(() => { if (active) { setError('暂时无法恢复下载链接，请稍后重试'); setOpen(true); } })
-      .finally(() => { if (active) setRestoring(false); });
-    return () => { active = false; };
+    checkStatus(saved.ticket)
+      .then((status) => {
+        if (!active) return;
+        if (!status.valid) {
+          storeDownloadSession(assetId, null);
+          clearIssuanceKeys(assetId);
+          return;
+        }
+        setTicket(saved.ticket);
+        setTicketSource(saved.source);
+        setExpiresAt(status.expires_at);
+        setMaxRequests(status.remaining_requests);
+        setTransfer(status);
+        setOpen(true);
+        lastAttempt.current = status.attempt_id;
+        pollBaseline.current = null;
+        if (['preparing', 'transferring', 'settling'].includes(status.state)) {
+          setDownloadStarting(true);
+          setPolling(true);
+          setPollSince(Date.now());
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setError('暂时无法恢复下载链接，请稍后重试');
+          setOpen(true);
+        }
+      })
+      .finally(() => {
+        if (active) setRestoring(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [assetId, restoreNonce]);
   useEffect(() => {
-    if (ticket && expiresAt) storeDownloadSession(assetId, { ticket, expiresAt, source: ticketSource });
+    if (ticket && expiresAt)
+      storeDownloadSession(assetId, { ticket, expiresAt, source: ticketSource });
   }, [assetId, ticket, expiresAt, ticketSource]);
   useEffect(() => {
     if (!ticket || !polling) return;
@@ -157,28 +182,62 @@ export default function RedeemDownload({
         if (!active) return;
         setMaxRequests(status.remaining_requests);
         setTicketInvalid(status.valid ? null : status.reason);
-        const freshAttempt = status.attempt_id !== pollBaseline.current && status.attempt_updated_at && Date.parse(status.attempt_updated_at) >= pollSince - 1000;
+        const freshAttempt =
+          status.attempt_id !== pollBaseline.current &&
+          status.attempt_updated_at &&
+          Date.parse(status.attempt_updated_at) >= pollSince - 1000;
+        if (
+          !status.valid ||
+          status.pending_requests ||
+          (status.pending_requests === 0 && !clickedDownload.current)
+        ) {
+          setTransfer({ ...status, freshClick: clickedDownload.current });
+          lastAttempt.current = status.attempt_id;
+          if (
+            !status.valid ||
+            (!status.pending_requests && !['preparing', 'transferring'].includes(status.state))
+          ) {
+            clickedDownload.current = false;
+            setPolling(false);
+            setDownloadStarting(false);
+          }
+          return;
+        }
         if (freshAttempt) {
           setTransfer({ ...status, freshClick: clickedDownload.current });
           lastAttempt.current = status.attempt_id;
         }
         if (freshAttempt && ['ended', 'failed', 'unknown'].includes(status.state)) {
           clickedDownload.current = false;
-          setPolling(false); setDownloadStarting(false);
+          setPolling(false);
+          setDownloadStarting(false);
         } else if (Date.now() - pollSince > 20000 && (!freshAttempt || status.state === 'ready')) {
           setTransfer({ state: 'unknown', outcome: null, is_range: false });
-          setDownloadStarting(false); setPolling(false);
+          setDownloadStarting(false);
+          setPolling(false);
         }
       } catch {
-        if (active) { setTransfer({ state: 'unknown', outcome: null, is_range: false }); setDownloadStarting(false); setPolling(false); }
-      } finally { running = false; }
+        if (active && Date.now() - pollSince > 30000 && !transfer?.pending_requests) {
+          setTransfer({ state: 'unknown', outcome: null, is_range: false });
+          setDownloadStarting(false);
+          setPolling(false);
+        }
+      } finally {
+        running = false;
+      }
     }
     void poll();
     const timer = setInterval(() => void poll(), 3000);
-    const visible = () => { if (!document.hidden) void poll(); };
+    const visible = () => {
+      if (!document.hidden) void poll();
+    };
     document.addEventListener('visibilitychange', visible);
-    return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
-  }, [ticket, polling, pollSince]);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [ticket, polling, pollSince, transfer?.pending_requests]);
 
   const directUrl = ticket ? `${downloadOrigin}/d/${ticket}` : null;
   const freeEnabled = Boolean(freeDirect?.enabled);
@@ -401,14 +460,27 @@ export default function RedeemDownload({
           <span>{ticketSource === 'free' ? '免费高速直链已生成' : '兑换成功'}</span>
           {freeQuotaInfo ? (
             <span className="font-data text-xs font-normal text-[var(--color-muted-foreground)]">
-              （{formatWindowLabel(freeQuotaInfo.windowDays)}剩余 {freeQuotaInfo.remaining}/{freeQuotaInfo.limit} 次）
+              （{formatWindowLabel(freeQuotaInfo.windowDays)}剩余 {freeQuotaInfo.remaining}/
+              {freeQuotaInfo.limit} 次）
             </span>
           ) : null}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {expired ? (
+          {!expired && transfer?.pending_requests && maxRequests === 0 ? (
+            <span className="px-4 py-2 text-sm">
+              {transfer.state === 'settling'
+                ? '额度结算中…'
+                : transfer.state === 'transferring'
+                  ? '正在传输…'
+                  : '正在准备下载…'}
+            </span>
+          ) : expired ? (
             <span className="inline-flex items-center border border-[var(--color-border)] px-4 py-2 text-sm font-medium text-[var(--color-muted-foreground)] opacity-60">
-              {ticketInvalid === 'TICKET_EXHAUSTED' ? '链接请求次数已用完' : ticketInvalid ? '链接已不可用' : '直链已过期'}
+              {ticketInvalid === 'TICKET_EXHAUSTED'
+                ? '链接请求次数已用完'
+                : ticketInvalid
+                  ? '链接已不可用'
+                  : '直链已过期'}
             </span>
           ) : (
             <a
@@ -416,23 +488,35 @@ export default function RedeemDownload({
               target="_blank"
               rel="noreferrer noopener"
               aria-disabled={downloadStarting}
-              onClick={() => {
+              onClick={(event) => {
+                if (downloadStarting || maxRequests === 0) {
+                  event.preventDefault();
+                  return;
+                }
                 clickedDownload.current = true;
                 pollBaseline.current = lastAttempt.current;
-                setDownloadStarting(true); setPollSince(Date.now()); setPolling(true);
+                setDownloadStarting(true);
+                setPollSince(Date.now());
+                setPolling(true);
                 setTransfer({ state: 'preparing', outcome: null, is_range: false });
               }}
               className={`inline-flex items-center border border-[var(--color-border)] bg-[var(--color-card-background)] px-4 py-2 text-sm font-medium text-[var(--color-foreground)] no-underline transition-colors hover:border-[var(--color-foreground)] ${
                 downloadStarting ? 'pointer-events-none opacity-60' : ''
               }`}
             >
-              {downloadStarting ? transfer?.state === 'transferring' ? '正在传输…' : '正在准备下载…' : transfer?.state === 'failed' ? '重试此链接' : '下载文件'}
+              {downloadStarting
+                ? transfer?.state === 'transferring'
+                  ? '正在传输…'
+                  : '正在准备下载…'
+                : transfer?.state === 'failed'
+                  ? '重试此链接'
+                  : '下载文件'}
             </a>
           )}
           <button
             type="button"
             onClick={() => !expired && void copyText(directUrl)}
-            disabled={expired}
+            disabled={expired || maxRequests === 0}
             className="inline-flex items-center border border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-foreground)] hover:text-[var(--color-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             复制链接
@@ -447,19 +531,43 @@ export default function RedeemDownload({
             </button>
           )}
           {remainingMs !== null && (
-            <span className={`font-data text-xs ${expired ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}`}>
-              {expired ? ticketInvalid === 'TICKET_EXHAUSTED' ? '请求次数已用完' : '链接已失效' : `剩余 ${formatRemaining(remainingMs)}`}
-              {maxRequests != null ? ` · 剩余 ${maxRequests} 次请求` : ''}
+            <span
+              className={`font-data text-xs ${expired ? 'text-[var(--color-danger)]' : 'text-[var(--color-muted-foreground)]'}`}
+            >
+              {expired
+                ? ticketInvalid === 'TICKET_EXHAUSTED'
+                  ? '请求次数已用完'
+                  : '链接已失效'
+                : `剩余 ${formatRemaining(remainingMs)}`}
+              {transfer?.pending_requests && maxRequests === 0
+                ? ' · 最后一次额度已预占'
+                : maxRequests != null
+                  ? ` · 剩余 ${maxRequests} 次请求`
+                  : ''}
             </span>
           )}
         </div>
-        {transfer && <p role="status" className="mt-3 text-xs">{
-          transfer.state === 'preparing' ? '正在准备文件，请稍候…' :
-          transfer.state === 'transferring' ? '文件正在传输，请查看浏览器下载列表' :
-          transfer.state === 'ended' ? (transfer.is_range ? '本次分段传输已结束，请查看下载器中的文件状态' : '服务端本次传输已结束，请查看浏览器下载列表') :
-          transfer.state === 'failed' ? downloadFailureMessage(transfer.outcome) :
-          transfer.state === 'unknown' ? '暂时无法确认传输状态，请查看浏览器下载列表；也可重试或使用备用渠道' : '下载链接已就绪'
-        }</p>}
+        {transfer && (
+          <p role="status" className="mt-3 text-xs">
+            {transfer.state === 'settling'
+              ? '正在结算本次下载额度，请稍候，无需重新领取'
+              : transfer.state === 'preparing'
+                ? '正在准备文件，请稍候…'
+                : transfer.state === 'transferring'
+                  ? '文件正在传输，请查看浏览器下载列表'
+                  : transfer.state === 'ended'
+                    ? transfer.is_range
+                      ? '本次分段传输已结束，请查看下载器中的文件状态'
+                      : '服务端本次传输已结束，请查看浏览器下载列表'
+                    : transfer.state === 'failed'
+                      ? transfer.refunded
+                        ? '下载未完成，本次额度已返还，可重试此链接'
+                        : downloadFailureMessage(transfer.outcome)
+                      : transfer.state === 'unknown'
+                        ? '暂时无法确认传输状态，请查看浏览器下载列表；也可重试或使用备用渠道'
+                        : '下载链接已就绪'}
+          </p>
+        )}
         {transfer && (transfer.state === 'failed' || transfer.state === 'unknown') && (
           <DownloadFallback key={transfer.attempt_id} transfer={transfer} sourceRef={sourceRef} />
         )}

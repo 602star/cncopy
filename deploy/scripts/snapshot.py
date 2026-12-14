@@ -334,6 +334,80 @@ def restore(paths, source, rehearsal=False):
     print("[restore] done")
 
 
+def control_schema(conn, schema):
+    # FTS is optional and derived. Only existing local triggers maintain its shadow tables.
+    objects = conn.execute(f"""SELECT type,name,tbl_name,sql FROM {schema}.sqlite_master
+        WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB 'releases_fts*'
+        ORDER BY type,name""").fetchall()
+    if not any(row[1] == "__drizzle_migrations" for row in objects):
+        raise ValueError("incompatible_schema")
+    migrations = conn.execute(f"SELECT hash,created_at FROM {schema}.__drizzle_migrations ORDER BY rowid").fetchall()
+    return objects, migrations
+
+
+def restore_control(paths, source, ip_hash=None):
+    import fcntl
+    db = paths[DB]
+    directory = db.parent / "backups"
+    if (source.parent != directory or source.suffix != ".db" or source.is_symlink()
+            or not source.is_file() or source.samefile(db)):
+        raise ValueError("invalid_snapshot")
+    with (directory / ".restore.lock").open("a") as lock, TemporaryDirectory(dir=directory) as tmp:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Work on a stable copy. A concurrent prune or import cannot change the verified input.
+        staged = Path(tmp) / "incoming.db"
+        wal = Path(str(source) + "-wal")
+        if wal.exists() and wal.stat().st_size:
+            raise ValueError("snapshot_still_open")
+        shutil.copyfile(source, staged)
+        with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=5)) as conn:
+            conn.execute("PRAGMA foreign_keys=OFF")
+            conn.execute("ATTACH DATABASE ? AS incoming", (str(staged),))
+            schema, history = control_schema(conn, "main")
+            if not history or (schema, history) != control_schema(conn, "incoming"):
+                raise ValueError("incompatible_schema")
+            if conn.execute("PRAGMA incoming.foreign_key_check").fetchone():
+                raise ValueError("foreign_key_check")
+            verify_database(staged, paths[UPLOADS])
+            tables = [row[1] for row in schema if row[0] == "table"]
+            safety = directory / ("cncopy-pre-restore-" + datetime.now().strftime(STAMP) + "-" + uuid4().hex[:8] + ".db")
+            # The write lock is held from the safety snapshot until commit. Readers keep the old WAL snapshot.
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("SELECT 1 FROM download_request_charges WHERE pending>0 LIMIT 1").fetchone():
+                    raise ValueError("downloads_active")
+                if (schema, history) != control_schema(conn, "main"):
+                    raise ValueError("incompatible_schema")
+                old = Path(tmp) / "before.db"
+                online_backup(db, old)
+                with closing(sqlite3.connect(old)) as backup:
+                    if backup.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                        raise ValueError("safety_copy_failed")
+                old.chmod(0o600)
+                old.rename(safety)
+                for table in tables + ["sqlite_sequence"]:
+                    name = '"' + table.replace('"', '""') + '"'
+                    conn.execute(f"DELETE FROM main.{name}")
+                    conn.execute(f"INSERT INTO main.{name} SELECT * FROM incoming.{name}")
+                # Never re-enable old login sessions or resume transfers from the snapshot.
+                conn.execute("DELETE FROM admin_sessions")
+                conn.execute("UPDATE download_request_charges SET expires_at=0 WHERE pending>0")
+                conn.execute("""UPDATE download_attempts SET state='failed', outcome='GATEWAY_INTERRUPTED'
+                                WHERE state IN ('preparing','transferring')""")
+                # Queue writers check this generation inside their control DB transaction.
+                epoch = conn.execute("PRAGMA main.user_version").fetchone()[0] + 1
+                conn.execute(f"PRAGMA main.user_version={epoch}")
+                conn.execute("""INSERT INTO audit_logs(actor,action,entity_type,"after",ip_hash,created_at)
+                                VALUES('admin','backup.restore','system',?,?,?)""",
+                             (json.dumps({"name": source.name, "safety": safety.name, "generation": epoch}),
+                              ip_hash, int(time.time())))
+                if conn.execute("PRAGMA main.foreign_key_check").fetchone():
+                    raise ValueError("foreign_key_check")
+                if conn.execute("PRAGMA main.integrity_check").fetchone() != ("ok",):
+                    raise ValueError("integrity_check")
+            return safety.name
+
+
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["backup"]:
@@ -342,6 +416,8 @@ if __name__ == "__main__":
             backup(targets(), int(sys.argv[2]))
         elif len(sys.argv) == 3 and sys.argv[1] == "verify":
             drill(Path(sys.argv[2]).resolve())
+        elif len(sys.argv) == 3 and sys.argv[1] == "restore-control":
+            print(restore_control(targets(), Path(sys.argv[2]), os.getenv("RESTORE_IP_HASH")))
         elif len(sys.argv) == 3 and sys.argv[1] == "restore" and sys.argv[2]:
             restore(targets(), Path(sys.argv[2]).resolve())
         else:

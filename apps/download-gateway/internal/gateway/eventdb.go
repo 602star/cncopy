@@ -24,7 +24,7 @@ func openSQLiteEventDB(databaseURL string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	dsn := repo.BuildDSN(path, repo.ModeReadWrite) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	dsn := repo.BuildDSN(path, repo.ModeReadWrite) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

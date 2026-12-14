@@ -1,3 +1,4 @@
+import { startQuotaRecovery, recoverQuota } from './quota-recovery';
 import { createConnection, createDb } from '@cncopy/db';
 import { createLogger } from '@cncopy/shared';
 import { runMaintenance, maintenanceIntervalMs } from './maintenance';
@@ -18,6 +19,10 @@ async function runOnceCycle(): Promise<void> {
   const conn = createConnection();
   const db = createDb(conn);
   try {
+    if (process.argv.includes('--quota-once')) {
+      recoverQuota(db);
+      return;
+    }
     if (process.argv.includes('--backup-once')) {
       const result = await runBackupCycle(db);
       if (result.status === 'error') throw new Error(result.message);
@@ -65,6 +70,7 @@ async function runLoop(): Promise<void> {
     return inFlight;
   };
 
+  const stopRecovery = startQuotaRecovery(() => db);
   const stopBackup = startBackupScheduler(() => db);
   // 启动后立即执行一轮
   await runGuarded('initial');
@@ -78,6 +84,7 @@ async function runLoop(): Promise<void> {
   const cleanup = () => {
     if (stopping) return;
     stopping = true;
+    stopRecovery();
     clearInterval(timer);
     Promise.all([inFlight, stopBackup()])
       .catch(() => {})
@@ -91,7 +98,10 @@ async function runLoop(): Promise<void> {
   process.on('SIGINT', cleanup);
 }
 
-const shouldRunOnce = process.argv.includes('--run-once') || process.argv.includes('--backup-once');
+const shouldRunOnce =
+  process.argv.includes('--quota-once') ||
+  process.argv.includes('--run-once') ||
+  process.argv.includes('--backup-once');
 
 if (shouldRunOnce) {
   runOnceCycle()

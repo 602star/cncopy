@@ -26,3 +26,5 @@ export { startBackupScheduler, runBackupCycle, backupHealth } from './backup-sch
 export { checkAlerts } from './alert-check';
 
 export { runFullBackupTask, fullBackupSettings, verifiedBackups } from './full-backup';
+
+export { startQuotaRecovery, recoverQuota } from './quota-recovery';

@@ -1,0 +1,22 @@
+[Unit]
+Description=CN Copy Platform - Quota Recovery (oneshot)
+After=network.target cncopy-migrate.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1min
+User=cncopy
+Group=cncopy
+WorkingDirectory=REPO_ROOT_PLACEHOLDER
+EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
+ExecStart=/usr/bin/pnpm --filter @cncopy/maintenance quota-once
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cncopy-quota-recovery
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=REPO_ROOT_PLACEHOLDER/data
+ReadOnlyPaths=REPO_ROOT_PLACEHOLDER

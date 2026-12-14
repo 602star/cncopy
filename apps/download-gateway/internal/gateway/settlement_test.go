@@ -48,12 +48,12 @@ func TestOverlappingRetrySettlesOnce(t *testing.T) {
 	for _, confirmed := range []bool{false, true} {
 		s, _ := downloadServer(t, seedDownloadDB(t))
 		for i := 0; i < 2; i++ {
-			if err := s.consumeRequest(t.Context(), &Ticket{ID: 1, ExpiresAt: time.Now().Add(time.Hour)}, "proxy"); err != nil {
+			if err := s.consumeRequest(t.Context(), &Ticket{TokenHash: hashTicketToken(testSecret, testToken), ID: 1, ExpiresAt: time.Now().Add(time.Hour)}, "proxy"); err != nil {
 				t.Fatal(err)
 			}
 		}
 		for _, success := range []bool{confirmed, false, false} {
-			if err := s.settleRequest(1, "proxy", success); err != nil {
+			if _, err := s.settleRequest(1, "proxy", success); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -147,5 +147,20 @@ func TestOriginIdleTimeoutConfig(t *testing.T) {
 	cfg, err = LoadConfig(envMap(env))
 	if err != nil || cfg.OriginIdleTimeout != 90*time.Second {
 		t.Fatalf("override config %v", err)
+	}
+}
+
+func TestRestoreCannotChargeReusedTicketID(t *testing.T) {
+	s, _ := downloadServer(t, seedDownloadDB(t))
+	before := &Ticket{ID: 1, TokenHash: hashTicketToken(testSecret, testToken)}
+	if _, err := s.ticketDB.Exec("UPDATE download_tickets SET token_hash='different' WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.consumeRequest(t.Context(), before, "stale"); err != errTicketExhausted {
+		t.Fatalf("stale ticket result %v", err)
+	}
+	var left int
+	if err := s.ticketDB.QueryRow("SELECT max_requests FROM download_tickets WHERE id=1").Scan(&left); err != nil || left != 16 {
+		t.Fatal(left, err)
 	}
 }

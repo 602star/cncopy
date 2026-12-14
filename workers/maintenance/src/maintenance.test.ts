@@ -43,7 +43,8 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     `CREATE TABLE IF NOT EXISTS conversion_visits (id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL, visitor_hash TEXT NOT NULL, guide_slug TEXT NOT NULL, guide_title TEXT NOT NULL, viewed_at INTEGER NOT NULL, clicked_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS download_request_charges (request_hash TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, expires_at INTEGER NOT NULL,pending INTEGER DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS ticket_issue_replays (key_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL, response_ciphertext TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS download_attempts (id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, state TEXT NOT NULL, is_range INTEGER NOT NULL DEFAULT 0, bytes_sent INTEGER NOT NULL DEFAULT 0, outcome TEXT, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS quota_recoveries (id INTEGER PRIMARY KEY,total INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS download_attempts (charge_hash TEXT,refunded INTEGER DEFAULT 0,id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, state TEXT NOT NULL, is_range INTEGER NOT NULL DEFAULT 0, bytes_sent INTEGER NOT NULL DEFAULT 0, outcome TEXT, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       github_owner TEXT, github_repo TEXT, official_url TEXT, license_name TEXT,
@@ -521,7 +522,15 @@ it('清理已确认记录，过期的在途预占只返还一次，保留有效�
     pool.exec(
       "INSERT INTO download_request_charges VALUES ('expired',1,0,0), ('abandoned',1,0,2), ('active',1,unixepoch()+60,1)",
     );
+    pool.exec(
+      "INSERT INTO download_attempts(id,ticket_id,charge_hash,state,started_at,updated_at) VALUES ('crash',1,'abandoned','transferring',1,1)",
+    );
     const result = await pruneDownloadRecovery(db);
+    assert.deepEqual(
+      pool.prepare("SELECT state,refunded FROM download_attempts WHERE id='crash'").get(),
+      { state: 'failed', refunded: 1 },
+    );
+    assert.equal(pool.prepare('SELECT total FROM quota_recoveries').pluck().get(), 1);
     assert.equal(result.status, 'ok', result.message);
     assert.equal(result.count, 2);
     assert.equal((await pruneDownloadRecovery(db)).count, 0);

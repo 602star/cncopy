@@ -82,7 +82,14 @@ export const ticketIssueReplays = sqliteTable('ticket_issue_replays', {
 }, table => [index('ticket_issue_replays_expires_idx').on(table.expires_at)]);
 
 /** 下载请求生命周期；Range 请求各自记录，不推断整个文件完成。 */
+export const quotaRecoveries = sqliteTable('quota_recoveries', {
+  id: integer('id').primaryKey(),
+  total: integer('total').notNull().default(0),
+});
+
 export const downloadAttempts = sqliteTable('download_attempts', {
+  charge_hash: text('charge_hash'),
+  refunded: integer('refunded', { mode: 'boolean' }).notNull().default(false),
   id: text('id').primaryKey(),
   ticket_id: integer('ticket_id').notNull().references(() => downloadTickets.id),
   state: text('state').notNull(),

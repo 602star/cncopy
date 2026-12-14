@@ -141,7 +141,9 @@
 | GET / POST | `/api/backup` | GET 返回数据库快照列表及 full（完整备份开关、间隔、最近一次演练结果和目录可读性），POST 只创建数据库快照 |
 | GET | `/api/backup/[name]` | 下载指定快照文件 |
 | POST | `/api/backup/import` | 上传 `.db` 快照落为一条快照 |
-| POST | `/api/backup/restore` | 从快照恢复（`{ name }`） |
+| POST | `/api/backup/restore` | 从同版本数据库快照恢复（`{ name }`），成功返回 `safety` 安全副本名，管理员需重新登录 |
+| GET | `/api/ops/event-queues` | 统计队列状态、待写入与隔离数量、最早时间（Unix 秒）及失败原因 |
+| POST | `/api/ops/event-queues` | `{ name }` 指定列表中的队列，最多重放当前数据库的 100 条隔离事件，返回 `moved` |
 | GET / POST | `/api/sessions` | 在线会话列表 / 操作 |
 | POST | `/api/preview-token` | 为站点签发有时效的预览令牌 |
 
@@ -169,7 +171,7 @@
 - `PUT /api/releases/:id/summary` 接收 `{siteId, version, summary, sourceHash, publish}`。`publish=true` 时如存在此摘要以外的未发布修改，返回 409；`publish=false` 合并到站点草稿，保留其他修改。
 - 草稿预览固定到签名中的站点与快照，私有缓存且禁止索引。公开搜索、robots、Sitemap、llms.txt、RSS 忽略预览上下文；搜索缓存包含正式内容版本号。
 - 新客户端为每次领取生成随机 `Idempotency-Key`，网络重试复用此键。服务端事务中同时完成核销与加密响应记录，24 小时后清理；绑定不同站点、资产或领取参数时返回 `IDEMPOTENCY_CONFLICT`，过期凭证返回 `ISSUANCE_EXPIRED`，显式重新领取需换键。
-- `/api/download/status` 返回 `valid/reason/expires_at/remaining_requests/state/outcome/is_range` 等字段。状态为 `ready/preparing/transferring/ended/failed/unknown`。这是服务端请求状态，不代表浏览器已保存完整文件；Range 请求单独标记。网关状态写入失败不影响文件传输，失去心跳显示 unknown。
+- `/api/download/status` 返回 `valid/reason/expires_at/remaining_requests/state/outcome/is_range` 等字段。状态为 `ready/preparing/transferring/settling/ended/failed/unknown`。`pending_requests` 表示在途预占数，`refunded` 表示该尝试是否已返还额度。最后一次额度处于预占时 `valid=true` 且 `remaining_requests=0`，客户端应保留凭证、轮询状态并暂停发起新请求。这是服务端请求状态，不代表浏览器已保存完整文件；Range 请求单独标记。网关状态写入失败不影响文件传输，失去心跳显示 unknown。
 - 当前标签页用 sessionStorage 恢复未过期凭证，恢复前重新校验站点、资产与余量；不保存明文兑换码。状态查询与 HEAD 探测不计作下载会话。
 
 
@@ -214,7 +216,7 @@
 
 网页端下载和广告事件按入队时间统计，每类最多暂存 100,000 条。满 500 条立即调度写入，低流量时等待约 1 秒。网关按节点保存下载统计，每批在同一事务中写入下载会话与事件。
 
-两端先写独立的 SQLite 队列，业务库提交成功后才移除。进程重启时自动重放，沿用原事件编号和时间，避免重复计数。写库失败从 100 毫秒开始退避，最长 30 秒。单条约束错误隔离一小时后重试。队列已满或入队失败仍可能丢失新事件，分别查看 `cncopy_event_dropped_total` 和 `event_writer_dropped_total`。
+两端先写独立的 SQLite 队列，业务库提交成功后才移除。进程重启时自动重放，沿用原事件编号和时间，避免重复计数。写库失败从 100 毫秒开始退避，最长 30 秒。单条数据约束或格式错误每小时重试，连续失败 3 次后隔离。队列已满或入队失败仍可能丢失新事件，分别查看 `cncopy_event_dropped_total` 和 `event_writer_dropped_total`。
 
 ## 网关调度与告警
 

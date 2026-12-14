@@ -14,16 +14,16 @@ func TestDownloadAttemptLifecycleAndRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE download_attempts(id TEXT PRIMARY KEY,ticket_id INTEGER,state TEXT,is_range INTEGER,bytes_sent INTEGER,outcome TEXT,started_at INTEGER,updated_at INTEGER)`)
+	_, err = db.Exec(`CREATE TABLE download_attempts(id TEXT PRIMARY KEY,ticket_id INTEGER,state TEXT,is_range INTEGER,bytes_sent INTEGER,outcome TEXT,started_at INTEGER,updated_at INTEGER,charge_hash TEXT,refunded INTEGER)`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := &server{controlDB: db}
 	r := httptest.NewRequest("GET", "/d/token", nil)
 	r.Header.Set("Range", "bytes=10-")
-	a := s.beginAttempt(r, 42)
+	a := s.beginAttempt(r, 42, "test")
 	a.setHeader(206)
-	a.finish(20, "success")
+	a.finish(20, "success", false)
 	select {
 	case <-a.done:
 	case <-time.After(2 * time.Second):
@@ -38,11 +38,11 @@ func TestDownloadAttemptLifecycleAndRange(t *testing.T) {
 	if state != "ended" || outcome != "success" || isRange != 1 || bytes != 20 {
 		t.Fatalf("unexpected result %s %s %d %d", state, outcome, isRange, bytes)
 	}
-	if a := s.beginAttempt(httptest.NewRequest("HEAD", "/d/token", nil), 42); a != nil {
+	if a := s.beginAttempt(httptest.NewRequest("HEAD", "/d/token", nil), 42, "test"); a != nil {
 		t.Fatal("HEAD must not create a download attempt")
 	}
-	b := s.beginAttempt(r, 42)
-	b.finish(0, "UPSTREAM_ERROR")
+	b := s.beginAttempt(r, 42, "test")
+	b.finish(0, "UPSTREAM_ERROR", true)
 	<-b.done
 	if err := db.QueryRow(`SELECT state FROM download_attempts WHERE id=?`, b.id).Scan(&state); err != nil || state != "failed" {
 		t.Fatalf("failed state missing: %s %v", state, err)

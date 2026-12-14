@@ -10,6 +10,9 @@ import (
 
 // metrics 网关业务指标(§22.12 / §15.2)。全部用原子计数,可并发读写。
 type metrics struct {
+	quotaReserved           atomic.Int64
+	quotaConfirmed          atomic.Int64
+	quotaRefunded           atomic.Int64
 	settlementErrors        atomic.Int64
 	originTimeouts          atomic.Int64
 	cachePressure           atomic.Int64
@@ -29,6 +32,7 @@ type metrics struct {
 	downloadThrottledTotal  atomic.Int64
 	localHitsTotal          atomic.Int64
 	localBytes              atomic.Int64
+	eventDegraded           atomic.Int64
 	eventQueueDepth         atomic.Int64
 	eventDroppedTotal       atomic.Int64
 	eventFlushErrorsTotal   atomic.Int64
@@ -115,6 +119,9 @@ func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric("client_bytes", "counter", "Total bytes sent to clients.", m.clientBytes.Load())
 	writeMetric("upstream_errors", "counter", "Total upstream fetch errors.", m.upstreamErrors.Load())
 	writeMetric("digest_errors", "counter", "Total digest/size verification failures.", m.digestErrors.Load())
+	writeMetric("ticket_reserved_total", "counter", "New ticket quota reservations.", m.quotaReserved.Load())
+	writeMetric("ticket_confirmed_total", "counter", "Confirmed ticket reservations.", m.quotaConfirmed.Load())
+	writeMetric("ticket_refunded_total", "counter", "Ticket reservations refunded on failure.", m.quotaRefunded.Load())
 	writeMetric("ticket_settlement_errors_total", "counter", "Ticket settlement write failures.", m.settlementErrors.Load())
 	writeMetric("origin_idle_timeouts_total", "counter", "Stalled origin response reads.", m.originTimeouts.Load())
 	writeMetric("cache_reservation_denied_total", "counter", "Cache reservations denied by the disk budget.", m.cachePressure.Load())
@@ -124,6 +131,7 @@ func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric("download_throttled_total", "counter", "Total download requests throttled.", m.downloadThrottledTotal.Load())
 	writeMetric("local_hits_total", "counter", "Total downloads served from local uploaded files.", m.localHitsTotal.Load())
 	writeMetric("local_bytes", "counter", "Total bytes served from local uploaded files.", m.localBytes.Load())
+	writeMetric("event_writer_degraded", "gauge", "Persistent event queue unavailable.", m.eventDegraded.Load())
 	writeMetric("event_writer_queue_depth", "gauge", "Current queued download events awaiting flush.", m.eventQueueDepth.Load())
 	writeMetric("event_writer_dropped_total", "counter", "Total download events dropped on queue overflow or enqueue failure.", m.eventDroppedTotal.Load())
 	writeMetric("event_writer_flush_errors_total", "counter", "Total event batch flush failures.", m.eventFlushErrorsTotal.Load())

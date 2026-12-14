@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -334,5 +335,84 @@ func TestEventQueueReplayAfterCommitAndBeforeAck(t *testing.T) {
 		if err := db.QueryRow("SELECT count(*),sum(bytes_sent) FROM "+table).Scan(&rows, &total); err != nil || rows != 2 || total != 1000 {
 			t.Fatalf("%s rows=%d total=%d: %v", table, rows, total, err)
 		}
+	}
+}
+
+func TestEventQueueIsolatesAndFencesRestore(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(testEventSchema() + `CREATE TRIGGER reject_bad BEFORE INSERT ON download_events WHEN NEW.asset_id=7 BEGIN SELECT RAISE(ABORT,'bad'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	w, err := newEventWriter(db, ":memory:", 8, 8, time.Hour, &metrics{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.write(downloadResult{assetID: 7, startedAt: time.Now()})
+	w.write(downloadResult{assetID: 8, startedAt: time.Now()})
+	for i := 0; i < 3; i++ {
+		if _, err := w.queue.Exec("UPDATE pending SET ready=0"); err != nil {
+			t.Fatal(err)
+		}
+		batch, err := w.load()
+		if err != nil || len(batch) == 0 {
+			t.Fatal(i, err)
+		}
+		if err = w.deliver(batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.metrics.eventQueueDepth.Load() != 0 {
+		t.Fatal("bad row not isolated")
+	}
+	w.write(downloadResult{assetID: 9, startedAt: time.Now()})
+	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := w.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.deliver(batch); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = w.queue.QueryRow("SELECT COUNT(*) FROM dead WHERE (failures=3 AND reason='SQLITE_CONSTRAINT') OR reason='RESTORED'").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	if err = db.QueryRow("SELECT COUNT(*) FROM download_sessions").Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestQueueOutageStillChargesAndRecovers(t *testing.T) {
+	s, _ := downloadServer(t, seedDownloadDB(t))
+	s.controlDB = s.ticketDB
+	dir := filepath.Join(t.TempDir(), "unavailable")
+	stop := s.startEvents(filepath.Join(dir, "queue.db"), 10*time.Millisecond)
+	defer stop()
+	if s.metrics.eventDegraded.Load() != 1 {
+		t.Fatal("queue should be degraded")
+	}
+	s.httpClient = &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return fakeOriginResponse(200, originBody), nil })}
+	if got := resumeRequest(t, s, "", ""); got.Code != 200 {
+		t.Fatal(got)
+	}
+	if s.metrics.quotaReserved.Load() != 1 || s.metrics.quotaConfirmed.Load() != 1 || s.metrics.eventDroppedTotal.Load() != 1 {
+		t.Fatal("degraded download lost quota accounting")
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(2 * time.Second)
+	for s.metrics.eventDegraded.Load() != 0 && time.Now().Before(until) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s.events.Load() == nil {
+		t.Fatal("queue did not recover")
 	}
 }

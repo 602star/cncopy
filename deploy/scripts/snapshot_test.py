@@ -165,6 +165,63 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.snapshots.iterdir()),
                          ["20260102-000000", "20260110-000000", "other"])
 
+    def control_fixture(self):
+        self.conn.executescript("""
+            CREATE TABLE __drizzle_migrations(hash,created_at);
+            INSERT INTO __drizzle_migrations VALUES('v1',1);
+            CREATE TABLE admin_sessions(id);
+            INSERT INTO admin_sessions VALUES('expired');
+            CREATE TABLE audit_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,actor,action,entity_type,"after",ip_hash,created_at);
+            CREATE TABLE download_attempts(state,outcome);
+            CREATE TABLE download_request_charges(pending, expires_at);
+        """)
+        source = self.db.parent / "backups" / "saved.db"
+        source.parent.mkdir()
+        snapshot.online_backup(self.db, source)
+        self.conn.execute("UPDATE admin_sessions SET id='current'")
+        self.conn.commit()
+        return {snapshot.DB: self.db, snapshot.UPLOADS: self.db.parent / "uploads"}, source
+
+    def test_control_restore_keeps_safety_copy_and_advances_generation(self):
+        paths, source = self.control_fixture()
+        safety = snapshot.restore_control(paths, source)
+        with sqlite3.connect(source.parent / safety) as before:
+            self.assertEqual(before.execute("SELECT id FROM admin_sessions").fetchone(), ("current",))
+        self.assertEqual(self.conn.execute("SELECT id FROM admin_sessions").fetchone(), None)
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone(), (1,))
+        self.assertEqual(self.conn.execute("SELECT action FROM audit_logs").fetchone(), ("backup.restore",))
+
+    def test_control_restore_rejects_active_download_version_and_missing_file(self):
+        paths, source = self.control_fixture()
+        self.conn.execute("INSERT INTO download_request_charges VALUES(1,100)")
+        self.conn.commit()
+        with self.assertRaisesRegex(ValueError, "downloads_active"):
+            snapshot.restore_control(paths, source)
+        self.conn.execute("DELETE FROM download_request_charges")
+        self.conn.execute("UPDATE __drizzle_migrations SET hash='v2'")
+        self.conn.commit()
+        with self.assertRaisesRegex(ValueError, "incompatible_schema"):
+            snapshot.restore_control(paths, source)
+        self.conn.execute("UPDATE __drizzle_migrations SET hash='v1'")
+        self.conn.commit()
+        self.upload.unlink()
+        with self.assertRaisesRegex(ValueError, "upload"):
+            snapshot.restore_control(paths, source)
+        self.assertEqual(self.conn.execute("SELECT id FROM admin_sessions").fetchone(), ("current",))
+
+    def test_control_restore_rolls_back_even_after_replacing_tables(self):
+        paths, source = self.control_fixture()
+        # Inject a late constraint failure during the final audit write.
+        self.conn.execute("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT,'test'); END")
+        self.conn.commit()
+        snapshot.online_backup(self.db, source)
+        self.conn.execute("UPDATE admin_sessions SET id='newer'")
+        self.conn.commit()
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "test"):
+            snapshot.restore_control(paths, source)
+        self.assertEqual(self.conn.execute("SELECT id FROM admin_sessions").fetchone(), ("newer",))
+        self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone(), (0,))
+
     def test_failed_swap_rolls_back(self):
         temp = self.content.parent / "new"
         temp.write_text("new")

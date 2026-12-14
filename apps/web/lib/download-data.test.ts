@@ -89,7 +89,7 @@ it('仅选中版本加载资产，首页和下载页不读取版本正文', asyn
 });
 
 it('真实 SQLite 能接收两类各 5000 条突发事件，归因和时间保留在入队时刻', () => {
-  vi.stubEnv('DATABASE_URL','file::memory:');
+  vi.stubEnv('DATABASE_URL', 'file::memory:');
   vi.useFakeTimers();
   const timestamp = Date.parse('2026-12-12T15:59:59.900Z');
   vi.setSystemTime(timestamp);
@@ -184,6 +184,29 @@ it('状态接口只为同站同文件的失败或超时请求提供渠道，不�
     state: 'unknown',
     remaining_requests: 12,
     alternatives: result.alternatives,
+  });
+  pool.exec(`UPDATE download_tickets SET max_requests=0,consumed_at=unixepoch();
+    INSERT INTO download_request_charges(request_hash,ticket_id,expires_at,pending) VALUES ('last',1,unixepoch()+45,2)`);
+  expect(await (await status()).json()).toMatchObject({
+    valid: true,
+    reason: null,
+    state: 'settling',
+    pending_requests: 1,
+    remaining_requests: 0,
+    alternatives: [],
+  });
+  pool.exec('UPDATE download_attempts SET updated_at=unixepoch()');
+  expect(await (await status()).json()).toMatchObject({ valid: true, state: 'transferring' });
+  pool.exec('UPDATE download_request_charges SET pending=0');
+  expect(await (await status()).json()).toMatchObject({ valid: false, reason: 'TICKET_EXHAUSTED' });
+  pool.exec(
+    "UPDATE download_tickets SET max_requests=1,consumed_at=NULL; UPDATE download_attempts SET state='failed',refunded=1",
+  );
+  expect(await (await status()).json()).toMatchObject({
+    valid: true,
+    state: 'failed',
+    refunded: true,
+    remaining_requests: 1,
   });
   pool.exec('UPDATE releases SET draft=1');
   expect((await status()).status).toBe(410);

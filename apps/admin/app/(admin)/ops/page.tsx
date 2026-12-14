@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, ConfirmDialog, Modal, Skeleton, showToast } from '@cncopy/ui';
+import type {QueueHealth} from '@/lib/event-queues';
 import { PageHeader } from '../_components/PageHeader';
 import { apiGet, apiPost, messageForError } from '@/lib/api-client';
 
@@ -31,6 +32,8 @@ function formatBytes(n: number): string {
 }
 
 export default function OpsPage() {
+  const [queues, setQueues] = useState<QueueHealth[] | null>(null);
+  const [replaying, setReplaying] = useState('');
   const [full, setFull] = useState<FullBackup | null>(null);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,10 +45,38 @@ export default function OpsPage() {
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  async function loadQueues() {
+    try {
+      const data = await apiGet<{ queues: QueueHealth[] }>('/api/ops/event-queues', {
+        toast: false,
+      });
+      setQueues(data.queues);
+    } catch {
+      setQueues(null);
+    }
+  }
+  async function replay(name: string) {
+    setReplaying(name);
+    try {
+      const result = await apiPost<{ moved: number }>('/api/ops/event-queues', { name });
+      showToast(
+        result.moved ? `已将 ${result.moved} 条事件放回队列` : '队列已满或没有可重放的事件',
+        result.moved ? 'success' : 'info',
+      );
+      await loadQueues();
+    } catch {
+      /* API 已提示错误 */
+    } finally {
+      setReplaying('');
+    }
+  }
   async function load() {
+    void loadQueues();
     setLoading(true);
     try {
-      const data = await apiGet<{ snapshots: Snapshot[]; full: FullBackup }>('/api/backup', { toast: false });
+      const data = await apiGet<{ snapshots: Snapshot[]; full: FullBackup }>('/api/backup', {
+        toast: false,
+      });
       setFull(data.full);
       setSnapshots(data.snapshots ?? []);
     } catch {
@@ -77,8 +108,11 @@ export default function OpsPage() {
     if (!restoreTarget) return;
     setRestoring(true);
     try {
-      await apiPost('/api/backup/restore', { name: restoreTarget.name });
-      showToast('已从快照恢复', 'success');
+      const result = await apiPost<{ safety: string }>('/api/backup/restore', {
+        name: restoreTarget.name,
+      });
+      showToast('已恢复，原库已保存为 ' + result.safety + '。请重新登录。', 'success');
+      window.setTimeout(() => window.location.assign('/login'), 3000);
       setRestoreTarget(null);
     } catch {
       // 错误已 toast。
@@ -158,13 +192,18 @@ export default function OpsPage() {
           <h2 className="text-sm font-semibold">完整备份</h2>
           <p className="mt-1 text-sm">
             {full.enabled ? `每 ${full.intervalHours} 小时自动备份` : '未开启定时完整备份'}
-            {' · '}<a className="underline" href="/settings">备份设置</a>
+            {' · '}
+            <a className="underline" href="/settings">
+              备份设置
+            </a>
           </p>
           <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
-            {full.unreadable ? '无法读取完整备份目录，请检查目录权限。' : full.latest
-              ? `最近通过恢复演练的备份为 ${full.latest.name}（${formatBytes(full.latest.size)}），校验于 ${new Date(full.latest.verifiedAt).toLocaleString('zh-CN')}。`
-              : '暂无通过恢复演练的完整备份。'}
-            {' '}完整恢复需在宿主机运行 deploy/scripts/restore.sh。
+            {full.unreadable
+              ? '无法读取完整备份目录，请检查目录权限。'
+              : full.latest
+                ? `最近通过恢复演练的备份为 ${full.latest.name}（${formatBytes(full.latest.size)}），校验于 ${new Date(full.latest.verifiedAt).toLocaleString('zh-CN')}。`
+                : '暂无通过恢复演练的完整备份。'}{' '}
+            完整恢复需在宿主机运行 deploy/scripts/restore.sh。
           </p>
         </Card>
       )}
@@ -173,42 +212,76 @@ export default function OpsPage() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-[var(--color-foreground)]">数据库快照</h2>
-            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">在线快照仅包含数据库。站点内容和上传文件请使用完整备份。</p>
+            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
+              在线快照仅包含数据库。站点内容和上传文件请使用完整备份。
+            </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setImportOpen(true)}>导入快照</Button>
-            <Button loading={backingUp} onClick={() => void createBackup()}>立即备份</Button>
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              导入快照
+            </Button>
+            <Button loading={backingUp} onClick={() => void createBackup()}>
+              立即备份
+            </Button>
           </div>
         </div>
       </Card>
 
       <Card>
-        <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">快照列表 ({snapshots.length})</h2>
+        <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">
+          快照列表 ({snapshots.length})
+        </h2>
         {loading ? (
-          <div className="space-y-2 py-8" aria-busy="true">{Array.from({ length: 4 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
+          <div className="space-y-2 py-8" aria-busy="true">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} variant="rect" height="2.5rem" />
+            ))}
+          </div>
         ) : snapshots.length === 0 ? (
-          <p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无快照，点击「立即备份」生成第一个快照</p>
+          <p className="py-8 text-center text-[var(--color-muted-foreground)]">
+            暂无快照，点击「立即备份」生成第一个快照
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[var(--color-border)]">
                 <tr>
-                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">文件名</th>
-                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">大小</th>
-                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">创建时间</th>
+                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">
+                    文件名
+                  </th>
+                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">
+                    大小
+                  </th>
+                  <th className="pb-2 pr-4 font-medium text-[var(--color-muted-foreground)]">
+                    创建时间
+                  </th>
                   <th className="pb-2 font-medium text-[var(--color-muted-foreground)]">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {snapshots.map((s) => (
                   <tr key={s.name} className="border-b border-[var(--color-border)] last:border-0">
-                    <td className="py-2 pr-4 font-mono text-xs text-[var(--color-foreground)]">{s.name}</td>
-                    <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{formatBytes(s.size)}</td>
-                    <td className="py-2 pr-4 text-xs text-[var(--color-muted-foreground)]">{new Date(s.created_at).toLocaleString('zh-CN')}</td>
+                    <td className="py-2 pr-4 font-mono text-xs text-[var(--color-foreground)]">
+                      {s.name}
+                    </td>
+                    <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">
+                      {formatBytes(s.size)}
+                    </td>
+                    <td className="py-2 pr-4 text-xs text-[var(--color-muted-foreground)]">
+                      {new Date(s.created_at).toLocaleString('zh-CN')}
+                    </td>
                     <td className="py-2">
                       <div className="flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => void downloadSnapshot(s)}>导出</Button>
-                        <Button size="sm" variant="secondary" onClick={() => setRestoreTarget(s)}>恢复</Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void downloadSnapshot(s)}
+                        >
+                          导出
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => setRestoreTarget(s)}>
+                          恢复
+                        </Button>
                       </div>
                     </td>
                   </tr>
@@ -219,10 +292,80 @@ export default function OpsPage() {
         )}
       </Card>
 
+      <Card className="mt-6">
+        <h2 className="text-sm font-semibold">统计事件队列</h2>
+        <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
+          单条异常连续失败 3 次后隔离。修复原因后每次最多重放 100 条，恢复数据库前的事件无法重放。
+        </p>
+        {queues === null ? (
+          <p className="mt-3 text-sm">暂时无法读取队列</p>
+        ) : !queues.length ? (
+          <p className="mt-3 text-sm">暂未发现统计队列</p>
+        ) : (
+          queues.map((q) => (
+            <div
+              key={q.name}
+              className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3 text-sm"
+            >
+              <div>
+                <div className="font-medium">
+                  {q.name === 'web-ad.db'
+                    ? '前台广告'
+                    : q.name === 'web-download.db'
+                      ? '前台下载'
+                      : '下载网关 · ' + q.name.slice(8, -3)}
+                </div>
+                {q.unavailable ? (
+                  <p>队列不可用，请检查服务和文件权限</p>
+                ) : (
+                  <>
+                    <p>
+                      待写入 {q.pending} · 已隔离 {q.isolated} · 可重放 {q.replayable}
+                    </p>
+                    {q.oldest && (
+                      <p className="text-xs">
+                        最早入队时间 {new Date(q.oldest * 1000).toLocaleString('zh-CN')}
+                      </p>
+                    )}
+                    {q.reasons.length > 0 && (
+                      <p className="text-xs text-[var(--color-muted-foreground)]">
+                        {q.reasons
+                          .map((r) =>
+                            r === 'RESTORED'
+                              ? '历史数据库事件'
+                              : r === 'INVALID_JSON'
+                                ? '事件格式错误'
+                                : r.startsWith('SQLITE_CONSTRAINT')
+                                  ? '数据约束冲突（' + r + '）'
+                                  : r,
+                          )
+                          .join('、')}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+              <Button
+                variant="outline"
+                loading={replaying === q.name}
+                disabled={!q.replayable || !!replaying}
+                onClick={() => void replay(q.name)}
+              >
+                重放隔离事件
+              </Button>
+            </div>
+          ))
+        )}
+      </Card>
+
       <ConfirmDialog
         open={!!restoreTarget}
         title="从快照恢复"
-        message={restoreTarget ? `确定从快照「${restoreTarget.name}」恢复数据库吗?恢复会覆盖当前数据,期间请避免并发操作。` : ''}
+        message={
+          restoreTarget
+            ? `确定从「${restoreTarget.name}」恢复数据库吗？系统将校验快照、暂停写入并备份当前数据库。成功后旧统计队列将被隔离，所有管理员需要重新登录。`
+            : ''
+        }
         confirmText="恢复"
         loading={restoring}
         onConfirm={() => void confirmRestore()}
@@ -240,7 +383,9 @@ export default function OpsPage() {
       >
         <div className="space-y-4">
           <div>
-            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">快照文件(.db)</label>
+            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">
+              快照文件(.db)
+            </label>
             <input
               ref={fileInputRef}
               type="file"
@@ -252,7 +397,9 @@ export default function OpsPage() {
           {importFile && (
             <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] p-3 text-sm">
               <p className="font-medium text-[var(--color-foreground)]">{importFile.name}</p>
-              <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">大小:{formatBytes(importFile.size)}</p>
+              <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
+                大小:{formatBytes(importFile.size)}
+              </p>
             </div>
           )}
           <div className="flex justify-end gap-3">

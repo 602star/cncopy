@@ -44,11 +44,12 @@ CN Copy Platform 提供模块化的 systemd 服务单元，支持多节点部署
 | `cncopy-admin.service` | simple | 3001 | 主节点 |
 | `cncopy-gateway.service` | simple | 8080 | 主节点 或 独立网关节点 |
 | `cncopy-maintenance.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟） |
+| `cncopy-quota-recovery.service` + `.timer` | oneshot + timer | — | 主节点（每 15 秒回收中断下载的额度） |
 | `cncopy-full-backup.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟独立检查完整备份） |
 | `cncopy-github-sync.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟） |
 
 > 后台定时任务（维护巡检 / 完整备份 / GitHub 元数据同步）已从 admin 进程剥离，交由
-> systemd timer 独立调度。三个任务都采用
+> systemd timer 独立调度。四个任务都采用
 > oneshot + timer，`github-sync` 自带锁文件避免重叠。
 
 ## 部署方式
@@ -132,13 +133,13 @@ sudo useradd -r -s /usr/sbin/nologin -d /opt/cncopy cncopy
 
 ```bash
 # 替换模板中的路径
-for svc in cncopy-migrate cncopy-web cncopy-admin cncopy-gateway cncopy-maintenance cncopy-full-backup cncopy-github-sync; do
+for svc in cncopy-migrate cncopy-web cncopy-admin cncopy-gateway cncopy-maintenance cncopy-full-backup cncopy-quota-recovery cncopy-github-sync; do
   sudo sed "s|REPO_ROOT_PLACEHOLDER|/opt/cncopy|g" \
     deploy/systemd/${svc}.service \
     > /etc/systemd/system/${svc}.service
 done
 # 安装 timer 单元（维护 + 同步）
-for t in cncopy-maintenance cncopy-full-backup cncopy-github-sync; do
+for t in cncopy-maintenance cncopy-full-backup cncopy-quota-recovery cncopy-github-sync; do
   sudo sed "s|REPO_ROOT_PLACEHOLDER|/opt/cncopy|g" \
     deploy/systemd/${t}.timer \
     > /etc/systemd/system/${t}.timer
@@ -155,7 +156,7 @@ sudo systemctl start cncopy-migrate
 sudo systemctl start cncopy-web cncopy-admin cncopy-gateway
 
 # 启用后台定时任务（维护 + GitHub 同步）
-sudo systemctl enable --now cncopy-maintenance.timer cncopy-full-backup.timer cncopy-github-sync.timer
+sudo systemctl enable --now cncopy-maintenance.timer cncopy-full-backup.timer cncopy-quota-recovery.timer cncopy-github-sync.timer
 
 sudo systemctl status cncopy-web cncopy-admin cncopy-gateway
 ```

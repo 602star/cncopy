@@ -24,6 +24,9 @@ export async function GET(): Promise<Response> {
   } catch {
     backup = 'cncopy_full_backup_problem{state="unavailable"} 1\n';
   }
+  const recovered =
+    getPool().prepare('SELECT total FROM quota_recoveries WHERE id=1').pluck().get() ?? 0;
+  backup += `cncopy_ticket_recovered_total ${recovered}\n`;
   return new Response((await metricsText()) + '\n' + backup, {
     headers: {
       'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',

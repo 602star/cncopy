@@ -171,3 +171,16 @@ it.each([
   }
   expect(api.mock.calls.map(([url]) => url)).toEqual(['/api/redeem', '/api/download/status']);
 });
+
+it('刷新后等待最后一次额度结算，返还后原链接恢复可用', async () => {
+  storeDownloadSession(1, { ticket, expiresAt: expires, source: 'free' });
+  reply({ ...failure, state: 'settling', pending_requests: 1, remaining_requests: 0 });
+  reply({ ...failure, refunded: true, pending_requests: 0, remaining_requests: 1 });
+  render(<RedeemDownload {...props} />);
+  expect(await screen.findByText(/本次额度已返还/)).toBeVisible();
+  expect(screen.getByRole('link', { name: '重试此链接' })).toHaveAttribute(
+    'href',
+    expect.stringContaining(ticket),
+  );
+  expect(screen.queryByText('重新获取')).toBeNull();
+});

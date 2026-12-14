@@ -29,6 +29,15 @@ groups:
           summary: "缓存磁盘水位过高"
           description: "cache_disk_ratio={{ $value }},超过 90%,建议清理可重建的缓存对象。"
 
+      - alert: GatewayEventQueueDegraded
+        expr: event_writer_degraded == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "网关统计队列不可用"
+          description: "下载仍可用，统计可能丢失，请检查队列目录、权限和磁盘空间。"
+
       - alert: GatewayDeliveryErrors
         expr: increase(ticket_settlement_errors_total[5m]) > 0 or increase(event_writer_dropped_total[5m]) > 0 or increase(event_writer_flush_errors_total[5m]) > 0
         labels:

@@ -1,44 +1,66 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { resolveDbFile, snapshotDbTo } from '@cncopy/db';
+import { promisify } from 'node:util';
+import { resolveDbFile } from '@cncopy/db';
+import { findRepoRoot } from '@cncopy/shared';
 import { writeAudit } from '@/lib/audit';
+import { resolveUploadRoot } from '@/lib/blob-store';
 import { defineApi, err, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
+const run = promisify(execFile);
 
-/**
- * POST /api/backup/restore  body: { name }
- * 从快照恢复控制库。使用 SQLite 在线备份 API 将快照写回当前 DB 文件。
- * 注意:恢复期间应避免并发写操作;这是高危操作,需二次确认。
- */
 export const POST = defineApi({
   handler: async ({ request, ip }) => {
     const body = await request.json().catch(() => null);
-    const name = (body as { name?: unknown } | null)?.name;
-    if (typeof name !== 'string' || !name.endsWith('.db')) {
-      return err('validation_failed', 400, { message: 'name 不合法' });
-    }
-
-    const dbFile = resolveDbFile();
-    const src = path.join(path.dirname(dbFile), 'backups', path.basename(name));
-    if (!existsSync(src)) {
-      return err('not_found', 404, { message: '快照不存在' });
-    }
-
+    const name = body?.name;
+    if (
+      typeof name !== 'string' ||
+      path.basename(name) !== name ||
+      !name.endsWith('.db') ||
+      name.includes('\0')
+    )
+      return err('validation_failed', 400, { message: '快照名称不合法' });
+    const db = resolveDbFile();
+    const source = path.join(path.dirname(db), 'backups', name);
+    if (!existsSync(source)) return err('not_found', 404, { message: '快照不存在' });
+    const root = findRepoRoot(process.cwd());
     try {
-      // 以快照为源、当前 DB 文件为目标进行在线恢复。
-      await snapshotDbTo(dbFile, src);
-    } catch (e) {
-      return err('restore_failed', 500, { message: e instanceof Error ? e.message : String(e) });
+      const { stdout } = await run(
+        'python3',
+        ['-I', '-B', path.join(root, 'deploy/scripts/snapshot.py'), 'restore-control', source],
+        {
+          cwd: root,
+          timeout: 3600000,
+          env: {
+            ...process.env,
+            DATABASE_URL: 'file:' + db,
+            UPLOAD_ROOT: resolveUploadRoot(),
+            RESTORE_IP_HASH: ip ? createHash('sha256').update(ip).digest('hex') : '',
+          },
+        },
+      );
+      return ok({ ok: true, safety: stdout.trim() });
+    } catch (error) {
+      const detail = String((error as { stderr?: string }).stderr ?? '');
+      const message = detail.includes('downloads_active')
+        ? '仍有下载正在传输或结算，请稍后重试'
+        : detail.includes('incompatible_schema')
+          ? '快照结构或迁移版本与当前数据库不一致'
+          : /upload|local reference/i.test(detail)
+            ? '快照引用的本地文件缺失或校验失败'
+            : /locked|temporarily unavailable/i.test(detail)
+              ? '数据库正在写入或已有恢复任务，请稍后重试'
+              : '恢复失败，请检查快照完整性、磁盘空间和 Python 环境';
+      await writeAudit({
+        action: 'backup.restore_failed',
+        entity_type: 'system',
+        after: { name, message },
+        ip,
+      });
+      return err('restore_failed', 409, { message });
     }
-
-    await writeAudit({
-      action: 'backup.restore',
-      entity_type: 'system',
-      after: { name: path.basename(name) },
-      ip,
-    });
-
-    return ok({ ok: true });
   },
 });
