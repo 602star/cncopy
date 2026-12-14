@@ -23,3 +23,5 @@ export {
 } from './maintenance';
 export type { MaintenanceResult, MaintenanceReport } from './maintenance';
 export { checkAlerts } from './alert-check';
+
+export { runFullBackupTask, fullBackupSettings, verifiedBackups } from './full-backup';

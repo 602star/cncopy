@@ -1,6 +1,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { runFullBackupTask, verifiedBackups } from './full-backup';
+import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   createDb,
@@ -29,8 +31,8 @@ import { collectAlerts, checkAlerts } from './alert-check';
 
 const now = new Date('2026-12-14T10:00:00Z');
 const after = (sec: number) => new Date(now.getTime() + sec * 1000);
-function fixture(t: TestContext) {
-  const pool = createConnection(':memory:');
+function fixture(t: TestContext, file = ':memory:') {
+  const pool = createConnection(file);
   t.after(() => pool.close());
   for (const f of readdirSync(migrationsFolder())
     .filter((f) => f.endsWith('.sql'))
@@ -202,4 +204,41 @@ test('带宽按累计字节差和 Mbps 计算，同秒去重，负载降权，�
   write(3, 20000000, 0.2);
   assert.equal(current().bandwidth_usage, 0.2);
   assert.equal(current().effective_weight, 10);
+});
+
+test('完整备份独立开关，失败告警，恢复演练成功后解除告警并避免同周期重复运行', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cncopy-full-'));
+  const env = {
+    DATABASE_URL: 'file:' + path.join(root, 'db.sqlite'),
+    FULL_BACKUP_DIR: path.join(root, 'snapshots'),
+    UPLOAD_ROOT: path.join(root, 'uploads'),
+    CONTENT_SITES_DIR: path.join(root, 'sites'),
+  };
+  const original = { ...process.env };
+  Object.assign(process.env, env);
+  const { db, pool } = fixture(t, env.DATABASE_URL);
+  t.after(() => {
+    for (const key of Object.keys(env)) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  assert.equal((await runFullBackupTask(db)).message, 'disabled');
+  db.insert(settings).values({ key: SETTINGS_KEYS.FULL_BACKUP_ENABLED, value: 'true' }).run();
+  const failure = await runFullBackupTask(db);
+  assert.equal(failure.status, 'error');
+  await checkAlerts(db, [failure]);
+  const alert = () =>
+    readAlertCenter(db).alerts.find((a) => a.fingerprint === 'platform:backup:full-backup');
+  assert.equal(alert()?.status, 'firing');
+  mkdirSync(env.CONTENT_SITES_DIR);
+  writeFileSync(path.join(env.CONTENT_SITES_DIR, '首页.md'), 'test');
+  const success = await runFullBackupTask(db);
+  assert.equal(success.status, 'ok', success.message);
+  await checkAlerts(db, [success]);
+  assert.equal(alert()?.status, 'resolved');
+  assert.equal(verifiedBackups().length, 1);
+  assert.equal((await runFullBackupTask(db)).count, 0);
+  assert.equal(pool.open, true);
 });

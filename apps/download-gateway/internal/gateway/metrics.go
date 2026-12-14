@@ -10,6 +10,7 @@ import (
 
 // metrics 网关业务指标(§22.12 / §15.2)。全部用原子计数,可并发读写。
 type metrics struct {
+	cachePressure           atomic.Int64
 	prewarmSuccess          atomic.Int64
 	prewarmErrors           atomic.Int64
 	activeDownloads         atomic.Int64
@@ -112,6 +113,7 @@ func (m *metrics) writePrometheus(w io.Writer, st prometheusState) {
 	writeMetric("client_bytes", "counter", "Total bytes sent to clients.", m.clientBytes.Load())
 	writeMetric("upstream_errors", "counter", "Total upstream fetch errors.", m.upstreamErrors.Load())
 	writeMetric("digest_errors", "counter", "Total digest/size verification failures.", m.digestErrors.Load())
+	writeMetric("cache_reservation_denied_total", "counter", "Cache reservations denied by the disk budget.", m.cachePressure.Load())
 	writeMetric("partial_count", "gauge", "Current partial files count.", m.partialCount.Load())
 	writeMetric("cache_disk_ratio", "gauge", "Cache root filesystem usage ratio (0-1).", st.cacheDiskRatio)
 	writeMetric("singleflight_waiters", "gauge", "Current singleflight waiters.", m.singleflightWaiters.Load())

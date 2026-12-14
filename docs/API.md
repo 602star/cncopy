@@ -32,6 +32,8 @@
 | GET | `/go/ad/[placementId]` | 广告点击跳转（记录 click + 302） |
 | POST | `/api/ad/viewable` | 广告可见性事件上报（内存缓冲批量写） |
 
+网关 `GET /d/{ticket}` 和 `HEAD` 使用相同格式的 SHA256 强 ETag。带 `If-Range` 的续传只有在强校验器匹配时才返回分段，版本不匹配时重新返回整文件。冷缓存收到错误的上游分段时返回 502。严格校验下缺少摘要返回 `DIGEST_REQUIRED`，无法为校验预留空间返回 `CACHE_UNAVAILABLE`，均为 503。
+
 ### 指标与调度
 
 | 方法 | 路径 | 说明 |
@@ -136,7 +138,7 @@
 |------|------|------|
 | GET / PUT | `/api/settings` | 平台设置读取 / 写入 |
 | POST | `/api/settings/password` | 修改管理员密码 |
-| GET / POST | `/api/backup` | 快照列表 / 创建在线快照 |
+| GET / POST | `/api/backup` | GET 返回数据库快照列表及 full（完整备份开关、间隔、最近一次演练结果和目录可读性），POST 只创建数据库快照 |
 | GET | `/api/backup/[name]` | 下载指定快照文件 |
 | POST | `/api/backup/import` | 上传 `.db` 快照落为一条快照 |
 | POST | `/api/backup/restore` | 从快照恢复（`{ name }`） |

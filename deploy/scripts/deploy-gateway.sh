@@ -117,6 +117,8 @@ TICKET_SIGNING_SECRET=CHANGE_ME
 CACHE_ROOT=/var/cache/release-gateway
 CACHE_META_DB=/var/cache/release-gateway/cache.db
 CACHE_PREWARM_ENABLED=false
+# 启用前确认所有资产有可信 SHA256，并预留整文件缓存空间
+GATEWAY_STRICT_INTEGRITY=false
 
 # 缓存策略（JSON 路径或内联，缺省使用内置默认策略）
 # CACHE_POLICY_CONFIG=

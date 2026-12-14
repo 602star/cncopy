@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 import tarfile
 from contextlib import closing, contextmanager, ExitStack
 from datetime import datetime
@@ -153,7 +154,7 @@ def prune(root, daily, weekly):
             shutil.rmtree(path)
 
 
-def backup(paths):
+def backup(paths, interval_hours=None):
     root = location("BACKUP_DIR", "backups")
     daily, weekly = int(os.getenv("KEEP_DAILY", 14)), int(os.getenv("KEEP_WEEKLY", 4))
     if min(daily, weekly) < 0 or daily + weekly == 0:
@@ -161,6 +162,45 @@ def backup(paths):
     if any(root == p or p in root.parents or root in p.parents for p in paths.values()):
         raise ValueError("Backup location overlaps source")
     root.mkdir(parents=True, exist_ok=True)
+    # Serialise CLI and worker runs across processes. A crash releases the lock.
+    import fcntl
+    with (root / ".backup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if interval_hours is not None:
+            if interval_hours < 1:
+                raise ValueError("Invalid backup interval")
+            if recently_verified(root, interval_hours):
+                print("[backup] not due")
+                return
+            if not paths[CONTENT].is_dir():
+                raise ValueError("Site content directory missing")
+            required = paths[DB].stat().st_size
+            for directory in (paths[CONTENT], paths[UPLOADS]):
+                for item in directory.rglob("*"):
+                    if item.is_file() and not item.name.startswith(".tmp-"):
+                        required += item.stat().st_size
+            if shutil.disk_usage(root).free < required * 2 + 64 * 1024 * 1024:
+                raise ValueError("Insufficient space for snapshot and restore drill")
+        create_snapshot(paths, root, interval_hours is not None)
+        prune(root, daily, weekly)
+
+
+def recently_verified(root, hours):
+    for path in sorted(root.iterdir(), reverse=True):
+        if path.is_symlink() or not re.fullmatch(r"\d{8}-\d{6}", path.name):
+            continue
+        try:
+            proof = json.loads((path / "verified.json").read_text())
+            age = time.time() - proof["time"]
+            return 0 <= age < hours * 3600 and all(
+                (path / name).stat().st_size == proof["sizes"][name]
+                for name in (DB, CONTENT, UPLOADS, MANIFEST))
+        except (OSError, KeyError, ValueError, TypeError):
+            return False
+    return False
+
+
+def create_snapshot(paths, root, scheduled):
     with TemporaryDirectory(dir=root, prefix=".pending-") as temp:
         stage = Path(temp)
         online_backup(paths[DB], stage / DB)
@@ -170,10 +210,27 @@ def backup(paths):
             verify_database(stage / DB, uploads)
         hashes = {name: checksum(stage / name) for name in paths}
         (stage / MANIFEST).write_text(json.dumps({"version": 1, "sha256": hashes}, indent=2))
+        if scheduled:
+            drill(stage)
+            sizes = {name: (stage / name).stat().st_size for name in (*paths, MANIFEST)}
+            (stage / "verified.json").write_text(json.dumps({"time": time.time(), "sizes": sizes}))
         final = root / datetime.now().strftime(STAMP)
         stage.rename(final)
     print(f"[backup] done: {final}")
-    prune(root, daily, weekly)
+
+
+def drill(source):
+    # Never reuse the configured restore paths or call Docker for a drill.
+    if not source.is_dir() or not (source / MANIFEST).is_file():
+        raise ValueError("Full snapshot required for drill")
+    with TemporaryDirectory(dir=source.parent, prefix=".drill-") as temp:
+        work = Path(temp)
+        targets = {DB: work / DB, CONTENT: work / "sites", UPLOADS: work / "uploads"}
+        restore(targets, source, rehearsal=True)
+        if not targets[CONTENT].is_dir() or not targets[UPLOADS].is_dir():
+            raise ValueError("Incomplete restore drill")
+        verify_database(targets[DB], targets[UPLOADS])
+    print("[backup] restore drill passed")
 
 
 @contextmanager
@@ -220,7 +277,7 @@ def install(staged, database=None):
         raise
 
 
-def restore(paths, source):
+def restore(paths, source, rehearsal=False):
     folder = source.is_dir()
     full = folder and (source / MANIFEST).exists()
     if full:
@@ -262,8 +319,11 @@ def restore(paths, source):
                         os.chown(item, owner.st_uid, owner.st_gid)
             staged[target] = stage
         verify_database(staged[paths[DB]], staged.get(paths[UPLOADS], paths[UPLOADS]))
-        with stopped_writers():
+        if rehearsal:
             install(staged, paths[DB])
+        else:
+            with stopped_writers():
+                install(staged, paths[DB])
     print("[restore] done")
 
 
@@ -271,6 +331,10 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["backup"]:
             backup(targets())
+        elif len(sys.argv) == 3 and sys.argv[1] == "scheduled":
+            backup(targets(), int(sys.argv[2]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "verify":
+            drill(Path(sys.argv[2]).resolve())
         elif len(sys.argv) == 3 and sys.argv[1] == "restore" and sys.argv[2]:
             restore(targets(), Path(sys.argv[2]).resolve())
         else:

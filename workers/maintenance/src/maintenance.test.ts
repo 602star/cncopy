@@ -350,7 +350,7 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 15);
+    assert.equal(report.results.length, 16);
     assert.equal(report.results.find(r=>r.task==='check-alerts')?.status,'ok');
     assert.equal(report.results.find(r => r.task === 'check-pan-health')?.status, 'ok');
     for (const r of report.results) {

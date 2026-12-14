@@ -5,6 +5,13 @@ import { Button, Card, ConfirmDialog, Modal, Skeleton, showToast } from '@cncopy
 import { PageHeader } from '../_components/PageHeader';
 import { apiGet, apiPost, messageForError } from '@/lib/api-client';
 
+interface FullBackup {
+  enabled: boolean;
+  intervalHours: number;
+  unreadable: boolean;
+  latest: { name: string; verifiedAt: string; size: number } | null;
+}
+
 interface Snapshot {
   name: string;
   size: number;
@@ -24,6 +31,7 @@ function formatBytes(n: number): string {
 }
 
 export default function OpsPage() {
+  const [full, setFull] = useState<FullBackup | null>(null);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [loading, setLoading] = useState(true);
   const [backingUp, setBackingUp] = useState(false);
@@ -37,7 +45,8 @@ export default function OpsPage() {
   async function load() {
     setLoading(true);
     try {
-      const data = await apiGet<{ snapshots: Snapshot[] }>('/api/backup', { toast: false });
+      const data = await apiGet<{ snapshots: Snapshot[]; full: FullBackup }>('/api/backup', { toast: false });
+      setFull(data.full);
       setSnapshots(data.snapshots ?? []);
     } catch {
       // 错误已 toast。
@@ -140,15 +149,31 @@ export default function OpsPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="运维"
-        description="数据库在线备份与恢复"
+        description="数据库快照与完整备份"
         actions={<Button onClick={() => void load()}>刷新</Button>}
       />
+
+      {full && (
+        <Card className="mb-6">
+          <h2 className="text-sm font-semibold">完整备份</h2>
+          <p className="mt-1 text-sm">
+            {full.enabled ? `每 ${full.intervalHours} 小时自动备份` : '未开启定时完整备份'}
+            {' · '}<a className="underline" href="/settings">备份设置</a>
+          </p>
+          <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
+            {full.unreadable ? '无法读取完整备份目录，请检查目录权限。' : full.latest
+              ? `最近通过恢复演练的备份为 ${full.latest.name}（${formatBytes(full.latest.size)}），校验于 ${new Date(full.latest.verifiedAt).toLocaleString('zh-CN')}。`
+              : '暂无通过恢复演练的完整备份。'}
+            {' '}完整恢复需在宿主机运行 deploy/scripts/restore.sh。
+          </p>
+        </Card>
+      )}
 
       <Card className="mb-6">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-[var(--color-foreground)]">数据库快照</h2>
-            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">在线快照仅包含数据库。要同时备份站点内容和上传文件，请运行 deploy/scripts/backup.sh。</p>
+            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">在线快照仅包含数据库。站点内容和上传文件请使用完整备份。</p>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setImportOpen(true)}>导入快照</Button>

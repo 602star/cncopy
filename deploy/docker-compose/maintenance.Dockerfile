@@ -3,7 +3,8 @@
 # 纯 TS（tsx 直跑 src/cli.ts），无需 pnpm build；依赖 @cncopy/db/services/shared 等
 # workspace 包，与 migrate 同一 deps 安装方式。与 migrate 一样，仅 core profile 构建。
 FROM node:24-alpine
-RUN corepack enable
+RUN corepack enable && apk add --no-cache python3
+COPY deploy/scripts/snapshot.py /app/deploy/scripts/snapshot.py
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

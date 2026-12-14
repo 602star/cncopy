@@ -15,20 +15,19 @@ import (
 
 // serveMiss 处理缓存 MISS(§22.6/§22.9):singleflight + 回源 streaming tee。
 //
-// 顺序契约(重构时不得打破):
-//
-//	owner 的 fetchOrigin 内,commitFetch 成功(含 cache.db MarkReady 置 READY)
-//	必定发生在 serveMiss 的 `defer s.flight.release(entry)` 之前——因为 release 在
-//	fetchOrigin 返回后执行,而 fetchOrigin 仅在 commitFetch 返回 nil 后正常返回。
-//	这保证 waiter 被 entry.done 唤醒后,二次 s.cache.Get 能读到 READY 对象并 serveHit。
-//	若未来把 MarkReady 挪到 release 之后,waiter 将读到 NOT_FOUND/STALE 而误返 503。
+// 可复用的对象必须先提交再唤醒等待者。直传没有缓存可共享，尽早放行其他请求。
 func (s *server) serveMiss(w http.ResponseWriter, r *http.Request, rd *resolvedDownload) {
 	ctx := r.Context()
+	if rd.asset.Size > s.policy.MaxObjectSize && s.policy.MaxObjectSize > 0 {
+		writeError(w, 502, "OBJECT_TOO_LARGE", "asset exceeds object limit")
+		setOutcome(ctx, "UPSTREAM_ERROR")
+		return
+	}
 
 	entry, isOwner := s.flight.acquire(rd.cacheKey)
 	if isOwner {
 		defer s.flight.release(entry)
-		s.fetchOrigin(ctx, w, r, rd)
+		s.fetchOrigin(ctx, w, r, rd, entry)
 		return
 	}
 
@@ -43,7 +42,7 @@ func (s *server) serveMiss(w http.ResponseWriter, r *http.Request, rd *resolvedD
 			return
 		}
 		// 后台预热失败时仍允许用户用当前请求正常回源，无需再扣一次票据。
-		if (entry.prewarm || err == nil) && ctx.Err() == nil {
+		if (entry.prewarm || entry.bypass || err == nil) && ctx.Err() == nil {
 			s.serveMiss(w, r, rd)
 			return
 		}
@@ -59,7 +58,7 @@ func (s *server) serveMiss(w http.ResponseWriter, r *http.Request, rd *resolvedD
 }
 
 // fetchOrigin owner 回源:开 partial → 上游请求 → tee(client/partial/digest) → commit。
-func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http.Request, rd *resolvedDownload) {
+func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http.Request, rd *resolvedDownload, entry *fetchEntry) {
 	s.metrics.activeOriginFetches.Add(1)
 	defer s.metrics.activeOriginFetches.Add(-1)
 
@@ -74,7 +73,11 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 
 	// 使用与客户端断连解耦的 fetchCtx(保留 request_id / result 等值),
 	// 使 shouldContinueOnDisconnect 在客户端断开后仍能完成回源落盘与提交。
-	fetchCtx, cancelFetch := context.WithCancel(context.WithoutCancel(ctx))
+	parent := context.WithoutCancel(ctx)
+	if s.verifyBeforeSending(r) {
+		parent = ctx
+	}
+	fetchCtx, cancelFetch := context.WithCancel(parent)
 	defer cancelFetch()
 
 	resp, err := s.fetchWithRetry(fetchCtx, upstreamURL, "")
@@ -111,6 +114,12 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 
+	s.streamOrigin(fetchCtx, w, r, rd, entry, resp)
+}
+
+func (s *server) streamOrigin(fetchCtx context.Context, w http.ResponseWriter, r *http.Request, rd *resolvedDownload, entry *fetchEntry, resp *http.Response) {
+	ctx := r.Context()
+	var err error
 	// 单对象体积上限保护(MaxObjectSize,默认 5GB):避免超大上游文件打满缓存盘。
 	if s.policy.MaxObjectSize > 0 && resp.ContentLength > s.policy.MaxObjectSize {
 		slog.Warn("upstream_object_too_large", "request_id", requestIDFrom(ctx), "asset_id", rd.asset.ID, "content_length", resp.ContentLength, "max_bytes", s.policy.MaxObjectSize)
@@ -119,101 +128,181 @@ func (s *server) fetchOrigin(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 
-	// 打开 partial(cache_key 哈希路径,避免非法文件名字符)。
-	partialPath := cachePartialPath(s.cfg.CacheRoot, rd.cacheKey)
-	if err := os.MkdirAll(filepath.Dir(partialPath), 0o755); err != nil {
-		slog.Error("partial_mkdir_error", "request_id", requestIDFrom(ctx), "error", err.Error())
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
+	if rd.asset.Size > 0 && resp.ContentLength >= 0 && resp.ContentLength != rd.asset.Size {
+		s.metrics.digestErrors.Add(1)
+		setOutcome(ctx, "DIGEST_FAIL")
+		writeError(w, 502, "SIZE_MISMATCH", "unexpected origin size")
 		return
 	}
-	partial, err := os.OpenFile(partialPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		slog.Error("partial_open_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
-		return
+	expected := rd.asset.Size
+	if expected <= 0 {
+		expected = resp.ContentLength
 	}
-	s.metrics.partialCount.Add(1)
-	committed := false
-	defer func() {
-		partial.Close()
-		if !committed {
-			_ = os.Remove(partialPath)
+	limit := expected
+	if limit <= 0 {
+		limit = s.policy.MaxObjectSize
+	}
+	strict := s.verifyBeforeSending(r)
+	var reserved *reservation
+	if !entry.bypass {
+		reserved = s.reserveCache(limit)
+	}
+	var partial *os.File
+	if reserved != nil {
+		defer reserved.release()
+		dir := filepath.Dir(cachePartialPath(s.cfg.CacheRoot, rd.cacheKey))
+		if err = os.MkdirAll(dir, 0755); err == nil {
+			partial, err = os.CreateTemp(dir, "download-*.partial")
 		}
-		s.metrics.partialCount.Add(-1)
-	}()
-
-	// 响应头(首字节即开始下发,边回源边发送)。
-	contentType := nullableString(rd.asset.ContentType)
-	if contentType == "" {
-		contentType = "application/octet-stream"
+		if err != nil {
+			slog.Warn("partial_open_error", "asset_id", rd.asset.ID, "error", err)
+		}
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", contentDisposition(rd.asset.Name))
-	w.Header().Set("X-Cache", "MISS")
-	w.WriteHeader(http.StatusOK)
+	if partial == nil {
+		if strict {
+			w.Header().Set("Retry-After", "30")
+			writeError(w, 503, "CACHE_UNAVAILABLE", "insufficient storage for verification")
+			setOutcome(ctx, "INTERNAL")
+			return
+		}
+		entry.bypass = true
+		if entry.done != nil {
+			s.flight.release(entry)
+		}
+		if res := resultFrom(ctx); res != nil {
+			res.cacheMode = "BYPASS"
+		}
+	} else {
+		s.metrics.partialCount.Add(1)
+		defer s.metrics.partialCount.Add(-1)
+		defer os.Remove(partial.Name())
+		defer partial.Close()
+	}
 
-	// tee:上游 → (partial | client | sha256)。
-	hasher := sha256.New()
-	buf := make([]byte, 32*1024)
+	// 默认流式模式保留最后一块。中途失败不能以正常 EOF 结束已有的 200 响应。
+	started, clientBroken := false, false
 	var total int64
-	clientBroken := false
+	defer func() { s.metrics.originBytes.Add(total); addOriginBytes(ctx, total) }()
+	fail := func(outcome, code string) {
+		setOutcome(ctx, outcome)
+		if outcome == "DIGEST_FAIL" {
+			s.metrics.digestErrors.Add(1)
+		}
+		if clientBroken {
+			return
+		}
+		if started {
+			panic(http.ErrAbortHandler)
+		}
+		writeError(w, 502, code, "failed to receive verified upstream file")
+	}
+	send := func(data []byte) bool {
+		if !started {
+			started = true
+			contentType := nullableString(rd.asset.ContentType)
+			if contentType == "" {
+				contentType = "application/octet-stream"
+			}
+			w.Header().Set("Content-Type", contentType)
+			w.Header().Set("Content-Disposition", contentDisposition(rd.asset.Name))
+			w.Header().Set("Accept-Ranges", "bytes")
+			if expected > 0 {
+				w.Header().Set("Content-Length", strconv.FormatInt(expected, 10))
+			}
+			if entry.bypass {
+				w.Header().Set("X-Cache", "BYPASS")
+			} else {
+				w.Header().Set("X-Cache", "MISS")
+			}
+			setAssetETag(w, rd.asset.Digest)
+			w.WriteHeader(200)
+		}
+		if _, err := w.Write(data); err != nil {
+			clientBroken = true
+			setOutcome(ctx, "CLIENT_ABORT")
+			return partial != nil && shouldContinueOnDisconnect(s.policy.continueOnDisconnect(rd.asset.Size), rd.asset.Size, total)
+		}
+		return true
+	}
+	hasher := sha256.New()
+	buf := make([]byte, 32<<10)
+	tail := make([]byte, 0, len(buf))
 	for {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			total += int64(n)
-			if _, werr := partial.Write(buf[:n]); werr != nil {
-				setOutcome(ctx, "INTERNAL")
-				slog.Error("partial_write_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", werr.Error())
+			if limit > 0 && total > limit {
+				fail("DIGEST_FAIL", "SIZE_MISMATCH")
 				return
 			}
-			if !clientBroken {
-				if _, werr := w.Write(buf[:n]); werr != nil {
-					slog.Warn("client_write_error", "request_id", requestIDFrom(ctx), "error", werr.Error())
-					clientBroken = true
-					// 断线策略(§7.8):不满足继续条件则取消回源并丢弃 partial。
-					if !shouldContinueOnDisconnect(s.policy.continueOnDisconnect(rd.asset.Size), rd.asset.Size, total) {
-						slog.Warn("disconnect_cancel_fetch", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "downloaded", total)
-						setOutcome(ctx, "CLIENT_ABORT")
-						cancelFetch()
+			if partial != nil {
+				if _, err = partial.Write(buf[:n]); err != nil {
+					if strict {
+						fail("INTERNAL", "CACHE_WRITE_FAILED")
 						return
 					}
+					partial.Close()
+					partial = nil
+					entry.bypass = true
+					if entry.done != nil {
+						s.flight.release(entry)
+					}
+					if res := resultFrom(ctx); res != nil {
+						res.cacheMode = "BYPASS"
+					}
+					reserved.release()
+				} else {
+					reserved.consume(int64(n))
 				}
 			}
 			hasher.Write(buf[:n])
+			if !strict && !clientBroken {
+				if len(tail) > 0 && !send(tail) {
+					return
+				}
+				tail = append(tail[:0], buf[:n]...)
+			}
 		}
 		if readErr == io.EOF {
 			break
 		}
 		if readErr != nil {
-			setOutcome(ctx, "UPSTREAM_ERROR")
-			slog.Error("upstream_read_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", readErr.Error())
+			fail("UPSTREAM_ERROR", "UPSTREAM_TRUNCATED")
 			return
 		}
 	}
-
-	// 落盘:fsync + 关闭 partial 句柄,再原子 rename(Windows 上重命名前必须关闭句柄)。
 	digestHex := hex.EncodeToString(hasher.Sum(nil))
-	if err := partial.Sync(); err != nil {
-		setOutcome(ctx, "INTERNAL")
-		slog.Error("partial_sync_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
+	if (expected > 0 && total != expected) || verifyDigest(rd.asset.Digest, digestHex) != nil {
+		fail("DIGEST_FAIL", "INTEGRITY_MISMATCH")
 		return
 	}
-	if err := partial.Close(); err != nil {
-		setOutcome(ctx, "INTERNAL")
-		slog.Error("partial_close_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
+	if partial != nil {
+		err = partial.Sync()
+		if closeErr := partial.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			err = s.commitFetch(fetchCtx, rd, partial.Name(), total, digestHex)
+		}
+		if err != nil {
+			slog.Warn("cache_commit_failed", "asset_id", rd.asset.ID, "error", err)
+			if strict {
+				fail("INTERNAL", "CACHE_WRITE_FAILED")
+				return
+			}
+		}
+	}
+	if strict {
+		obj, err := s.cache.Get(ctx, rd.cacheKey)
+		if err != nil || !usableCache(obj, rd.asset) {
+			fail("INTERNAL", "CACHE_UNAVAILABLE")
+			return
+		}
+		s.flight.release(entry)
+		s.serveCached(w, r, rd, obj, true)
 		return
 	}
-
-	s.metrics.originBytes.Add(total)
-	addOriginBytes(ctx, total)
-
-	// 校验 size + digest 并提交(§22.7);失败则丢弃 partial,绝不 READY。
-	if err := s.commitFetch(fetchCtx, rd, partialPath, total, digestHex); err != nil {
-		s.metrics.digestErrors.Add(1)
-		slog.Error("commit_error", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "error", err.Error())
-		setOutcome(ctx, "DIGEST_FAIL")
-		return
+	if !clientBroken {
+		send(tail)
 	}
-	committed = true
-	slog.Info("cache_committed", "request_id", requestIDFrom(ctx), "cache_key", rd.cacheKey, "size", total, "digest", digestHex)
 }

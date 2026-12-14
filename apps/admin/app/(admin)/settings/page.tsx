@@ -10,6 +10,8 @@ const K = {
   LOGIN_MAX_ATTEMPTS: 'auth.login_max_attempts',
   LOGIN_LOCKOUT_MINUTES: 'auth.login_lockout_minutes',
   SESSION_TTL_HOURS: 'auth.session_ttl_hours',
+  FULL_BACKUP_ENABLED: 'backup.full_enabled',
+  FULL_BACKUP_INTERVAL_HOURS: 'backup.full_interval_hours',
   BACKUP_ENABLED: 'backup.enabled',
   BACKUP_INTERVAL_HOURS: 'backup.interval_hours',
   BACKUP_RETENTION_DAYS: 'backup.retention_days',
@@ -531,6 +533,24 @@ export default function SettingsPage() {
         <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
           由维护任务（maintenance worker）每 5 分钟巡检：开启后按间隔生成 SQLite 在线快照，过期自动快照按保留天数清理；
           手动「立即备份」与导入的快照不受保留天数影响。快照可在「运维」页查看与恢复。
+        </p>
+        <div className="mt-5 grid gap-4 border-t border-[var(--color-border)] pt-4 sm:grid-cols-3">
+          <Select
+            label="定时完整备份"
+            options={BOOL_OPTIONS}
+            value={form[K.FULL_BACKUP_ENABLED] ?? 'false'}
+            onChange={(e) => setField(K.FULL_BACKUP_ENABLED, e.target.value)}
+          />
+          <Input
+            label="完整备份间隔（小时）"
+            type="number"
+            min={1}
+            value={form[K.FULL_BACKUP_INTERVAL_HOURS] ?? '24'}
+            onChange={(e) => setField(K.FULL_BACKUP_INTERVAL_HOURS, e.target.value)}
+          />
+        </div>
+        <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+          完整备份包含数据库、站点内容和上传文件。每次在临时目录演练恢复，失败时进入告警中心。默认保留最近 14 份和最近 4 周各一份，演练需要额外磁盘空间。
         </p>
       </Card>
 

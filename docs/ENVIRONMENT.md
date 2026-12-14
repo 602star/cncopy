@@ -46,6 +46,17 @@
 | `TICKET_SIGNING_SECRET` | services / gateway | 下载 Ticket 签名密钥 |
 | `PREVIEW_SECRET` | admin 签发 / web 验证 | 站点预览令牌签名密钥（与 ticket 隔离，可独立轮换） |
 
+## 完整备份
+
+在后台设置 `backup.full_enabled` 和 `backup.full_interval_hours`，默认关闭，开启后默认间隔 24 小时。只需配置负责运行维护任务的进程。完整备份包含数据库、站点目录和上传文件，需要 Python 3.9+、sqlite3 和 fcntl。详见 [完整备份与恢复](RUNBOOK.md#12-完整备份与恢复)。
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `FULL_BACKUP_DIR` | 数据库同目录的 `full-backups/` | 自动完整备份的持久化目录，后台和维护进程应指向同一位置 |
+| `BACKUP_DIR` | 仓库根目录的 `backups/` | 宿主机手工运行 backup.sh 的输出位置 |
+| `CONTENT_SITES_DIR` | `content/sites` | 备份程序读取的站点内容目录 |
+| `KEEP_DAILY` / `KEEP_WEEKLY` | 14 / 4 | 最近保留份数与另保留每周一份的周数，不能同时为 0 |
+
 ## Download Gateway（Go）
 
 | 变量 | 默认值 | 说明 |
@@ -53,6 +64,7 @@
 | `GATEWAY_DATABASE_URL` | `file:./data/cncopy.db` | 控制库连接，扣次和事件需要写权限，与 `DATABASE_URL` 同机共享 |
 | `CACHE_ROOT` | `/var/cache/release-gateway` | 节点缓存根目录（可丢弃数据） |
 | `CACHE_META_DB` | `/var/cache/release-gateway/cache.db` | 本节点 cache 元数据 SQLite 路径 |
+| `GATEWAY_STRICT_INTEGRITY` | `false` | 所有 GET 在返回内容前校验整文件 SHA256。缺少有效摘要或无法预留校验空间时不发送文件 |
 | `CACHE_PREWARM_ENABLED` | `false` | 空闲时按最近 24 小时下载量预热，按节点独立开启，每轮最多 3 个文件、合计 256 MiB |
 | `CACHE_POLICY_CONFIG` | — | 缓存策略配置（JSON/YAML 路径或内联） |
 | `TRUSTED_GITHUB_HOSTS` | `github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com` | 允许回源的可信 GitHub/CDN 域名（逗号分隔） |

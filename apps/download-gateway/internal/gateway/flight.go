@@ -11,6 +11,7 @@ type fetchCoordinator struct {
 }
 
 type fetchEntry struct {
+	bypass  bool
 	prewarm bool // 仅 owner 写入，等待者在 done 关闭后读取
 	key     string
 	done    chan struct{}
@@ -35,6 +36,11 @@ func (c *fetchCoordinator) acquire(key string) (*fetchEntry, bool) {
 // release 先在锁内移除 entry 再唤醒等待者,避免新请求在窗口内拿到已关闭的失败 entry。
 func (c *fetchCoordinator) release(e *fetchEntry) {
 	c.mu.Lock()
+	// 已切换直传或完成提交时可提前唤醒等待者。延迟清理不能误删下一轮回源。
+	if c.entries[e.key] != e {
+		c.mu.Unlock()
+		return
+	}
 	delete(c.entries, e.key)
 	c.mu.Unlock()
 	close(e.done)

@@ -149,11 +149,24 @@ export function collectAlerts(db: Db, now: Date) {
 
 export async function checkAlerts(
   db: Db,
+  results: ReadonlyArray<{task:string;status:string}> = [],
 ): Promise<{ task: string; status: 'ok' | 'error'; message: string; count?: number }> {
   const task = 'check-alerts';
   try {
     const now = new Date();
     const alerts = collectAlerts(db, now);
+    for (const result of results) {
+      if (result.status !== 'error' || !['auto-backup', 'full-backup'].includes(result.task)) continue;
+      const full = result.task === 'full-backup';
+      alerts.push({
+        key: 'backup:' + result.task,
+        severity: 'critical',
+        summary: full ? '完整备份或恢复演练失败' : '数据库定时快照失败',
+        message: full
+          ? '未能确认本轮完整备份成功。请查看维护日志，检查 Python、磁盘空间、站点目录和上传文件。'
+          : '数据库快照任务失败。请查看维护日志及数据库目录的可用空间与写入权限。',
+      });
+    }
     const result = await updateAlerts(db, 'platform', alerts, now);
     return {
       task,

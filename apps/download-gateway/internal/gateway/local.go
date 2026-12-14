@@ -139,6 +139,12 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request, rd *resolved
 		return
 	}
 
+	if s.verifyBeforeSending(r) && r.Method != http.MethodHead && !verifyOpenFile(r.Context(), f, rd.asset) {
+		s.metrics.digestErrors.Add(1)
+		setOutcome(r.Context(), "DIGEST_FAIL")
+		writeError(w, http.StatusBadGateway, "DIGEST_FAIL", "local file verification failed")
+		return
+	}
 	contentType := nullableString(rd.asset.ContentType)
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -147,9 +153,7 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request, rd *resolved
 	w.Header().Set("Content-Disposition", contentDisposition(rd.asset.Name))
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("X-Cache", "LOCAL")
-	if rd.asset.Digest != nil && *rd.asset.Digest != "" {
-		w.Header().Set("ETag", `"`+*rd.asset.Digest+`"`)
-	}
+	setAssetETag(w, rd.asset.Digest)
 
 	cw := &countingWriter{ResponseWriter: w}
 	http.ServeContent(cw, r, filepath.Base(abs), fi.ModTime(), f)

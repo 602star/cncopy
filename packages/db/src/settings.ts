@@ -13,6 +13,8 @@ export const SETTINGS_KEYS = {
   /** 会话有效期（小时）。 */
   SESSION_TTL_HOURS: 'auth.session_ttl_hours',
   /** 定时备份开关。 */
+  FULL_BACKUP_ENABLED: 'backup.full_enabled',
+  FULL_BACKUP_INTERVAL_HOURS: 'backup.full_interval_hours',
   BACKUP_ENABLED: 'backup.enabled',
   /** 备份间隔（小时）。 */
   BACKUP_INTERVAL_HOURS: 'backup.interval_hours',
@@ -97,6 +99,8 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.LOGIN_MAX_ATTEMPTS]: '5',
   [SETTINGS_KEYS.LOGIN_LOCKOUT_MINUTES]: '15',
   [SETTINGS_KEYS.SESSION_TTL_HOURS]: '12',
+  [SETTINGS_KEYS.FULL_BACKUP_ENABLED]: 'false',
+  [SETTINGS_KEYS.FULL_BACKUP_INTERVAL_HOURS]: '24',
   [SETTINGS_KEYS.BACKUP_ENABLED]: 'false',
   [SETTINGS_KEYS.BACKUP_INTERVAL_HOURS]: '24',
   [SETTINGS_KEYS.BACKUP_RETENTION_DAYS]: '14',

@@ -44,7 +44,7 @@ func TestPassthroughRange(t *testing.T) {
 			t.Errorf("upstream Range = %q, want bytes=0-4", req.Header.Get("Range"))
 		}
 		return fakeOriginResponseHeaders(http.StatusPartialContent, "hello", map[string]string{
-			"Content-Range":  "bytes 0-4/10",
+			"Content-Range":  "bytes 0-4/18",
 			"Content-Length": "5",
 		}), nil
 	})}
@@ -62,7 +62,7 @@ func TestPassthroughRange(t *testing.T) {
 	if rec.Header().Get("X-Cache") != "BYPASS" {
 		t.Errorf("X-Cache = %q, want BYPASS", rec.Header().Get("X-Cache"))
 	}
-	if rec.Header().Get("Content-Range") != "bytes 0-4/10" {
+	if rec.Header().Get("Content-Range") != "bytes 0-4/18" {
 		t.Errorf("Content-Range = %q", rec.Header().Get("Content-Range"))
 	}
 

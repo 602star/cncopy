@@ -73,6 +73,14 @@ func (s *server) prewarmOne(ctx context.Context, asset *Asset) (bool, error) {
 	if err == nil && usableCache(obj, asset) {
 		return false, nil
 	}
+	if asset.Size <= 0 || asset.Size > s.policy.MaxObjectSize {
+		return false, nil
+	}
+	reserved := s.reserveCache(asset.Size)
+	if reserved == nil {
+		return false, nil
+	}
+	defer reserved.release()
 	// 留出正常请求等待同一文件的时间，预热不做重试。
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -97,10 +105,16 @@ func (s *server) prewarmOne(ctx context.Context, asset *Asset) (bool, error) {
 	defer os.Remove(file.Name())
 	defer file.Close()
 	digest := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(resp.Body, asset.Size+1))
+	n, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(resp.Body, asset.Size))
 	s.metrics.originBytes.Add(n)
 	if err != nil {
 		return true, err
+	}
+	if n != asset.Size {
+		return true, io.ErrUnexpectedEOF
+	}
+	if _, err = io.ReadFull(resp.Body, make([]byte, 1)); err != io.EOF {
+		return true, fmt.Errorf("unexpected trailing data")
 	}
 	if err = file.Sync(); err != nil {
 		return true, err
@@ -135,10 +149,6 @@ func (s *server) runPrewarm(ctx context.Context) {
 		asset, err := s.repo.FindAssetByID(ctx, id)
 		if err != nil || isLocalAsset(asset) || asset.Size <= 0 || asset.Size > remaining || asset.Size > s.policy.MaxObjectSize {
 			continue
-		}
-		ratio, used, total := diskUsage(s.cfg.CacheRoot)
-		if ratio < 0 || used+uint64(asset.Size) >= total/100*uint64(s.policy.HighWatermark) {
-			return
 		}
 		started, err := s.prewarmOne(ctx, asset)
 		if started {

@@ -74,3 +74,23 @@ test('内容图片上传后能按原始字节读取', async ({ page, request }) 
   expect(image.headers()['content-type']).toBe('image/png');
   expect(await image.body()).toEqual(png);
 });
+
+test('完整备份独立配置并在运维页显示间隔，拒绝无效周期', async ({ page, request }) => {
+  await pageWithAdminSession(page, request);
+  const url = ADMIN_BASE_URL + '/api/settings';
+  const before = (await (await page.request.get(url)).json()).settings;
+  const save = (enabled: string, hours: string) =>
+    page.request.put(url, {
+      data: { settings: { 'backup.full_enabled': enabled, 'backup.full_interval_hours': hours } },
+    });
+  try {
+    expect((await save('true', '0')).status()).toBe(400);
+    expect((await save('true', '12')).ok()).toBeTruthy();
+    await page.goto(ADMIN_BASE_URL + '/ops');
+    await expect(page.getByText('每 12 小时自动备份', { exact: false })).toBeVisible();
+    await page.goto(ADMIN_BASE_URL + '/settings');
+    await expect(page.getByText('定时完整备份', { exact: true })).toBeVisible();
+  } finally {
+    await save(before['backup.full_enabled'], before['backup.full_interval_hours']);
+  }
+});

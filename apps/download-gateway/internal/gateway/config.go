@@ -12,6 +12,7 @@ import (
 
 // Config 汇总下载网关所需的全部配置(依据 V1_IMPLEMENTATION_PLAN.md §22 与 .env.example)。
 type Config struct {
+	StrictIntegrity         bool // GATEWAY_STRICT_INTEGRITY
 	RetryProxies            []netip.Prefix
 	Port                    int           // GATEWAY_PORT,默认 8080
 	MgmtPort                int           // GATEWAY_MGMT_PORT,管理端口,默认 0=禁用(单端口模式)
@@ -149,6 +150,13 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		cfg.NodeSelfReport = parseBoolEnv(s)
 	}
 
+	if raw := strings.TrimSpace(getenv("GATEWAY_STRICT_INTEGRITY")); raw != "" {
+		enabled, err := strconv.ParseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid GATEWAY_STRICT_INTEGRITY: %w", err)
+		}
+		cfg.StrictIntegrity = enabled
+	}
 	cfg.PrewarmEnabled = parseBoolEnv(getenv("CACHE_PREWARM_ENABLED"))
 	cfg.NodeEndpoint = strings.TrimSpace(getenv("NODE_ENDPOINT"))
 

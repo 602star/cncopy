@@ -1,5 +1,6 @@
 import hashlib
 import os
+import sys
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -44,7 +45,7 @@ class SnapshotTest(unittest.TestCase):
     def save(self):
         self.script("backup")
         self.conn.close()
-        return next(self.snapshots.iterdir())
+        return next(p for p in self.snapshots.iterdir() if p.is_dir())
 
     def test_roundtrip_with_wal_and_images(self):
         snap = self.save()
@@ -76,7 +77,7 @@ class SnapshotTest(unittest.TestCase):
         self.script("backup", success=False)
         self.upload.unlink()
         self.script("backup", success=False)
-        self.assertFalse(list(self.snapshots.iterdir()))
+        self.assertFalse([p for p in self.snapshots.iterdir() if p.is_dir()])
 
     def test_bad_archive_leaves_live_files_alone(self):
         snap = self.save()
@@ -98,6 +99,29 @@ class SnapshotTest(unittest.TestCase):
             tar.addfile(tarfile.TarInfo("content/sites/../../outside"))
         self.script("restore", legacy, success=False)
         self.assertEqual(self.content.read_text(), "keep")
+
+    def test_scheduled_drill_isolated_and_idempotent(self):
+        env = dict(self.env, RESTORE_OFFLINE="0")
+        cmd = [sys.executable, "-B", snapshot.__file__, "scheduled", "24"]
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("restore drill passed", result.stdout)
+        self.content.write_text("updated")
+        self.assertIn("not due", subprocess.check_output(cmd, env=env, text=True))
+        self.assertEqual(self.content.read_text(), "updated")
+        self.assertTrue(snapshot.recently_verified(self.snapshots, 24))
+        proof = next(self.snapshots.glob("*/verified.json"))
+        (proof.parent / snapshot.CONTENT).write_bytes(b"invalid")
+        self.assertFalse(snapshot.recently_verified(self.snapshots, 24))
+        with self.assertRaises(ValueError):
+            snapshot.drill(proof.parent)
+        self.assertFalse(list(self.snapshots.glob(".drill-*")))
+
+    def test_drill_failure_does_not_publish(self):
+        with patch.dict(os.environ, self.env), patch.object(snapshot, "drill", side_effect=ValueError("failed")):
+            with self.assertRaisesRegex(ValueError, "failed"):
+                snapshot.backup(snapshot.targets(), 24)
+        self.assertFalse([p for p in self.snapshots.iterdir() if p.is_dir()])
 
     def test_corrupt_database_blocks_restore(self):
         snap = self.save()

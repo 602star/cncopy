@@ -15,18 +15,44 @@ import (
 
 // serveHit 处理缓存 HIT(§22.5/§7.3):流式返回 200/206,支持 Range/If-Range。
 func (s *server) serveHit(w http.ResponseWriter, r *http.Request, rd *resolvedDownload, obj *CacheObject) {
-	s.metrics.cacheHitTotal.Add(1)
+	s.serveCached(w, r, rd, obj, false)
+}
 
+func (s *server) serveCached(w http.ResponseWriter, r *http.Request, rd *resolvedDownload, obj *CacheObject, fresh bool) {
 	f, err := os.Open(obj.Path)
 	if err != nil {
 		slog.Error("cache_open_error",
 			"request_id", requestIDFrom(r.Context()), "cache_key", obj.CacheKey, "path", obj.Path, "error", err.Error())
 		// 文件打不开 → invalidate → 转 MISS。
 		_ = s.cache.Invalidate(r.Context(), obj.CacheKey)
+		if fresh {
+			writeError(w, http.StatusServiceUnavailable, "CACHE_UNAVAILABLE", "cache unavailable")
+			return
+		}
 		s.serveMiss(w, r, rd)
 		return
 	}
 	defer f.Close()
+	if s.verifyBeforeSending(r) && r.Method != http.MethodHead && !verifyOpenFile(r.Context(), f, rd.asset) {
+		if r.Context().Err() != nil {
+			return
+		}
+		s.metrics.digestErrors.Add(1)
+		_ = s.removeCacheObject(r.Context(), obj)
+		if fresh {
+			setOutcome(r.Context(), "DIGEST_FAIL")
+			writeError(w, http.StatusBadGateway, "DIGEST_FAIL", "cache file verification failed")
+			return
+		}
+		if res := resultFrom(r.Context()); res != nil {
+			res.cacheMode = "MISS"
+		}
+		s.serveMiss(w, r, rd)
+		return
+	}
+	if !fresh {
+		s.metrics.cacheHitTotal.Add(1)
+	}
 
 	contentType := nullableString(rd.asset.ContentType)
 	if contentType == "" {
@@ -35,20 +61,25 @@ func (s *server) serveHit(w http.ResponseWriter, r *http.Request, rd *resolvedDo
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", contentDisposition(rd.asset.Name))
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("X-Cache", "HIT")
-	if obj.Digest != nil && *obj.Digest != "" {
-		w.Header().Set("ETag", `"`+*obj.Digest+`"`)
+	if fresh {
+		w.Header().Set("X-Cache", "MISS")
+	} else {
+		w.Header().Set("X-Cache", "HIT")
 	}
+	setAssetETag(w, obj.Digest)
 
 	// 命中统计改为纯内存累加,由 hitTracker 定时批量写回(不阻塞响应)。
 	// hits 为 nil(测试/最小化 server)时跳过统计,与 events 的 best-effort 语义一致。
-	if s.hits != nil {
+	if !fresh && s.hits != nil {
 		s.hits.record(obj.CacheKey)
 	}
 
 	// ServeContent 处理 Range/206/Content-Range/If-Range/Content-Length。
 	cw := &countingWriter{ResponseWriter: w}
 	http.ServeContent(cw, r, filepath.Base(obj.Path), obj.CreatedAt, f)
+	if fresh {
+		return
+	}
 	s.metrics.cacheHitBytes.Add(cw.n)
 	addCacheBytes(r.Context(), cw.n)
 }

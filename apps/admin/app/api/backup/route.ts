@@ -1,3 +1,4 @@
+import { fullBackupSettings, verifiedBackups } from '@cncopy/maintenance';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { resolveDbFile, snapshotDbTo, writeSystemLog } from '@cncopy/db';
@@ -13,9 +14,16 @@ function backupsDir(): string {
 
 /** GET /api/backup — 列出已有快照。 */
 export const GET = defineApi({
-  handler: () => {
+  handler: ({ db }) => {
     const dir = backupsDir();
-    if (!existsSync(dir)) return ok({ snapshots: [] });
+    const config = fullBackupSettings(db);
+    let full;
+    try {
+      full = { ...config, latest: verifiedBackups()[0] ?? null, unreadable: false };
+    } catch {
+      full = { ...config, latest: null, unreadable: true };
+    }
+    if (!existsSync(dir)) return ok({ snapshots: [], full });
 
     const snapshots = readdirSync(dir)
       .filter((f) => f.endsWith('.db'))
@@ -30,7 +38,7 @@ export const GET = defineApi({
       })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-    return ok({ snapshots });
+    return ok({ snapshots, full });
   },
 });
 

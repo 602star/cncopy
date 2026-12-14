@@ -41,6 +41,7 @@ import {
 import type { Db } from '@cncopy/db';
 import { TicketStatus, createLogger } from '@cncopy/shared';
 import { checkPanLinks } from '@cncopy/services';
+import { runFullBackupTask } from './full-backup';
 import { checkAlerts } from './alert-check';
 
 const logger = createLogger('maintenance');
@@ -696,7 +697,8 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['clean-metrics', cleanMetrics],
     ['check-consistency', checkConsistency],
     ['check-pan-health', checkPanHealth],
-    ['check-alerts', checkAlerts],
+    ['full-backup', runFullBackupTask],
+    ['check-alerts', (db) => checkAlerts(db, results)],
     ['prune-system-logs', pruneLogs],
     ['prune-download-events', pruneDownloadEvents],
     ['prune-download-sessions', pruneDownloadSessions],

@@ -54,6 +54,14 @@ export const PUT = defineApi({
     }
 
     const entries = parsed.data.settings;
+    const hours = entries[SETTINGS_KEYS.FULL_BACKUP_INTERVAL_HOURS];
+    if (hours !== undefined && (!Number.isSafeInteger(Number(hours)) || Number(hours) < 1)) {
+      return err('validation_failed', 400, { message: '完整备份间隔必须为正整数小时' });
+    }
+    const full = entries[SETTINGS_KEYS.FULL_BACKUP_ENABLED];
+    if (full !== undefined && !['true', 'false'].includes(full)) {
+      return err('validation_failed', 400, { message: '完整备份开关无效' });
+    }
     const unknown = Object.keys(entries).filter((k) => !ALL_KEYS.has(k));
     if (unknown.length > 0) {
       return err('validation_failed', 400, { message: `未知设置项: ${unknown.join(', ')}` });

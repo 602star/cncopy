@@ -86,6 +86,11 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.cfg.StrictIntegrity && assetETag(rd.asset.Digest) == "" {
+		writeError(w, http.StatusServiceUnavailable, "DIGEST_REQUIRED", "verified digest unavailable")
+		return
+	}
+	normalizeResume(r, rd.asset)
 	// 请求额度原子扣减(§8.4):仅真实下载 GET 计入;HEAD 探测不扣。
 	// 可信代理重试必须在此验证扣次记录，其他请求照常扣减。
 	if r.Method == http.MethodGet {
@@ -182,15 +187,13 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		if rd.asset.Size > 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(rd.asset.Size, 10))
 		}
-		if rd.asset.Digest != nil && *rd.asset.Digest != "" {
-			w.Header().Set("ETag", `"`+*rd.asset.Digest+`"`)
-		}
+		setAssetETag(w, rd.asset.Digest)
 		res.outcome = "success"
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	// MISS 非零 Range → passthrough_no_cache(§22.10)。
-	if r.Header.Get("Range") != "" {
+	// 带版本的续传与严格校验均需先验证完整对象。
+	if r.Header.Get("Range") != "" && !s.verifyBeforeSending(r) && !strings.Contains(r.Header.Get("Range"), ",") {
 		res.cacheMode = "BYPASS"
 		res.outcome = "success"
 		s.passthroughRange(w, r, rd)
