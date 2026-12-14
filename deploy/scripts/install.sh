@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CnCopy 新服务器首次安装脚本（GHCR 私有镜像 + 独立 Release 只读凭据 + Web 一键更新）
+# CnCopy 新服务器首次安装脚本（GHCR 镜像 + 独立 Release 只读凭据 + Web 一键更新）
 #
 # 用法：
 #   sudo bash install.sh
@@ -26,25 +26,29 @@ info "检测到系统：$(uname -s) / ${ARCH}"
 mkdir -p "$INSTALL_DIR"/{secrets,data,content}
 chmod 700 "$INSTALL_DIR/secrets"
 
-read -rp "请输入 GitHub 私有仓库（格式 owner/repo，例如 myorg/cncopy）: " GITHUB_REPO
+read -rp "请输入 GitHub 仓库（格式 owner/repo，例如 myorg/cncopy）: " GITHUB_REPO
 [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || err "仓库名格式不正确"
 GHCR_OWNER="$(echo "${GITHUB_REPO%%/*}" | tr '[:upper:]' '[:lower:]')"
 
-read -rp "请输入首次拉取 GHCR 镜像的 GitHub 用户名: " GHCR_USER
-read -rsp "请输入 GHCR 读取 Token（需 read:packages 权限，不会回显）: " GHCR_TOKEN
+read -rp "GHCR 用户名（公开镜像或已登录时留空）: " GHCR_USER
+if [ -n "$GHCR_USER" ]; then
+  read -rsp "GHCR 读取 Token（需 read:packages 权限，不会回显）: " GHCR_TOKEN
+  echo
+  [ -n "$GHCR_TOKEN" ] || err "GHCR Token 不能为空"
+  printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+  unset GHCR_TOKEN
+fi
+
+read -rsp "Release 只读 Token（私有仓库需 Contents: Read-only，公开仓库或保留现有凭据时留空）: " RELEASE_TOKEN
 echo
-[ -n "$GHCR_USER" ] && [ -n "$GHCR_TOKEN" ] || err "GHCR 用户名与 Token 不能为空"
-
-info "正在宿主机登录 ghcr.io..."
-printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-unset GHCR_TOKEN
-
-read -rsp "请输入私有 Release 只读 Token（Fine-grained PAT，仅授予本仓库 Contents: Read-only）: " RELEASE_TOKEN
-echo
-[ -n "$RELEASE_TOKEN" ] || err "Release 读取 Token 不能为空"
-
-printf '%s' "$RELEASE_TOKEN" > "$INSTALL_DIR/secrets/release_read_token"
-chmod 600 "$INSTALL_DIR/secrets/release_read_token"
+TOKEN_FILE="$INSTALL_DIR/secrets/release_read_token"
+if [ -n "$RELEASE_TOKEN" ]; then
+  printf '%s' "$RELEASE_TOKEN" > "$TOKEN_FILE"
+elif [ ! -f "$TOKEN_FILE" ]; then
+  # Compose requires a file even when GitHub accepts anonymous requests.
+  touch "$TOKEN_FILE"
+fi
+chmod 600 "$TOKEN_FILE"
 unset RELEASE_TOKEN
 
 read -rp "请输入初始镜像标签（默认 latest，或具体版本如 1.0.0）: " IMAGE_TAG
@@ -93,6 +97,10 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -f "$SCRIPT_DIR/../docker-compose/compose.prod.yml" ]; then
   cp "$SCRIPT_DIR/../docker-compose/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"
+elif [ -f "$SCRIPT_DIR/compose.prod.yml" ]; then
+  if [ ! "$SCRIPT_DIR/compose.prod.yml" -ef "$INSTALL_DIR/compose.prod.yml" ]; then
+    cp "$SCRIPT_DIR/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"
+  fi
 elif [ ! -f "$INSTALL_DIR/compose.prod.yml" ]; then
   err "未找到 compose.prod.yml，请将其放置到 $INSTALL_DIR/compose.prod.yml 后重试。"
 fi
@@ -103,7 +111,7 @@ if [[ "${ENABLE_GATEWAY:-N}" =~ ^[Yy]$ ]]; then
   COMPOSE_ARGS+=(--profile download)
 fi
 
-info "正在拉取私有镜像并启动服务..."
+info "正在拉取镜像并启动服务..."
 docker compose "${COMPOSE_ARGS[@]}" pull
 info "等待所有启用的服务就绪..."
 if ! docker compose "${COMPOSE_ARGS[@]}" up -d --wait --wait-timeout 180; then

@@ -101,6 +101,11 @@ maybe_auto_rollback() {
           fs.symlinkSync(prevTarget, tmp);
           fs.renameSync(tmp, path.join(dir, "current"));
           state.autoRolledBackFrom = state.pendingVersion;
+          if (state.task?.status === "restarting") {
+            state.task.status = "failed";
+            state.task.message = state.task.error = "新版本启动失败，已自动回滚";
+            state.task.finishedAt = new Date().toISOString();
+          }
           state.currentVersion = state.previousVersion || path.basename(prevTarget).replace(/^v/, "");
           state.pendingVersion = undefined;
           state.crashCount = 0;
@@ -189,7 +194,14 @@ if [ "$SERVICE" = "admin" ]; then
         .then((r) => {
           if (!r.ok) process.exit(0);
           const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
-          if (!state.pendingVersion && !state.crashCount) process.exit(0);
+          if (state.generation !== Number(process.argv[2])) process.exit(0);
+          if (state.task?.status === "restarting" && state.task.targetVersion === state.currentVersion) {
+            state.task.status = "completed";
+            state.task.message = "服务已重启并运行在 v" + state.currentVersion;
+            state.task.finishedAt = new Date().toISOString();
+          } else if (!state.pendingVersion && !state.crashCount) {
+            process.exit(0);
+          }
           delete state.pendingVersion;
           state.crashCount = 0;
           state.lastBootAt = new Date().toISOString();
@@ -198,7 +210,7 @@ if [ "$SERVICE" = "admin" ]; then
           console.log("[entrypoint] Confirmed healthy boot for v" + (state.currentVersion || "unknown"));
         })
         .catch(() => {});
-    ' "$RUNTIME_DIR" || true
+    ' "$RUNTIME_DIR" "$START_GEN" || true
   ) &
   CONFIRMER_PID=$!
 fi

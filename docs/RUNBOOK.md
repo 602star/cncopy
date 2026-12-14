@@ -396,6 +396,8 @@ web/admin 由 `packages/observability` 提供 Node 进程默认指标;gateway �
 
 ## Docker 安装与版本切换
 
+从同一 GitHub Release 下载 `install.sh` 和 `compose.prod.yml` 放在同一目录，执行 `sudo bash install.sh`。镜像标签去掉开头的 v。公开 Release 可留空只读令牌，GHCR 镜像是否可匿名拉取取决于包的可见性。已完成 Docker 登录可跳过用户名。保留原有安装目录时，已有 `.env` 中的标签优先。升级或回滚后，启动器会在运行满 35 秒并通过健康检查后确认任务完成。
+
 - 首次安装用 `bash deploy/scripts/install.sh`，需要支持 `up --wait --wait-timeout` 的 Compose v2。仅启用核心服务时检查 Admin 和 Web。启用下载服务时还会检查网关的 `/readyz`。本地 Compose 的三个服务共用根目录 `.env` 的 `TICKET_SIGNING_SECRET`。
 - 安装器自动补齐 `CARD_DERIVATION_SECRET` 和 `CARD_SIGNING_SECRET`。备份并妥善保管安装目录的 `.env`，有未发放库存时不要更换派生密钥。GeoLite2 数据库由部署者按需自行放到 `data/`，不随源码分发。
 - 发布前在 GitHub Actions 设置 `UPDATE_SIGNING_PRIVATE_KEY`，必须与 `deploy/runtime/update-public-key.pem` 匹配。新实例可用 `node scripts/generate-signing-key.mjs` 生成独立密钥对。只提交公钥，私钥离线备份。老实例轮换公钥时须先让验证端信任新公钥。签名缺失或密钥不匹配会中止发布。

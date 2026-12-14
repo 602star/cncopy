@@ -85,12 +85,16 @@ export default function SystemUpdatesPage() {
     pollRef.current = setInterval(async () => {
       try {
         if (waitingRestartTarget) {
-          const vRes = await fetch('/api/version', { cache: 'no-store' });
-          if (vRes.ok) {
-            const vData = await vRes.json();
-            if (vData.version === waitingRestartTarget) {
+          const status = await fetch('/api/updates/status', { cache: 'no-store' });
+          if (status.ok) {
+            const { state, version } = await status.json();
+            if (state.task?.status === 'failed') {
               setWaitingRestartTarget(null);
-              showToast(`服务已重启并运行在 v${vData.version}`, 'success');
+              showToast(state.task.error || '启动失败', 'error');
+              await loadLocal();
+            } else if (state.task?.status === 'completed' && version.version === waitingRestartTarget) {
+              setWaitingRestartTarget(null);
+              showToast(`服务已重启并运行在 v${version.version}`, 'success');
               await loadLocal();
               await checkUpdates();
             }
@@ -201,7 +205,7 @@ export default function SystemUpdatesPage() {
         <div>
           <h1 className="text-xl font-bold text-[var(--color-foreground)]">系统更新</h1>
           <p className="mt-1 text-sm text-[var(--color-muted-foreground)]">
-            通过私有 GitHub Release 签名包在线检查更新、自动备份迁移、原子切换与回滚。
+            通过 GitHub Release 签名包在线检查更新、自动备份迁移、原子切换与回滚。
           </p>
         </div>
         <div className="flex items-center gap-2">

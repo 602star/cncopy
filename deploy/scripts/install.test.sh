@@ -41,6 +41,23 @@ if grep -q '安装完成' "$fixture/log"; then exit 1; fi
 grep -Eq '^CARD_SIGNING_SECRET=[a-f0-9]{64}$' "$envfile"
 test "$(grep '^CARD_DERIVATION_SECRET=' "$envfile")" = "$(grep '^CARD_DERIVATION_SECRET=' "$fixture/before")"
 
+public_install() {
+  printf 'test/cncopy\n\n\n0.0.1\ny\n' |
+    bash "$root/deploy/scripts/install.sh" > "$fixture/log" 2>&1
+}
+public_install
+test "$(cat "$CNCOPY_INSTALL_DIR/secrets/release_read_token")" = read-only
+mkdir "$fixture/release"
+cp "$root/deploy/scripts/install.sh" "$root/deploy/docker-compose/compose.prod.yml" "$fixture/release/"
+export CNCOPY_INSTALL_DIR="$fixture/public"
+mkdir "$CNCOPY_INSTALL_DIR"
+printf 'test/cncopy\n\n\n0.0.1\ny\n' |
+  bash "$fixture/release/install.sh" > "$fixture/log" 2>&1
+cmp "$fixture/release/compose.prod.yml" "$CNCOPY_INSTALL_DIR/compose.prod.yml"
+test -f "$CNCOPY_INSTALL_DIR/secrets/release_read_token"
+test ! -s "$CNCOPY_INSTALL_DIR/secrets/release_read_token"
+grep -qx 'IMAGE_TAG=0.0.1' "$CNCOPY_INSTALL_DIR/.env"
+
 mkdir -p "$fixture/deploy/scripts" "$fixture/data"
 cp "$root/deploy/scripts/generate-nginx-config.sh" "$fixture/deploy/scripts/"
 UMAMI_HOST=stats.example.com bash "$fixture/deploy/scripts/generate-nginx-config.sh" >/dev/null

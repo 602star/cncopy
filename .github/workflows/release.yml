@@ -106,7 +106,7 @@ jobs:
           path: dist-release/
 
   publish-release:
-    name: Publish Private GitHub Release
+    name: Publish GitHub Release
     needs: pack-release
     runs-on: ubuntu-latest
     steps:
@@ -128,6 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cp deploy/scripts/install.sh deploy/docker-compose/compose.prod.yml dist-release/
           TAG="${{ steps.ver.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-release/* --clobber
@@ -175,6 +176,9 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
             APP_VERSION=${{ steps.meta.outputs.version }}
             APP_COMMIT=${{ github.sha }}
