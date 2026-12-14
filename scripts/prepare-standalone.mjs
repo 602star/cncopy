@@ -29,7 +29,7 @@ if (app === 'admin') {
   );
 }
 // Never ship local runtime data/backups in standalone output or release tarballs.
-for (const dir of ['data', 'backups', '.e2e-data']) {
+for (const dir of ['data', 'backups', '.e2e-data', 'database', 'uploads', 'runtime', 'logs', 'secrets', 'cache']) {
   rmSync(path.join(output, dir), { recursive: true, force: true });
 }
 for (const [source, destination] of copies) {

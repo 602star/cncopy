@@ -35,7 +35,8 @@ cp "$envfile" "$fixture/before"
 install_fixture y
 grep -qx 'UPDATE_REQUIRE_GATEWAY=0' "$fixture/before"
 grep -qx 'UPDATE_REQUIRE_GATEWAY=1' "$envfile"
-diff <(grep -v '^UPDATE_REQUIRE_GATEWAY=' "$fixture/before") <(grep -v '^UPDATE_REQUIRE_GATEWAY=' "$envfile")
+grep -qx 'COMPOSE_PROFILES=download' "$envfile"
+diff <(grep -Ev '^(UPDATE_REQUIRE_GATEWAY|COMPOSE_PROFILES)=' "$fixture/before") <(grep -Ev '^(UPDATE_REQUIRE_GATEWAY|COMPOSE_PROFILES)=' "$envfile")
 grep -q -- '--profile download up -d --wait' "$CNCOPY_INSTALL_DIR/docker.log"
 grep -v '^CARD_SIGNING_SECRET=' "$fixture/before" > "$envfile"
 if WAIT_RESULT=1 install_fixture y; then echo 'Unhealthy installation returned success'; exit 1; fi
@@ -56,10 +57,16 @@ mkdir "$CNCOPY_INSTALL_DIR"
 printf 'test/cncopy\n\n\n0.0.1\ny\n' |
   bash "$fixture/release/install.sh" > "$fixture/log" 2>&1
 cmp "$fixture/release/compose.prod.yml" "$CNCOPY_INSTALL_DIR/compose.prod.yml"
+test -L "$CNCOPY_INSTALL_DIR/compose.prod.yml"
+for dir in database uploads backups/full runtime cache logs content/sites; do test -d "$CNCOPY_INSTALL_DIR/$dir"; done
 test -f "$CNCOPY_INSTALL_DIR/secrets/release_read_token"
 test ! -s "$CNCOPY_INSTALL_DIR/secrets/release_read_token"
 grep -qx 'IMAGE_TAG=0.0.1' "$CNCOPY_INSTALL_DIR/.env"
 
+mkdir "$CNCOPY_INSTALL_DIR/data"
+touch "$CNCOPY_INSTALL_DIR/data/cncopy.db"
+if public_install; then echo 'Legacy layout not rejected'; exit 1; fi
+grep -q 'migrate-storage.py' "$fixture/log"
 mkdir -p "$fixture/deploy/scripts" "$fixture/data"
 cp "$root/deploy/scripts/generate-nginx-config.sh" "$fixture/deploy/scripts/"
 UMAMI_HOST=stats.example.com bash "$fixture/deploy/scripts/generate-nginx-config.sh" >/dev/null

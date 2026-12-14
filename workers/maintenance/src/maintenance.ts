@@ -289,7 +289,7 @@ export async function rotateAuditLogs(db: Db): Promise<MaintenanceResult> {
 
     // 归档到文件。文件名带批次时间戳,避免多 admin 实例并发时互相覆盖;
     // 写入后再删除源记录,删除失败下次会重新归档(文件名不同,不丢数据)。
-    const archiveDir = path.join(resolveDataRoot(), 'audit-archive');
+    const archiveDir = process.env.AUDIT_ARCHIVE_DIR?.trim() || path.join(resolveDataRoot(), 'audit-archive');
     mkdirSync(archiveDir, { recursive: true });
 
     const batch = new Date().toISOString().replace(/[:.]/g, '-');

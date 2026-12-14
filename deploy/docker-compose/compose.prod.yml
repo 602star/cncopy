@@ -14,6 +14,23 @@ x-logging: &default-logging
     max-size: "20m"
     max-file: "5"
 
+# Keep old in-container paths for previous signed versions. Only database/ is shared writable.
+# Missing database/runtime directories must not silently start a new installation.
+x-database: &database
+  type: bind
+  source: ./database
+  target: /data
+  bind: { create_host_path: false }
+x-runtime: &runtime
+  type: bind
+  source: ./runtime
+  target: /app/runtime
+  bind: { create_host_path: false }
+x-restricted: &restricted
+  - /data/backups:ro,noexec,nosuid,nodev,mode=000,size=4096
+  - /data/full-backups:ro,noexec,nosuid,nodev,mode=000,size=4096
+  - /data/audit-archive:ro,noexec,nosuid,nodev,mode=000,size=4096
+
 services:
   admin:
     logging: *default-logging
@@ -33,14 +50,20 @@ services:
       CARD_SIGNING_SECRET: ""
       RELEASE_TOKEN_FILE: /run/secrets/release_read_token
       UPDATE_PUBLIC_KEY_FILE: /app/update-public-key.pem
+      FULL_BACKUP_DIR: /data/backups/full
+      CONTENT_SITES_DIR: /app/content/sites
+      AUDIT_ARCHIVE_DIR: /data/audit-archive
       MAINTENANCE_INTERVAL_MS: ${MAINTENANCE_INTERVAL_MS:-300000}
       NODE_OPTIONS: ${ADMIN_NODE_OPTIONS:---max-old-space-size=256}
     user: "0:0"
     secrets:
       - release_read_token
     volumes:
-      - app_runtime:/app/runtime
-      - ./data:/data
+      - *runtime
+      - *database
+      - ./uploads:/data/uploads
+      - ./backups:/data/backups
+      - ./logs:/data/audit-archive
       - ./content:/app/content
     ports:
       - "${ADMIN_BIND:-127.0.0.1:3001}:3001"
@@ -58,6 +81,7 @@ services:
       start_period: 15s
 
   web:
+    tmpfs: *restricted
     logging: *default-logging
     image: ghcr.io/${GHCR_OWNER}/cncopy-web:${IMAGE_TAG:-latest}
     container_name: cncopy-web
@@ -69,14 +93,19 @@ services:
       - path: .env
         required: true
     environment:
+      ADMIN_USERNAME: ""
+      ADMIN_PASSWORD: ""
+      SESSION_SECRET: ""
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
       APP_RUNTIME_DIR: /app/runtime
       NODE_OPTIONS: ${WEB_NODE_OPTIONS:---max-old-space-size=256}
     user: "0:0"
     volumes:
-      - app_runtime:/app/runtime:ro
-      - ./data:/data
+      - <<: *runtime
+        read_only: true
+      - *database
+      - ./uploads:/data/uploads:ro
       - ./content:/app/content:ro
     ports:
       - "${WEB_BIND:-127.0.0.1:3000}:3000"
@@ -97,6 +126,7 @@ services:
       start_period: 15s
 
   gateway:
+    tmpfs: *restricted
     logging: *default-logging
     image: ghcr.io/${GHCR_OWNER}/cncopy-gateway:${IMAGE_TAG:-latest}
     container_name: cncopy-gateway
@@ -109,8 +139,12 @@ services:
       - path: .env
         required: true
     environment:
+      ADMIN_USERNAME: ""
+      ADMIN_PASSWORD: ""
+      SESSION_SECRET: ""
       CARD_SIGNING_SECRET: ""
       CARD_DERIVATION_SECRET: ""
+      REDEEM_CODE_PEPPER: ""
       GATEWAY_PORT: "8080"
       GATEWAY_DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
@@ -122,9 +156,11 @@ services:
       GEOIP_ASN_DB: /data/GeoLite2-ASN.mmdb
       TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
     volumes:
-      - app_runtime:/app/runtime:ro
-      - ./data:/data
-      - gateway-cache:/var/cache/release-gateway
+      - <<: *runtime
+        read_only: true
+      - *database
+      - ./uploads:/data/uploads:ro
+      - ./cache:/var/cache/release-gateway
     ports:
       - "${GATEWAY_BIND:-127.0.0.1:8080}:8080"
     depends_on:
@@ -140,7 +176,3 @@ services:
 secrets:
   release_read_token:
     file: ./secrets/release_read_token
-
-volumes:
-  app_runtime:
-  gateway-cache:

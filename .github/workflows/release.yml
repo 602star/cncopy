@@ -128,7 +128,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp deploy/scripts/install.sh deploy/docker-compose/compose.prod.yml dist-release/
+          cp deploy/scripts/{install.sh,migrate-storage.py,check-mounts.sh,snapshot.py,sqlite-capacity.py} \
+            deploy/docker-compose/compose.prod.yml dist-release/
           TAG="${{ steps.ver.outputs.tag }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-release/* --clobber

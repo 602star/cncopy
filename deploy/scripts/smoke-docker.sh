@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 SMOKE_ROOT="$(mktemp -d)"
+export CNCOPY_CACHE_DIR="$SMOKE_ROOT/cache"
 export CNCOPY_DATA_DIR="$SMOKE_ROOT/data"
 export CNCOPY_CONTENT_DIR="$SMOKE_ROOT/content"
 mkdir -p "$CNCOPY_DATA_DIR"

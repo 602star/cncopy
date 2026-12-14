@@ -12,6 +12,7 @@ set -euo pipefail
 umask 077
 
 INSTALL_DIR="${CNCOPY_INSTALL_DIR:-/opt/cncopy}"
+case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$PWD/$INSTALL_DIR" ;; esac
 
 info() { printf '\033[1;34m[install]\033[0m %s\n' "$*"; }
 err() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
@@ -23,7 +24,13 @@ docker compose version >/dev/null 2>&1 || err "未检测到 Docker Compose v2 �
 ARCH="$(uname -m)"
 info "检测到系统：$(uname -s) / ${ARCH}"
 
-mkdir -p "$INSTALL_DIR"/{secrets,data,content}
+if [ -e "$INSTALL_DIR/data/cncopy.db" ] || grep -q 'app_runtime:/app/runtime' "$INSTALL_DIR/compose.prod.yml" 2>/dev/null; then
+  err "检测到旧数据布局。请先运行 migrate-storage.py，避免启动空库或丢失历史版本。"
+fi
+if [ -f "$INSTALL_DIR/compose.yml" ] && ! grep -q 'source: ./database' "$INSTALL_DIR/compose.yml"; then
+  err "安装目录存在其他 Compose 配置，已停止。"
+fi
+mkdir -p "$INSTALL_DIR"/{secrets,database,uploads,backups/full,content/sites,runtime,cache,logs}
 chmod 700 "$INSTALL_DIR/secrets"
 
 read -rp "请输入 GitHub 仓库（格式 owner/repo，例如 myorg/cncopy）: " GITHUB_REPO
@@ -95,18 +102,31 @@ for key in CARD_DERIVATION_SECRET CARD_SIGNING_SECRET; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/../docker-compose/compose.prod.yml" ]; then
-  cp "$SCRIPT_DIR/../docker-compose/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"
-elif [ -f "$SCRIPT_DIR/compose.prod.yml" ]; then
-  if [ ! "$SCRIPT_DIR/compose.prod.yml" -ef "$INSTALL_DIR/compose.prod.yml" ]; then
-    cp "$SCRIPT_DIR/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"
-  fi
-elif [ ! -f "$INSTALL_DIR/compose.prod.yml" ]; then
-  err "未找到 compose.prod.yml，请将其放置到 $INSTALL_DIR/compose.prod.yml 后重试。"
-fi
-
+# Preserve local overrides and never install a legacy template into the new layout.
 cd "$INSTALL_DIR"
-COMPOSE_ARGS=(-f compose.prod.yml)
+if [ ! -f compose.yml ]; then
+  for template in "$SCRIPT_DIR/../docker-compose/compose.prod.yml" "$SCRIPT_DIR/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"; do
+    if [ -f "$template" ] && grep -q 'source: ./database' "$template"; then
+      cp "$template" compose.yml
+      break
+    fi
+  done
+fi
+[ -f compose.yml ] || err "未找到新布局的 compose.prod.yml，请和安装脚本一同下载。"
+if [ -f compose.prod.yml ] && [ ! -L compose.prod.yml ]; then
+  cmp -s compose.prod.yml compose.yml || err "两个 Compose 文件配置不同，请检查本地修改。"
+  rm compose.prod.yml
+fi
+ln -sfn compose.yml compose.prod.yml
+for tool in snapshot.py check-mounts.sh sqlite-capacity.py; do
+  if [ -f "$SCRIPT_DIR/$tool" ]; then
+    mkdir -p tools
+    if [ ! "$SCRIPT_DIR/$tool" -ef "tools/$tool" ]; then
+      install -m 700 "$SCRIPT_DIR/$tool" "tools/$tool"
+    fi
+  fi
+done
+COMPOSE_ARGS=(-f compose.yml)
 if [[ "${ENABLE_GATEWAY:-N}" =~ ^[Yy]$ ]]; then
   COMPOSE_ARGS+=(--profile download)
 fi
@@ -115,8 +135,9 @@ fi
 gateway_required=0
 if [[ "${ENABLE_GATEWAY:-N}" =~ ^[Yy]$ ]]; then gateway_required=1; fi
 env_tmp="$(mktemp "$INSTALL_DIR/.env.XXXXXX")"
-sed '/^UPDATE_REQUIRE_GATEWAY=/d' "$INSTALL_DIR/.env" > "$env_tmp"
+sed '/^UPDATE_REQUIRE_GATEWAY=/d; /^COMPOSE_PROFILES=/d' "$INSTALL_DIR/.env" > "$env_tmp"
 printf 'UPDATE_REQUIRE_GATEWAY=%s\n' "$gateway_required" >> "$env_tmp"
+if [ "$gateway_required" = 1 ]; then printf 'COMPOSE_PROFILES=download\n' >> "$env_tmp"; fi
 mv "$env_tmp" "$INSTALL_DIR/.env"
 
 info "正在拉取镜像并启动服务..."
@@ -124,7 +145,7 @@ docker compose "${COMPOSE_ARGS[@]}" pull
 info "等待所有启用的服务就绪..."
 if ! docker compose "${COMPOSE_ARGS[@]}" up -d --wait --wait-timeout 180; then
   docker compose "${COMPOSE_ARGS[@]}" ps -a >&2 || true
-  err "服务启动失败，请执行 docker compose -f $INSTALL_DIR/compose.prod.yml logs 查看日志。"
+  err "服务启动失败，请执行 docker compose -f $INSTALL_DIR/compose.yml logs 查看日志。"
 fi
 info "安装完成！"
 docker compose "${COMPOSE_ARGS[@]}" ps

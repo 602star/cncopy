@@ -1,0 +1,92 @@
+# 生产 Docker 存储、恢复和 SQLite 容量评估
+
+默认安装目录为 `/opt/cncopy`。生产环境使用 `compose.yml`，旧命令中的 `compose.prod.yml` 是指向它的软链接。安装脚本将启用的下载服务写入 `.env` 的 `COMPOSE_PROFILES`。在安装目录运行 `docker compose ps` 即可查看启用的服务。
+
+## 挂载与权限
+
+| 宿主机目录 | 容器内路径 | Admin | Web | Gateway |
+|---|---|---|---|---|
+| database | /data | 读写 | 读写 | 读写 |
+| uploads | /data/uploads | 读写 | 只读 | 只读 |
+| backups | /data/backups | 读写 | 不挂载 | 不挂载 |
+| content | /app/content | 读写 | 只读 | 不挂载 |
+| runtime | /app/runtime | 读写 | 只读 | 只读 |
+| cache | /var/cache/release-gateway | 不挂载 | 不挂载 | 读写 |
+| logs | /data/audit-archive | 读写 | 不挂载 | 不挂载 |
+| secrets/release_read_token | /run/secrets/release_read_token | 只读 | 不挂载 | 不挂载 |
+
+- `database/` 包括主库、事件缓冲库、SQLite 的 WAL 与共享内存文件，以及启动标记和锁。三个进程都可以修改主库。文件挂载权限不提供数据库表级隔离。请使用同一机器的本地磁盘。
+- 宿主机可看到 `database/uploads`、`database/backups` 等空挂载点。真实数据位于顶层目录。前台和网关以只读空文件系统遮挡备份和归档子路径。不要把敏感文件另存到 `database/`。
+- `backups/full/` 保存通过整站备份流程生成的数据库、站点内容和上传文件。后台单库备份与升级快照位于 `backups/`。CLI 恢复前保存的副本放在 `backups/safety.pre-restore.*`。
+- `logs/` 用于维护任务的审计归档，需运行支持 `AUDIT_ARCHIVE_DIR` 的新版维护程序。运行日志仍由 Docker 的 local 驱动轮转，查看时使用 `docker compose logs --tail 200`。系统日志表随主库备份。
+- 管理员密码、用户名和会话密钥在生产 Web 与 Gateway 的环境中置空。各服务仍从同一 .env 加载其他配置，避免在此文件存放无关凭据。
+- 本地开发编排保留 `data/` 及原有库路径，限制上传、备份与归档子目录，并支持 `CNCOPY_CACHE_DIR`。生产安装使用独立顶层目录。
+
+## 在原服务器迁移
+
+需要本机 Linux Docker Engine、Compose v2 和带 SQLite 的 Python 3.9+。迁移工具读取 Docker 的本地卷挂载点。在仓库根目录使用以下命令，或将同一发行版的工具与新版模板放在安装目录以外的同一目录。先检查再执行，执行时会短暂停止业务服务。
+
+```bash
+sudo python3 deploy/scripts/migrate-storage.py --root /opt/cncopy
+sudo python3 deploy/scripts/migrate-storage.py --root /opt/cncopy --apply
+cd /opt/cncopy
+sudo docker compose ps
+sudo bash tools/check-mounts.sh docker compose
+```
+
+保留原安装的运行中容器、配置与镜像供预检。请先结束升级、下载和独立写库任务。默认要求旧服务健康、当前镜像未被替换、目标目录不存在且有足够空间保存副本。自定义配置有冲突时可使用 `--template /path/to/custom.yml` 指定已同步本机定制项的新版模板。
+
+迁移会停写，使用 SQLite 备份 API 复制并校验主库及各缓冲库，复制运行目录与缓存，按原镜像重新建容器，等待健康检查并核对实际版本。可捕获的复制或启动错误会触发旧编排恢复。原 Docker 命名卷保留，旧库、旧 .env 和旧编排在 `backups/legacy-*/`。这个目录含密钥，勿公开上传。只在确认新版运行正常且已有独立备份后再按保留策略清理。直接恢复旧目录会丢失切换后的写入。
+
+## 备份与搬迁
+
+在安装目录执行。在线备份通过 SQLite 备份 API 读取已提交事务，随后归档并校验站点和上传文件。业务文件与数据库之间没有跨文件系统事务，搬迁时应暂停发布、上传和业务写入。
+
+```bash
+sudo env CNCOPY_INSTALL_DIR="$PWD" python3 tools/snapshot.py backup
+sudo env CNCOPY_INSTALL_DIR="$PWD" python3 tools/snapshot.py verify backups/full/YYYYMMDD-HHMMSS
+```
+
+确认要替换当前数据库、站点和上传文件后，才执行以下恢复命令。恢复时会停止正在运行的 Compose 写入服务，保护副本与原文件需位于同一文件系统。
+
+```bash
+sudo env CNCOPY_INSTALL_DIR="$PWD" python3 tools/snapshot.py restore backups/full/YYYYMMDD-HHMMSS
+```
+
+迁移到新机器还需单独保护并复制 `.env`、`secrets/`、编排文件、`runtime/`（保留软链接）、工具及本机额外挂载，如旧镜像的启动脚本。当前完整备份不包含这些文件，也不包含缓存及未合并的事件队列。需要保留待处理事件时应先排空队列，或停机后完整迁走整个安装目录。不能直接在线复制裸 `cncopy.db`。缓存可以重建。
+
+## 何时评估 PostgreSQL
+
+SQLite WAL 支持并发读写，同一数据库文件一次只能有一个写者。先看**主库提交事务的频率、写锁等待和积压**。广告曝光、下载请求、缓存命中与主库事务数量之间没有固定比例。多个事件可合并成一次提交，一次兑换也可能触发多次写入。
+
+### 测试机结果
+
+4 核 Linux 测试机，SQLite 3.45.1，WAL、synchronous=NORMAL、5 秒忙等待。通过临时库复用当前 `download_events`、`audit_logs` 表和索引定义，预置 10 万条模拟下载记录。90% 事务写单条审计记录，10% 写 20 条下载记录。每档 3 个写入连接跑 30 秒，8 个连接跑 20 秒。测试未执行 HTTP、鉴权、外键校验、实际兑换流程或生产查询，并且受同机负载与文件系统影响。结果用于估算排队拐点，不能作为服务吞吐承诺。
+
+| 目标写事务/秒 | 3 连接写锁等待 P99 | 3 连接含排队 P99 | 8 连接写锁等待 P99 | 8 连接含排队 P99 |
+|---:|---:|---:|---:|---:|
+| 250 | 0.23 ms | 22 ms | 0.24 ms | 6 ms |
+| 500 | 1.36 ms | 32 ms | 1.63 ms | 14 ms |
+| 1,000 | 8.58 ms | 41 ms | 18.64 ms | 55 ms |
+| 1,500 | 18.93 ms | 145 ms | 34.02 ms | 201 ms |
+| 2,000 | 8.30 ms | 1,110 ms | 53.91 ms | 702 ms |
+
+含排队延迟从计划发起时间算到事务提交，包含线程调度和前序请求积压。两轮均未出现锁超时，最高档仍出现明显排队。脚本只读取源库表结构，在同一安装目录创建临时库并在结束后删除。高负载测试会占用 CPU 与磁盘，建议在同规格测试机复测。
+
+```bash
+python3 tools/sqlite-capacity.py database/cncopy.db --writers 3 --seconds 30 --rates 250 500 1000 1500 2000
+python3 tools/sqlite-capacity.py database/cncopy.db --writers 8 --seconds 20 --rates 250 500 1000 1500 2000
+```
+
+### 本项目建议的决策线
+
+以下是本机试验得到的规划建议，不是数据库硬上限。以连续 15 分钟的忙时窗口和真实业务延迟目标复核。实际写入中需区分主库、事件缓冲库及网关缓存库。
+
+1. 主库持续低于 500 笔写事务/秒，关键操作满足延迟要求且没有持续积压时，优先保留 SQLite。
+2. 接近 500 笔/秒或写锁等待 P99 超过 10 ms 时，记录真实事务分布、慢查询、锁等待、队列最老事件年龄与合并速度。先减少长写事务、批量写入、错开维护任务。用真实流量模型回放两倍峰值，同时验证备份恢复耗时。
+3. 持续接近 1,000 笔/秒时开始 PostgreSQL 兼容验证。若优化后写锁等待 P99 仍超过 20 ms、排队 P99 超过 100 ms 且影响业务，或出现持续锁超时、事件无法排空，优先迁移。无需等到 1,500 笔/秒才开始。
+4. 一旦需要多台服务器同时写主库、主从故障切换、按时间点恢复，提前规划 PostgreSQL。数据量增加时，以备份、恢复与查询耗时是否超出目标判断，无需设置固定的 GB、站点数或日活阈值。
+
+评估范围包括 Node 端 Drizzle 和 better-sqlite3、Go 网关 SQL、事务与幂等语义、历史数据校验和备份恢复工具。网关本地缓存仍可保留 SQLite。更换连接字符串无法单独完成迁移。
+
+参考 [SQLite WAL 并发模型](https://sqlite.org/wal.html)、[SQLite 官方选型建议](https://www.sqlite.org/whentouse.html) 和 [PostgreSQL 并发控制](https://www.postgresql.org/docs/current/mvcc-intro.html)。

@@ -15,12 +15,27 @@ from datetime import datetime
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parent.parent.parent
 DB = "cncopy.db"
 CONTENT = "content-sites.tar.gz"
 UPLOADS = "uploads.tar"
 MANIFEST = "manifest.json"
 STAMP = "%Y%m%d-%H%M%S"
+
+
+def configure_installation():
+    """Use the production host paths together, never mix them with a development .env."""
+    raw = os.getenv("CNCOPY_INSTALL_DIR")
+    if not raw:
+        return
+    base = Path(raw).resolve(strict=True)
+    if not (base / "compose.yml").is_file() or not (base / "database/cncopy.db").is_file():
+        raise ValueError("Expected a migrated Docker installation")
+    os.environ.update(DATABASE_URL=str(base / "database/cncopy.db"),
+                      CONTENT_SITES_DIR=str(base / "content/sites"),
+                      UPLOAD_ROOT=str(base / "uploads"),
+                      BACKUP_DIR=str(base / "backups/full"),
+                      COMPOSE_FILE=str(base / "compose.yml"))
 
 
 def location(name, default):
@@ -252,9 +267,12 @@ def stopped_writers():
         subprocess.run(compose + ["start", *writers], check=True)
 
 
-def install(staged, database=None):
+def install(staged, database=None, private_root=None):
     # All staged items are siblings of their destinations, including across mounts.
     suffix = ".pre-restore." + datetime.now().strftime(STAMP) + "-" + uuid4().hex[:8]
+    if private_root:
+        private_root = private_root / ("safety" + suffix)
+        private_root.mkdir(mode=0o700, parents=True)
     saved, installed = [], []
     try:
         for target, new in staged.items():
@@ -263,6 +281,9 @@ def install(staged, database=None):
                 # Keep SQLite's safety copy and its WAL under the same basename.
                 if new is None and database:
                     old = Path(str(database) + suffix + str(target)[len(str(database)):])
+                if private_root:
+                    # Keep replaced databases/queues outside the shared database mount.
+                    old = private_root / old.name
                 target.rename(old)
                 saved.append((old, target))
                 print(f"[restore] safety copy: {old}")
@@ -330,7 +351,10 @@ def restore(paths, source, rehearsal=False):
                             and re.fullmatch(r"\.(?:web-(?:ad|download)|gateway-[a-f0-9]{16})\.db(?:-(?:wal|shm|journal))?",
                                              item.name[len(db.name):])):
                         staged[item] = None
-                install(staged, paths[DB])
+                private = None
+                if os.getenv("CNCOPY_INSTALL_DIR"):
+                    private = location("BACKUP_DIR", "backups").parent
+                install(staged, paths[DB], private)
     print("[restore] done")
 
 
@@ -410,6 +434,7 @@ def restore_control(paths, source, ip_hash=None):
 
 if __name__ == "__main__":
     try:
+        configure_installation()
         if sys.argv[1:] == ["backup"]:
             backup(targets())
         elif len(sys.argv) == 3 and sys.argv[1] == "scheduled":

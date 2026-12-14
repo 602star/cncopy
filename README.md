@@ -144,7 +144,11 @@ bash deploy/scripts/stop-services.sh     # 停止
 
 详见 [`deploy/systemd/README.md`](deploy/systemd/README.md)。
 
-### Docker 部署
+### Docker 生产安装
+
+Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.prod.yml](deploy/docker-compose/compose.prod.yml)。已运行的旧布局请先阅读[存储迁移、备份与 PostgreSQL 容量评估](docs/DOCKER_STORAGE.md)，不要直接替换 Compose 或重新初始化数据库。
+
+### 本地 Docker 构建与开发
 
 ```bash
 # 核心服务 (migrate + web + admin + maintenance)
@@ -207,4 +211,4 @@ v0.0.2 的 Docker 镜像已内置联合验收及恢复控制程序。使用旧�
 
 - 启动约 35 秒后，Admin 联合检查各服务实际启动目录、版本元数据摘要、重启代次及健康接口。连续两次通过才标记完成，约 120 秒仍未通过会标记失败。验收超时不会强制覆盖数据或切回旧代码。
 - 手动回滚会核对目标版本所有迁移的时间戳和 SQL 摘要、实际表和索引定义、SQLite 完整性与外键。默认保留数据库，检查不通过时禁止保留当前库回滚。启动崩溃时自动切回旧版也受兼容性检查保护。
-- 仅可选择与该安装目录关联且摘要和结构验证通过的升级前快照。管理员再次确认后，服务停止读写，系统先在 `data/backups/pre-restore-*.db` 保存保护快照，再恢复 SQLite。快照之后的数据库写入将丢失，上传文件、站点文件和环境配置不会一起回退。恢复操作仅适用于本机单实例 SQLite，操作前应先停止其他独立写入程序。
+- 仅可选择与该安装目录关联且摘要和结构验证通过的升级前快照。管理员再次确认后，服务停止读写，系统先在容器内 `/data/backups/pre-restore-*.db` 保存保护快照，再恢复 SQLite。快照之后的数据库写入将丢失，上传文件、站点文件和环境配置不会一起回退。恢复操作仅适用于本机单实例 SQLite，操作前应先停止其他独立写入程序。

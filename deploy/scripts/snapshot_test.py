@@ -75,6 +75,31 @@ class SnapshotTest(unittest.TestCase):
             self.assertEqual(saved.read_text(), "pending")
         self.assertEqual(other.read_text(), "keep")
 
+    def test_compose_install_paths_and_private_restore(self):
+        base = self.db.parent
+        (base / "compose.yml").touch()
+        (base / "database").mkdir()
+        db = base / "database/cncopy.db"
+        self.conn.close()
+        self.db.rename(db)
+        writer = sqlite3.connect(db)
+        writer.execute("SELECT count(*) FROM release_assets")
+        (base / "content").mkdir()
+        (base / "sites").rename(base / "content/sites")
+        self.env["CNCOPY_INSTALL_DIR"] = str(base)
+        self.script("backup")
+        writer.close()
+        snap = next(p for p in (base / "backups/full").iterdir() if p.is_dir())
+        queue = db.with_name("cncopy.db.web-ad.db")
+        queue.write_text("old")
+        self.upload.write_text("changed")
+        self.script("restore", snap)
+        self.assertEqual(self.upload.read_text(), "demo")
+        self.assertFalse(list(db.parent.glob("*.pre-restore.*")))
+        safety, = (base / "backups").glob("safety.pre-restore.*")
+        saved, = safety.glob("*.web-ad.db")
+        self.assertEqual(saved.read_text(), "old")
+
     def test_legacy_admin_images_join_uploads(self):
         root = self.db.parent
         old = root / "apps/admin/data/uploads/content-images" / ("a" * 36 + ".png")

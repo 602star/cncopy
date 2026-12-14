@@ -46,3 +46,9 @@ docs/V1_IMPLEMENTATION_PLAN.md
 **/update-private-key.pem
 **/secrets
 dist-release
+
+# Production bind mounts (root only, keep deploy/runtime)
+/database/
+/uploads/
+/runtime/
+/logs/

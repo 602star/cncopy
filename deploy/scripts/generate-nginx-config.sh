@@ -24,6 +24,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 OUT_DIR="$REPO_ROOT/deploy/nginx/generated"
 TEMPLATE_DIR="$REPO_ROOT/deploy/nginx"
 DB_FILE="$REPO_ROOT/data/cncopy.db"
+if [ -f "$REPO_ROOT/database/cncopy.db" ]; then DB_FILE="$REPO_ROOT/database/cncopy.db"; fi
 
 # ---- 加载 .env ----
 if [ -f "$REPO_ROOT/.env" ]; then

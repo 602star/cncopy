@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 images="${1:?Expected the project name of the local compose build}"
 fixture="$(mktemp -d)"
 cd "$fixture"
-mkdir data content secrets
+mkdir -p database uploads backups/full runtime cache logs content/sites secrets
 touch secrets/release_read_token
 cp "$root/deploy/docker-compose/compose.prod.yml" .
 cat > .env <<'ENV'
@@ -42,6 +42,7 @@ boot() {
   done
 }
 boot
+bash "$root/deploy/scripts/check-mounts.sh" "${compose[@]}"
 "${compose[@]}" exec -T admin node -e '
   const fs = require("node:fs");
   const key = require("node:crypto").createPublicKey(fs.readFileSync(process.env.UPDATE_PUBLIC_KEY_FILE));

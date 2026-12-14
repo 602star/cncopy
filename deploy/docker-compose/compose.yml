@@ -17,6 +17,13 @@ x-logging: &default-logging
     max-size: "20m"
     max-file: "5"
 
+# Development keeps the existing data/ tree. Mask backup and archive subtrees
+# and overlay the upload directory read-only for non-admin processes.
+x-restricted: &restricted
+  - /data/backups:ro,noexec,nosuid,nodev,mode=000,size=4096
+  - /data/full-backups:ro,noexec,nosuid,nodev,mode=000,size=4096
+  - /data/audit-archive:ro,noexec,nosuid,nodev,mode=000,size=4096
+
 services:
   admin:
     logging: *default-logging
@@ -54,6 +61,7 @@ services:
       start_period: 10s
 
   web:
+    tmpfs: *restricted
     logging: *default-logging
     build:
       context: ../..
@@ -70,6 +78,7 @@ services:
     user: "0:0"
     volumes:
       - ${CNCOPY_DATA_DIR:-../../data}:/data
+      - ${CNCOPY_DATA_DIR:-../../data}/uploads:/data/uploads:ro
       - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content:ro
     ports:
       - "3000:3000"
@@ -78,6 +87,7 @@ services:
         condition: service_healthy
 
   gateway:
+    tmpfs: *restricted
     logging: *default-logging
     build:
       context: ../..
@@ -103,7 +113,8 @@ services:
       GEOIP_ASN_DB: /data/GeoLite2-ASN.mmdb
     volumes:
       - ${CNCOPY_DATA_DIR:-../../data}:/data
-      - gateway-cache:/var/cache/release-gateway
+      - ${CNCOPY_DATA_DIR:-../../data}/uploads:/data/uploads:ro
+      - ${CNCOPY_CACHE_DIR:-../../cache}:/var/cache/release-gateway
     ports:
       - "8080:8080"
     depends_on:
@@ -149,6 +160,3 @@ services:
     depends_on:
       admin:
         condition: service_healthy
-
-volumes:
-  gateway-cache:

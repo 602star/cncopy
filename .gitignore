@@ -82,3 +82,9 @@ coverage/
 # === Agent workspace (not project source) ===
 .opensquilla/
 memory/
+
+# Production bind mounts (root only, keep deploy/runtime)
+/database/
+/uploads/
+/runtime/
+/logs/
