@@ -16,6 +16,7 @@ export GATEWAY_DATABASE_URL="${DATABASE_URL:-file:./data/cncopy.db}"
 export TICKET_SIGNING_SECRET="smoke-ticket-secret"
 export CACHE_ROOT="/tmp/gateway-cache"
 export CACHE_META_DB="/tmp/gateway-cache/cache.db"
+export ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
 export ADMIN_PASSWORD="${ADMIN_PASSWORD:-smoke-pass}"
 export SESSION_SECRET="${SESSION_SECRET:-smoke-secret}"
 
@@ -49,9 +50,10 @@ wait_for() {
 }
 
 expect_code() {
-  local url="$1" want="$2" name="$3" extra=("${@:4}")
+  local url="$1" want="$2" name="$3"
+  shift 3
   local code
-  code=$(curl -s -o /dev/null -w "%{http_code}" "${extra[@]}" "$url")
+  code=$(curl -s -o /dev/null -w "%{http_code}" "$@" "$url")
   if [ "$code" != "$want" ]; then
     echo "FAIL: $name expected $want got $code"
     return 1
@@ -72,11 +74,14 @@ expect_code "$BASE:$WEB_PORT/api/site" 200 "known-host-resolve" -H "Host: demo.e
 expect_code "$BASE:$WEB_PORT/api/site" 404 "unknown-host-no-fallback" -H "Host: unknown.example.com"
 
 # --- 后台鉴权:错误密码 401、正确密码 200、读/写需带会话 ---
+login_payload() {
+  node -e 'process.stdout.write(JSON.stringify({username:process.env.ADMIN_USERNAME,password:process.env.ADMIN_PASSWORD}))'
+}
 expect_code "$BASE:$ADMIN_PORT/api/auth/login" 401 "login-wrong-password" \
-  -X POST -H 'content-type: application/json' -d '{"password":"wrong"}'
+  -X POST -H 'content-type: application/json' -d "$(ADMIN_PASSWORD=wrong login_payload)"
 expect_code "$BASE:$ADMIN_PORT/api/auth/login" 200 "login-correct" \
   -c /tmp/cookies.txt -X POST -H 'content-type: application/json' \
-  -d "{\"password\":\"$ADMIN_PASSWORD\"}"
+  -d "$(login_payload)"
 
 # 未带会话访问列表应 401(后台不得匿名)。
 expect_code "$BASE:$ADMIN_PORT/api/projects" 401 "projects-unauth"
