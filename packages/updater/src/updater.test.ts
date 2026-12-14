@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
@@ -45,7 +46,8 @@ function makeFakeReleaseTarGz(dir: string, version: string): string {
   mkdirSync(path.join(stage, 'gateway'), { recursive: true });
   writeFileSync(path.join(stage, 'admin', 'apps', 'admin', 'server.js'), '// admin');
   writeFileSync(path.join(stage, 'web', 'apps', 'web', 'server.js'), '// web');
-  writeFileSync(path.join(stage, 'gateway', 'gateway'), 'binary');
+  writeFileSync(path.join(stage, 'gateway', 'gateway'), 'binary', { mode: 0o755 });
+  writeFileSync(path.join(stage, 'admin', 'apps', 'admin', 'run-migrate.mjs'), '');
   writeFileSync(
     path.join(stage, 'meta.json'),
     JSON.stringify({ version, commit: `commit-${version}`, builtAt: new Date().toISOString() }),
@@ -139,14 +141,17 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
       const remoteDir = path.join(root, 'remote');
       mkdirSync(remoteDir, { recursive: true });
 
-      // Seed current v1.0.0
-      const v1Dir = path.join(runtimeDir, 'releases', 'v1.0.0');
-      mkdirSync(path.join(v1Dir, 'admin', 'apps', 'admin'), { recursive: true });
-      mkdirSync(path.join(v1Dir, 'web', 'apps', 'web'), { recursive: true });
-      writeFileSync(path.join(v1Dir, 'admin', 'apps', 'admin', 'server.js'), '');
-      writeFileSync(path.join(v1Dir, 'web', 'apps', 'web', 'server.js'), '');
-      writeFileSync(path.join(v1Dir, 'meta.json'), JSON.stringify({ version: '1.0.0' }));
-      atomicSwitchCurrent(runtimeDir, 'v1.0.0');
+      // Use the exact image initializer, including a first install with no gateway profile.
+      const init = path.join(root, 'init-runtime.mjs');
+      copyFileSync(fileURLToPath(new URL('../../../deploy/runtime/init-runtime.mjs', import.meta.url)), init);
+      const bootstrap = path.join(root, 'bootstrap');
+      mkdirSync(bootstrap);
+      execFileSync('tar', ['-xzf', makeFakeReleaseTarGz(root, '1.0.0'), '-C', bootstrap]);
+      const boot = (version: string, commit: string) => execFileSync(process.execPath, [init], {
+        env: { ...process.env, APP_RUNTIME_DIR: runtimeDir, APP_VERSION: version, APP_COMMIT: commit },
+      });
+      boot('1.0.0', 'abc123');
+      assert.ok(existsSync(path.join(runtimeDir, 'current', 'gateway', 'gateway')));
 
       const { publicPem, privatePem } = makeKeypair();
       const tarPath = makeFakeReleaseTarGz(remoteDir, '1.2.0');
@@ -221,11 +226,21 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
       assert.equal(readlinkSync(path.join(runtimeDir, 'previous')), 'releases/v1.0.0');
       assert.ok(existsSync(path.join(runtimeDir, 'releases', 'v1.2.0', 'gateway', 'gateway')));
 
+      boot('1.0.0', 'abc123');
+      assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.2.0');
+
       // Rollback to v1.0.0
       const rb = await updater.startRollback('1.0.0');
       assert.equal(rb.status, 'restarting');
       assert.equal(restarted, 2);
+      boot('1.0.0', 'abc123');
       assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v1.0.0');
+      boot('2.0.0', 'new');
+      assert.equal(updater.getStatus().currentVersion, '2.0.0');
+      assert.equal(readlinkSync(path.join(runtimeDir, 'current')), 'releases/v2.0.0');
+      boot('2.0.0', 'rebuild');
+      assert.equal(updater.listVersions().find((v) => v.isCurrent)?.commit, 'rebuild');
+      assert.equal(updater.getStatus().generation, 4);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

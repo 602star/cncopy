@@ -21,6 +21,11 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
+.keys/
+**/update-private-key.pem
+secrets/
+dist-release/
+deploy/nginx/generated/
 *.local
 
 # === Sync lock ===
@@ -34,9 +39,9 @@ cache/
 Thumbs.db
 
 # === SQLite (local dev data layer) ===
-# data/ 下默认全部忽略(运行时数据库/审计归档/上传);仅放行 MaxMind GeoLite2 数据文件。
+# data/ 下默认全部忽略(运行时数据库/审计归档/上传);包括本地安装的 MaxMind GeoLite2 数据文件。
 data/*
-!data/*.mmdb
+*.mmdb
 *.db
 *.db-shm
 *.db-wal

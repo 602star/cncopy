@@ -126,15 +126,15 @@ else
 fi
 
 # CSP 模板
-CSP="default-src 'self'; img-src 'self' https: data:; script-src 'self' 'unsafe-inline'"
+CSP="default-src 'self'; img-src 'self' https: data:; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com"
 if [ -n "$UMAMI_ORIGIN" ]; then
   CSP="${CSP} ${UMAMI_ORIGIN}"
 fi
-CSP="${CSP}; connect-src 'self'"
+CSP="${CSP}; connect-src 'self' https://challenges.cloudflare.com"
 if [ -n "$UMAMI_ORIGIN" ]; then
   CSP="${CSP} ${UMAMI_ORIGIN}"
 fi
-CSP="${CSP}; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+CSP="${CSP}; frame-src 'self' https://challenges.cloudflare.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 
 cat > "$OUT_DIR/security-headers.conf" << EOF
 # 自动生成于 $(date -u +"%Y-%m-%dT%H:%M:%SZ")

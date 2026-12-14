@@ -30,6 +30,7 @@ services:
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
       APP_RUNTIME_DIR: /app/runtime
+      CARD_SIGNING_SECRET: ""
       RELEASE_TOKEN_FILE: /run/secrets/release_read_token
       UPDATE_PUBLIC_KEY_FILE: /app/update-public-key.pem
       MAINTENANCE_INTERVAL_MS: ${MAINTENANCE_INTERVAL_MS:-300000}
@@ -108,6 +109,8 @@ services:
       - path: .env
         required: true
     environment:
+      CARD_SIGNING_SECRET: ""
+      CARD_DERIVATION_SECRET: ""
       GATEWAY_PORT: "8080"
       GATEWAY_DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
@@ -128,7 +131,7 @@ services:
       admin:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 6

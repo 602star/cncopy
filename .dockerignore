@@ -41,3 +41,8 @@ content/sites/e2e-bundle-*
 README.md
 docs/AI_DEVELOPMENT_SPEC.md
 docs/V1_IMPLEMENTATION_PLAN.md
+
+.keys
+**/update-private-key.pem
+**/secrets
+dist-release

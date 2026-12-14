@@ -93,8 +93,7 @@ services:
       # 共享 core profile 的 SQLite 控制库(repo 只读 _query_only=1 + 事件连接读写)。
       GATEWAY_DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
-      # 本地开发默认值;生产必须替换为强随机值(与 web 共用同一签名密钥)。
-      TICKET_SIGNING_SECRET: dev-ticket-signing-secret
+      # 与 web/admin 共用根目录 .env 中的 TICKET_SIGNING_SECRET。
       TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
       CACHE_ROOT: /var/cache/release-gateway
       CACHE_META_DB: /var/cache/release-gateway/cache.db

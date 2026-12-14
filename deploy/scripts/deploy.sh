@@ -125,23 +125,8 @@ fi
 
 # ---- Seed 数据 ----
 if [ "$SKIP_SEED" = false ]; then
-  if [ ! -f data/cncopy.db ]; then
-    error "Database not found after migration. Check DATABASE_URL."
-  fi
-  # 检查是否已有数据
-  SEEDED=$(node -e "
-    const Database = require('better-sqlite3');
-    const db = new Database('data/cncopy.db', { readonly: true });
-    const row = db.prepare('SELECT COUNT(*) as c FROM projects').get();
-    console.log(row.c);
-    db.close();
-  " 2>/dev/null || echo "0")
-  if [ "${SEEDED:-0}" -eq 0 ]; then
-    info "Seeding demo data..."
-    pnpm --filter @cncopy/db seed
-  else
-    info "Database already has data (${SEEDED} projects), skipping seed."
-  fi
+  # 与 migrate/seed 使用相同的数据库路径与依赖。读取失败直接中止。
+  pnpm --filter @cncopy/db seed --if-empty
 fi
 
 # ---- 安装 systemd 服务 ----

@@ -26,6 +26,17 @@ COPY scripts/run-migrate.mjs ./scripts/run-migrate.mjs
 RUN pnpm --filter @cncopy/admin build \
   && node scripts/prepare-standalone.mjs admin
 
+# Admin initializes a complete rollback target, including the optional gateway.
+FROM build AS web-build
+RUN pnpm --filter @cncopy/web build && node scripts/prepare-standalone.mjs web
+
+FROM golang:1.26-alpine AS gateway-build
+WORKDIR /src
+COPY apps/download-gateway/go.mod apps/download-gateway/go.sum ./
+RUN go mod download
+COPY apps/download-gateway/ ./
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gateway ./cmd/gateway
+
 # --- runner: standalone output ---
 FROM node:24-alpine AS runner
 WORKDIR /app
@@ -36,15 +47,18 @@ ENV APP_VERSION=${APP_VERSION}
 ENV APP_COMMIT=${APP_COMMIT}
 ENV DATABASE_URL=file:/data/cncopy.db
 ENV UPLOAD_ROOT=/data/uploads
-RUN apk add --no-cache python3 \
+RUN apk add --no-cache python3 tar \
   && addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
 COPY --from=build /app/apps/admin/.next/standalone /app/bootstrap/admin
 COPY --from=build /app/content /app/content
 COPY deploy/runtime/bootstrap-entrypoint.sh /app/bootstrap-entrypoint.sh
-COPY deploy/runtime/update-public-key.pem* /app/
+COPY --from=web-build /app/apps/web/.next/standalone /app/bootstrap/web
+COPY --from=gateway-build /out/gateway /app/bootstrap/gateway/gateway
+COPY deploy/runtime/update-public-key.pem deploy/runtime/init-runtime.mjs /app/
 RUN chmod +x /app/bootstrap-entrypoint.sh \
-  && rm -rf /app/bootstrap/admin/content \
+  && rm -rf /app/bootstrap/web/content /app/bootstrap/admin/content \
+  && ln -s /app/content /app/bootstrap/web/content \
   && ln -s /app/content /app/bootstrap/admin/content \
   && mkdir -p /data/uploads \
   && chown -R nextjs:nodejs /data /app/content /app/bootstrap

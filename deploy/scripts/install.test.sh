@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Exercise the interactive installer with disposable credentials and no registry access.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+export CNCOPY_INSTALL_DIR="$fixture/install"
+export PATH="$fixture:$PATH"
+cat > "$fixture/id" <<'SH'
+#!/bin/sh
+echo 0
+SH
+cat > "$fixture/docker" <<'SH'
+#!/bin/sh
+if [ "$1" = login ]; then cat >/dev/null; exit 0; fi
+echo "$*" >> "$CNCOPY_INSTALL_DIR/docker.log"
+case "$*" in
+  *'up -d --wait --wait-timeout '*) exit "${WAIT_RESULT:-0}" ;;
+esac
+SH
+chmod +x "$fixture/id" "$fixture/docker"
+mkdir "$CNCOPY_INSTALL_DIR"
+install_fixture() {
+  printf 'test/cncopy\nreader\ntest-token\nread-only\n1.0.0\n%s\n' "$1" |
+    bash "$root/deploy/scripts/install.sh" > "$fixture/log" 2>&1
+}
+install_fixture n
+envfile="$CNCOPY_INSTALL_DIR/.env"
+grep -q 'up -d --wait --wait-timeout' "$CNCOPY_INSTALL_DIR/docker.log"
+! grep -q -- '--profile download' "$CNCOPY_INSTALL_DIR/docker.log" || exit 1
+grep -Eq '^CARD_DERIVATION_SECRET=[a-f0-9]{64}$' "$envfile"
+grep -Eq '^CARD_SIGNING_SECRET=[a-f0-9]{64}$' "$envfile"
+test "$(grep '^CARD_' "$envfile" | cut -d= -f2 | sort -u | wc -l)" -eq 2
+cp "$envfile" "$fixture/before"
+install_fixture y
+cmp "$fixture/before" "$envfile"
+grep -q -- '--profile download up -d --wait' "$CNCOPY_INSTALL_DIR/docker.log"
+grep -v '^CARD_SIGNING_SECRET=' "$fixture/before" > "$envfile"
+if WAIT_RESULT=1 install_fixture y; then echo 'Unhealthy installation returned success'; exit 1; fi
+if grep -q '安装完成' "$fixture/log"; then exit 1; fi
+grep -Eq '^CARD_SIGNING_SECRET=[a-f0-9]{64}$' "$envfile"
+test "$(grep '^CARD_DERIVATION_SECRET=' "$envfile")" = "$(grep '^CARD_DERIVATION_SECRET=' "$fixture/before")"
+
+mkdir -p "$fixture/deploy/scripts" "$fixture/data"
+cp "$root/deploy/scripts/generate-nginx-config.sh" "$fixture/deploy/scripts/"
+UMAMI_HOST=stats.example.com bash "$fixture/deploy/scripts/generate-nginx-config.sh" >/dev/null
+for file in "$root/deploy/nginx/security-headers.conf" "$fixture/deploy/nginx/generated/security-headers.conf"; do
+  for directive in script-src frame-src connect-src; do
+    grep -Eq "$directive [^;]*https://challenges[.]cloudflare[.]com" "$file"
+  done
+done
+echo 'Installer secrets, health gate and Turnstile CSP passed.'

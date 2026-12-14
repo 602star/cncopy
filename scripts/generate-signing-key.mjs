@@ -1,6 +1,6 @@
 import console from 'node:console';
 import crypto from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -26,8 +26,9 @@ const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const pubPath = path.join(outDir, 'update-public-key.pem');
 const privPath = path.join(outDir, 'update-private-key.pem');
 
-writeFileSync(pubPath, pubPem, { mode: 0o644 });
-writeFileSync(privPath, privPem, { mode: 0o600 });
+if (existsSync(privPath) || existsSync(pubPath)) throw new Error('Refusing to overwrite signing keys');
+writeFileSync(privPath, privPem, { mode: 0o600, flag: 'wx' });
+writeFileSync(pubPath, pubPem, { mode: 0o644, flag: 'wx' });
 
 console.log(`Generated Ed25519 keypair in ${outDir}:`);
 console.log(`  Public key  (safe for image/repo): ${pubPath}`);

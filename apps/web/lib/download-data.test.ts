@@ -138,7 +138,7 @@ it('真实 SQLite 能接收两类各 5000 条突发事件，归因和时间保�
     referrer: 'https://demo.test/guide',
     created_at: Math.floor(timestamp / 1000),
   });
-});
+}, 30_000); // 1 万条 SQLite 写入在启用 V8 覆盖率时可能超过默认 5 秒。
 
 vi.mock('./site-context', () => ({
   resolvePrimarySiteForRoute: async () => ({ id: 1, projectId: 1 }),

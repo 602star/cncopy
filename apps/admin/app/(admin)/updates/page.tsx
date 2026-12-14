@@ -147,7 +147,7 @@ export default function SystemUpdatesPage() {
     }
   }
 
-  async function handleRollback(targetVersion: string) {
+  async function handleRollback(targetVersion: string, dirName: string) {
     const confirmed = window.confirm(
       `确认回滚到历史版本 v${targetVersion} 吗？\n若新版本曾升级数据库结构，请确认其向前兼容或提前准备快照恢复。`,
     );
@@ -158,7 +158,7 @@ export default function SystemUpdatesPage() {
       const res = await fetch('/api/updates/rollback', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ version: targetVersion }),
+        body: JSON.stringify({ version: dirName }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -381,7 +381,7 @@ export default function SystemUpdatesPage() {
                       {!item.isCurrent && (
                         <button
                           type="button"
-                          onClick={() => void handleRollback(item.version)}
+                          onClick={() => void handleRollback(item.version, item.dirName)}
                           disabled={isBusy}
                           className="rounded border border-[var(--color-border)] px-2.5 py-1 text-xs font-medium text-[var(--color-foreground)] hover:bg-[var(--color-border)] disabled:opacity-50"
                         >

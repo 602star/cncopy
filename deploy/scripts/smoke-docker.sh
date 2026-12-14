@@ -56,3 +56,4 @@ done
 test "$("${compose[@]}" exec -T gateway cat "/data/uploads/$upload_relative")" = 'docker-upload-smoke'
 curl -fsS -H 'Host: demo.example.cn' http://localhost:3000/ | grep -F 'Docker shared content smoke' >/dev/null
 echo 'Docker smoke passed: images, migrations, login, static assets, shared uploads/content and recreation.'
+bash deploy/scripts/smoke-runtime.sh "cncopy-smoke-$$"

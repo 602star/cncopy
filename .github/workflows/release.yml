@@ -63,7 +63,18 @@ jobs:
             go build -trimpath -ldflags="-s -w" -o bin/gateway ./cmd/gateway
 
       # 关键：在 node:24-alpine 容器内构建与打包，确保 better-sqlite3 原生模块匹配运行容器的 musl libc
-      - name: Build standalone apps & pack archive inside node:24-alpine
+      - name: Build standalone apps inside node:24-alpine
+        run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace node:24-alpine sh -eu -c '
+              corepack enable
+              pnpm install --frozen-lockfile
+              pnpm --filter @cncopy/web build
+              pnpm --filter @cncopy/admin build
+              node scripts/prepare-standalone.mjs web
+              node scripts/prepare-standalone.mjs admin
+            '
+
+      - name: Sign and verify release against the Admin image public key
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           RELEASE_VERSION: ${{ steps.ver.outputs.version }}
@@ -80,13 +91,7 @@ jobs:
             -e RELEASE_PLATFORM \
             -e GITHUB_SHA \
             node:24-alpine sh -eu -c '
-              corepack enable
-              pnpm install --frozen-lockfile
-              pnpm --filter @cncopy/web build
-              pnpm --filter @cncopy/admin build
-              node scripts/prepare-standalone.mjs web
-              node scripts/prepare-standalone.mjs admin
-              node scripts/pack-release.mjs \
+              node scripts/pack-release.mjs --require-signature \
                 --version "$RELEASE_VERSION" \
                 --platform "$RELEASE_PLATFORM" \
                 --channel "$RELEASE_CHANNEL" \

@@ -383,6 +383,12 @@ export class SystemUpdater {
           throw new Error('Release package missing required admin or web standalone server.js');
         }
 
+        if (existsSync(path.join(this.cfg.runtimeDir, 'image-id'))) {
+          for (const entry of ['gateway/gateway', 'meta.json', 'admin/apps/admin/run-migrate.mjs']) {
+            if (!existsSync(path.join(stageDir, entry))) throw new Error(`Release package missing ${entry}`);
+          }
+        }
+
         // 若目标版本目录已存在（例如 allowSameVersion 重装当前版本），使用独立后缀目录避免原地删除正在运行的 current 目录
         let releaseDirName = `v${resolvedVersion}`;
         let finalReleaseDir = path.join(this.cfg.runtimeDir, 'releases', releaseDirName);
@@ -486,11 +492,13 @@ export class SystemUpdater {
   async startRollback(targetVersion: string): Promise<UpdateTaskState> {
     const clean = normalizeVersion(targetVersion);
     const installed = this.listVersions();
-    const target = installed.find((v) => v.version === clean || v.dirName === targetVersion);
+    const target = installed.find((v) => v.dirName === targetVersion)
+      ?? installed.find((v) => v.version === clean && v.isPrevious)
+      ?? installed.find((v) => v.version === clean);
     if (!target) {
       throw new Error(`Installed release not found: ${targetVersion}`);
     }
-    if (!target.hasAdmin || !target.hasWeb) {
+    if (!target.hasAdmin || !target.hasWeb || (!target.hasGateway && existsSync(path.join(this.cfg.runtimeDir, 'image-id')))) {
       throw new Error(`Target release ${target.dirName} is incomplete and cannot be rolled back`);
     }
 

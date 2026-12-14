@@ -1,7 +1,8 @@
 import 'dotenv/config';
 import { z } from 'zod';
 import { AdSlotFormat, AdSlotKey, HostType, ProjectStatus, SiteStatus } from '@cncopy/shared';
-import { createDb, createPool } from '../src/client';
+import Database from 'better-sqlite3';
+import { createDb, createPool, resolveDbFile } from '../src/client';
 import { adSlots, projects, siteHosts, sites, settings } from '../src/schema';
 import { DEFAULT_SETTINGS } from '../src/settings';
 
@@ -213,6 +214,18 @@ async function main(): Promise<void> {
   );
   const demo = TENANTS[0];
   if (demo) demo.hosts.push(...devHosts);
+
+  if (process.argv.includes('--if-empty')) {
+    const probe = new Database(resolveDbFile(), { readonly: true, fileMustExist: true });
+    try {
+      if (probe.prepare('SELECT 1 FROM projects LIMIT 1').get()) {
+        console.log('Database already contains projects, skipping demo seed.');
+        return;
+      }
+    } finally {
+      probe.close();
+    }
+  }
 
   const pool = createPool();
   const db = createDb(pool);

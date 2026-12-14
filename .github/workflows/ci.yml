@@ -50,6 +50,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: bash deploy/scripts/install.test.sh
       - name: Build images and verify shared data, content and uploads
         run: bash deploy/scripts/smoke-docker.sh
 

@@ -4,7 +4,7 @@
 # 职责：
 # 1. 若未挂载 APP_RUNTIME_DIR，直接从镜像内置 /app/bootstrap 启动（兼容本地开发 compose.yml）。
 # 2. 若挂载了持久化 APP_RUNTIME_DIR（如 /app/runtime）：
-#    - 首次启动（current 不存在）时，由 admin 自动把 /app/bootstrap 初始化到 releases/v<APP_VERSION> 并建立 current；
+#    - 首次安装或镜像版本、提交变更时，admin 原子切换完整三服务快照；
 #    - 每次启动从 /app/runtime/current/<service> 运行，确保容器重建后仍保留 Web 安装的版本；
 #    - admin 启动前自动执行 run-migrate.mjs；
 #    - admin 具备启动失败自动回滚保护：若新版本 30 秒内连续崩溃 >= 3 次，自动切回 previous；
@@ -59,38 +59,15 @@ CURRENT_LINK="$RUNTIME_DIR/current"
 PREVIOUS_LINK="$RUNTIME_DIR/previous"
 
 if [ "$SERVICE" = "admin" ]; then
-  mkdir -p "$RUNTIME_DIR/releases" "$RUNTIME_DIR/tmp"
-  if [ ! -e "$CURRENT_LINK" ]; then
-    INIT_DIR="$RUNTIME_DIR/releases/v${BOOTSTRAP_VERSION}"
-    echo "[entrypoint] Initializing runtime volume with bootstrap v${BOOTSTRAP_VERSION}..."
-    mkdir -p "$INIT_DIR/admin"
-    cp -a "$BOOTSTRAP_DIR/admin/." "$INIT_DIR/admin/"
-    printf '{"version":"%s","commit":"%s","builtAt":"%s"}\n' \
-      "$BOOTSTRAP_VERSION" "${APP_COMMIT:-bootstrap}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      > "$INIT_DIR/meta.json"
-    ln -s "releases/v${BOOTSTRAP_VERSION}" "$RUNTIME_DIR/current.init.$$"
-    mv -Tf "$RUNTIME_DIR/current.init.$$" "$CURRENT_LINK"
-  fi
+  node /app/init-runtime.mjs
 fi
 
-# 确定实际运行目录（若 runtime/current/<service> 存在则优先用它，否则回退镜像 bootstrap）
-resolve_service_dir() {
-  if [ "$SERVICE" = "gateway" ]; then
-    if [ -x "$CURRENT_LINK/gateway/gateway" ]; then
-      echo "$CURRENT_LINK/gateway"
-    else
-      echo "$BOOTSTRAP_DIR/gateway"
-    fi
-  else
-    if [ -f "$CURRENT_LINK/$SERVICE/apps/$SERVICE/server.js" ]; then
-      echo "$CURRENT_LINK/$SERVICE"
-    else
-      echo "$BOOTSTRAP_DIR/$SERVICE"
-    fi
-  fi
-}
-
-RUN_DIR="$(resolve_service_dir)"
+# 不允许混用旧镜像、缺失的服务或不同版本的 bootstrap。
+if [ "$(cat "$RUNTIME_DIR/image-id")" != "$BOOTSTRAP_VERSION:${APP_COMMIT:-dev}" ]; then
+  echo "[entrypoint] Image mismatch, recreate admin, web and gateway with the same tag" >&2
+  exit 1
+fi
+RUN_DIR="$CURRENT_LINK/$SERVICE"
 START_GEN="$(read_generation "$RUNTIME_DIR")"
 START_TS="$(date +%s)"
 

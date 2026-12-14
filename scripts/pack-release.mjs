@@ -146,10 +146,19 @@ try {
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 
   const privKey = (process.env.UPDATE_SIGNING_PRIVATE_KEY ?? '').trim();
+  if (process.argv.includes('--require-signature') && !privKey) {
+    throw new Error('Missing UPDATE_SIGNING_PRIVATE_KEY, refusing to publish an unsigned update');
+  }
   if (privKey) {
     const sig = crypto
       .sign(null, Buffer.from(canonical, 'utf8'), privKey.replace(/\\n/g, '\n'))
       .toString('base64');
+    if (process.argv.includes('--require-signature')) {
+      const publicKey = readFileSync(path.join(root, 'deploy/runtime/update-public-key.pem'));
+      if (!crypto.verify(null, Buffer.from(canonical), publicKey, Buffer.from(sig, 'base64'))) {
+        throw new Error('Release signing key does not match the Admin image public key');
+      }
+    }
     writeFileSync(path.join(outDir, 'manifest.json.sig'), sig + '\n');
     console.log(`[pack-release] Signed manifest.json -> manifest.json.sig`);
   } else {
