@@ -39,17 +39,8 @@ if [ ! -d node_modules ]; then
   pnpm install
 fi
 
-# ---- 检查当前 Node 版本对应的 SQLite 原生模块 ----
-node scripts/ensure-native.mjs
-
-# ---- 首次运行: 数据库迁移 + seed ----
-if [ ! -f data/cncopy.db ]; then
-  info "First run — initializing database..."
-  pnpm --filter @cncopy/db migrate
-  info "  Seeding demo data..."
-  pnpm --filter @cncopy/db seed
-  info "  Database ready."
-fi
+# ---- 每次启动检查原生模块并迁移，首次建库才写入演示数据 ----
+pnpm dev:prepare --seed-if-new
 
 # ---- 构建 Go 网关(每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
 GATEWAY_BUILT=false
@@ -91,7 +82,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 启动 Turbo (web + admin)
-pnpm dev &
+pnpm exec turbo dev &
 TURBO_PID=$!
 
 # 启动 Go 网关

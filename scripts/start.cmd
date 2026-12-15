@@ -48,27 +48,11 @@ if not exist node_modules (
 )
 
 rem ---- verify native SQLite binding before migration ----
-node scripts/ensure-native.mjs
+call pnpm dev:prepare --seed-if-new
 if errorlevel 1 (
+    echo  [ERROR] Database preparation failed.
     pause
     exit /b 1
-)
-
-rem ---- first run: migrate + seed ----
-if not exist data\cncopy.db (
-    echo  [INIT] first run, running db migration ...
-    call pnpm --filter @cncopy/db migrate
-    if errorlevel 1 (
-        echo  [ERROR] db migration failed.
-        pause
-        exit /b 1
-    )
-    echo  [INIT] seeding demo data ...
-    call pnpm --filter @cncopy/db seed
-    if errorlevel 1 (
-        pause
-        exit /b 1
-    )
 )
 
 rem ---- build Go gateway (每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
@@ -118,6 +102,6 @@ if %GATEWAY_OK%==1 (
 )
 
 rem ---- start turbo (web + admin) ----
-call pnpm dev
+call pnpm exec turbo dev
 
 pause

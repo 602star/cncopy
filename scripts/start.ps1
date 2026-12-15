@@ -61,29 +61,9 @@ if (-not (Test-Path "node_modules")) {
     }
 }
 
-# Check native dependencies before migration as well as service startup.
-node scripts/ensure-native.mjs
+# Apply pending migrations before starting any service. Seed only on first creation.
+pnpm dev:prepare --seed-if-new
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-# ---- First run: migrate + seed ----
-if (-not (Test-Path "data\cncopy.db")) {
-    Write-Host " [INIT] First run, running database migration..." -ForegroundColor Yellow
-    
-    # Ensure data directory exists
-    New-Item -ItemType Directory -Force -Path "data" | Out-Null
-    
-    pnpm --filter @cncopy/db migrate
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host " [ERROR] Database migration failed." -ForegroundColor Red
-        Write-Host "Press any key to exit..."
-        $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
-        exit 1
-    }
-    
-    Write-Host " [INIT] Seeding demo data..." -ForegroundColor Yellow
-    pnpm --filter @cncopy/db seed
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-}
 
 # ---- Build Go gateway (每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
 $GatewayBuilt = $false
@@ -121,12 +101,11 @@ Write-Host " [TIP] Close this window to stop the services." -ForegroundColor Yel
 Write-Host ""
 
 # ---- Start services ----
-# pnpm dev runs turbo dev (web + admin)
+# Database preparation already completed above.
 $turboJob = Start-Job -ScriptBlock {
     param($repoRoot)
     Set-Location -LiteralPath $repoRoot
-    $env:DATABASE_URL = "file:./data/cncopy.db"
-    pnpm dev 2>&1
+    pnpm exec turbo dev 2>&1
     if ($LASTEXITCODE -ne 0) { throw "pnpm dev exited with code $LASTEXITCODE" }
 } -ArgumentList $RepoRoot
 

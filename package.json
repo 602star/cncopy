@@ -12,7 +12,8 @@
     }
   },
   "scripts": {
-    "dev": "node scripts/ensure-native.mjs && turbo dev",
+    "dev": "pnpm dev:prepare && turbo dev",
+    "dev:prepare": "node scripts/ensure-native.mjs && pnpm --filter @cncopy/db exec tsx scripts/prepare-dev.ts",
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",

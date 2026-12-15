@@ -80,6 +80,8 @@ pnpm dev
 版本导致 `NODE_MODULE_VERSION` 不匹配时，会自动执行 `pnpm -r rebuild better-sqlite3`
 并重新检查；修复失败会显示错误并停止启动。
 
+每次运行 `pnpm dev` 或一键启动脚本时，都会先对 `DATABASE_URL` 指向的 SQLite 数据库执行待应用的迁移。迁移失败会中止启动。只有一键脚本首次创建数据库时才会自动写入演示数据。拉取新版后，如果开发服务已经在运行，可在仓库根目录运行 `pnpm dev:prepare` 补齐迁移，再刷新页面。
+
 启动后健康检查:
 
 - Web:`GET http://localhost:3000/api/health`
