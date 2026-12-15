@@ -26,6 +26,9 @@ export function statsCsv(data: ReturnType<typeof readStats>, siteLabel: string):
   add('回源字节', data.downloads.originBytes);
   add('广告曝光', data.ads.views);
   add('广告点击', data.ads.clicks);
+  add('当前邮箱账号', data.accounts.total);
+  add('当前版本订阅账号', data.accounts.subscribed);
+  add('当前绑码账号', data.accounts.bound);
   add();
   add(
     '站点运营排行',

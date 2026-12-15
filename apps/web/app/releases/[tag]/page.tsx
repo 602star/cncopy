@@ -1,3 +1,4 @@
+import { FollowLink } from '@/components/MemberPanel';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import AssetList from '@/components/AssetList';
@@ -80,6 +81,7 @@ export default async function ReleaseDetailPage({
         {release.prerelease ? <Badge variant="warning">预发布</Badge> : null}
       </div>
 
+      <FollowLink />
       {summaryZh ? (
         <p className="mt-5 max-w-3xl border-l-2 border-[var(--color-primary)] pl-4 text-base leading-relaxed text-[var(--color-foreground)]">
           {summaryZh}

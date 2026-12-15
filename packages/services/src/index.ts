@@ -9,3 +9,5 @@ export * from './ticket-replay';
 export * from './pan-health';
 export * from './gateway-health';
 export * from './alert-center';
+export * from './members';
+export * from './member-mail';

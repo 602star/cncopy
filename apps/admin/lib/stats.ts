@@ -11,6 +11,7 @@ import {
   lt,
   type Db,
   isNotNull,
+  members,
   redeemBatches,
   redeemCodes,
   releaseAssets,
@@ -224,6 +225,14 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
   });
 
   const conversions = readConversionStats(db, range);
+  // 按站点统计当前存量，不导出邮箱或下载码。
+  const accounts = db.select({
+    total: count(),
+    subscribed: count(members.subscribed_at),
+    bound: sql<number>`COUNT(*) FILTER (WHERE EXISTS (
+      SELECT 1 FROM redeem_codes c WHERE c.member_id = members.id AND c.site_id = members.site_id
+    ))`,
+  }).from(members).where(siteCond == null ? undefined : eq(members.site_id, siteCond)).get()!;
   return {
     scope: {
       from: sinceDate?.toISOString() ?? null,
@@ -233,6 +242,7 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
       range: range.range,
     },
     conversions,
+    accounts,
     siteRanking: traffic.siteRanking,
     downloads: {
       ...traffic.downloads,

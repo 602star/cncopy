@@ -62,6 +62,7 @@ export const listReleaseDownloads = cache(async (projectId: number, releaseId: n
   return createDb(getPool())
     .select({
       id: releaseAssets.id,
+      release_id: releaseAssets.release_id,
       name: releaseAssets.name,
       size: releaseAssets.size,
       content_type: releaseAssets.content_type,

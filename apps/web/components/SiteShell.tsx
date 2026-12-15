@@ -1,3 +1,9 @@
+import { cookies } from 'next/headers';
+import { createDb } from '@cncopy/db';
+import { memberMailConfig } from '@cncopy/services';
+import { getPool } from '@/lib/db';
+import { MEMBER_COOKIE } from '@/lib/member';
+import { MemberProvider } from './MemberPanel';
 import { cache, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { ResolvedSite } from '@cncopy/site-config';
@@ -82,8 +88,11 @@ export default async function SiteShell({
   const jsonLd = breadcrumb || extraJsonLd?.length
     ? buildPageJsonLd(site, breadcrumb ?? [], extraJsonLd, siteOpts)
     : buildSiteJsonLd(site, siteOpts);
-  const umami = umamiConfigFor(site);
+  const account = path === '/account';
+  const umami = !account && umamiConfigFor(site);
   const isPreview = await isPreviewRequest();
+  const signedIn = !isPreview && (await cookies()).has(MEMBER_COOKIE);
+  const active = !isPreview && !!(memberMailConfig(createDb(getPool())) && process.env.TICKET_SIGNING_SECRET);
 
   // 主题色 CSS 变量:品牌色常驻,表面色随亮/暗切换。
   const theme = parseTheme(site.theme);
@@ -135,8 +144,8 @@ export default async function SiteShell({
       {site.announcement && <Announcement siteId={site.id} notice={site.announcement} />}
       {/* 期刊式报头:细顶线 + 品牌字标 + 导航 */}
       <header className="sticky top-0 z-50 border-b border-[var(--color-foreground)]/80 bg-[var(--color-background)]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
-          <Link href="/" className="group flex shrink-0 items-center gap-3 no-underline">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
+          <Link href="/" className="group flex min-w-0 items-center gap-2 no-underline">
             <BrandLogo
               src={site.logoUrl}
               alt={brand}
@@ -148,11 +157,11 @@ export default async function SiteShell({
                 </span>
               }
             />
-            <span className="flex flex-col leading-none">
-              <span className="font-display text-[17px] font-bold tracking-tight text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
+            <span className="flex min-w-0 flex-col leading-none">
+              <span className="truncate font-display text-[17px] font-bold tracking-tight text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
                 {brand}
               </span>
-              <span className="font-data mt-1 text-[10px] tracking-[0.08em] text-[var(--color-muted-foreground)]">
+              <span className="truncate font-data mt-1 text-[10px] tracking-[0.08em] text-[var(--color-muted-foreground)]">
                 {site.domain}
               </span>
             </span>
@@ -160,7 +169,8 @@ export default async function SiteShell({
           {/* Desktop nav */}
           <DesktopNav />
           {/* Mobile hamburger + theme */}
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
+            {(active || signedIn) && <Link href="/account" className="mr-1 whitespace-nowrap text-sm font-semibold text-[var(--color-primary)]">{signedIn ? '我的' : '登录'}</Link>}
             <ThemeToggle />
             <MobileNav />
           </div>
@@ -169,11 +179,13 @@ export default async function SiteShell({
 
       {/* Main:双栏边界 - 主内容 + 右侧装订线刻度 */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6">
-        <div className="animate-fade-in">{children}</div>
+        <MemberProvider active={active} signedIn={signedIn && (account || path === '/download' || !!path?.startsWith('/releases/'))}>
+          <div className="animate-fade-in">{children}</div>
+        </MemberProvider>
       </main>
 
       {/* Footer Ad(横向横幅) */}
-      <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_PROMO} path={path} />
+      {!account && <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_PROMO} path={path} />}
 
       {/* 期刊式报尾 */}
       <footer className="border-t-2 border-[var(--color-foreground)] bg-[var(--color-card-background)]">
@@ -258,12 +270,12 @@ export default async function SiteShell({
           </div>
 
           {/* 赞助商墙(合作伙伴 logo 网格) */}
-          <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_SPONSORS} path={path} />
+          {!account && <AdSlot siteId={site.id} slotKey={AdSlotKey.FOOTER_SPONSORS} path={path} />}
         </div>
       </footer>
 
       {/* 弹窗广告(全站,客户端延时 + 频控) */}
-      <AdSlot siteId={site.id} slotKey={AdSlotKey.POPUP} path={path} />
+      {!account && <AdSlot siteId={site.id} slotKey={AdSlotKey.POPUP} path={path} />}
 
       <BackToTop />
     </div>

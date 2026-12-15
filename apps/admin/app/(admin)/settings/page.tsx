@@ -19,6 +19,8 @@ const K = {
   ALERT_WEBHOOK_TYPE: 'alert.webhook_type',
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
   ALERT_WEBHOOK_MIN_SEVERITY: 'alert.webhook_min_severity',
+  MEMBER_MAIL: 'member.mail',
+  DIRECTORY_DOMAINS: 'directory.domains',
   ALERT_EMAIL_ENABLED: 'alert.email_enabled',
   ALERT_EMAIL_SMTP_HOST: 'alert.email_smtp_host',
   ALERT_EMAIL_SMTP_PORT: 'alert.email_smtp_port',
@@ -375,10 +377,18 @@ export default function SettingsPage() {
         </div>
 
         {/* 邮件 */}
-        <h3 className="mt-6 mb-3 text-sm font-semibold text-[var(--color-foreground)]">邮件通知（自建 SMTP）</h3>
+        <h3 className="mt-6 mb-3 text-sm font-semibold text-[var(--color-foreground)]">邮件通知与搜索总览</h3>
+        <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">前台与告警共用下方 SMTP，开关独立。启用前请配置发件人、TLS 和 Web 的 TICKET_SIGNING_SECRET。各站账号独立，搜索目录只列出指定的公开站点。</p>
         <div className="grid gap-4 sm:grid-cols-3">
           <Select
-            label="邮件通知"
+            label="前台邮箱登录与版本提醒"
+            options={BOOL_OPTIONS}
+            value={form[K.MEMBER_MAIL] ?? 'false'}
+            onChange={(e) => setField(K.MEMBER_MAIL, e.target.value)}
+          />
+          <Input label="搜索总览收录的主域名（逗号分隔）" placeholder="留空仅展示本站" value={form[K.DIRECTORY_DOMAINS] ?? ''} onChange={e => setField(K.DIRECTORY_DOMAINS, e.target.value)} />
+          <Select
+            label="管理员告警邮件"
             options={BOOL_OPTIONS}
             value={form[K.ALERT_EMAIL_ENABLED] ?? 'false'}
             onChange={(e) => setField(K.ALERT_EMAIL_ENABLED, e.target.value)}

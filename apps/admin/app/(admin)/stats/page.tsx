@@ -285,6 +285,15 @@ export default function StatsPage() {
         </div>
       ) : (
         <>
+          <Card className="mb-6">
+            <h2 className="font-semibold">邮箱账号与版本提醒</h2>
+            <div className="mt-3 flex flex-wrap gap-x-10 gap-y-2 text-sm">
+              <span>邮箱账号 <strong>{data.accounts.total}</strong></span>
+              <span>订阅稳定版 <strong>{data.accounts.subscribed}</strong></span>
+              <span>已绑定下载码 <strong>{data.accounts.bound}</strong></span>
+            </div>
+            <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">当前数量，只按站点筛选，不受时间范围影响。同一账号绑定多个码只计一次。</p>
+          </Card>
           <ConversionAnalytics data={data.conversions} siteNames={Object.fromEntries(sites.map(site => [site.id, site.domain]))} />
           {/* 下载总览 */}
           <div className="mb-6 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">

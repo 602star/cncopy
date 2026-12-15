@@ -46,8 +46,8 @@ function requireAsset(prefix, suffix) {
   if (!found) throw new Error(`Standalone ${app} is missing runtime asset: ${prefix}/${suffix}`);
 }
 requireAsset('better-sqlite3@', 'node_modules/better-sqlite3/build/Release/better_sqlite3.node');
+requireAsset('nodemailer@', 'node_modules/nodemailer/dist/cjs/nodemailer.js');
 if (app === 'admin') {
-  requireAsset('nodemailer@', 'node_modules/nodemailer/dist/cjs/nodemailer.js');
   requireAsset('drizzle-orm@', 'node_modules/drizzle-orm/better-sqlite3/migrator.js');
 }
 console.log(`Standalone ${app}: server, static assets, content and runtime dependencies prepared.`);

@@ -38,6 +38,8 @@ export interface RedeemInput {
   assetId: number;
   /** 已归一化(大写、去分隔符)的兑换码。 */
   normalizedCode: string;
+  memberId?: number;
+  boundCodeId?: number;
   /** HMAC pepper(§8.2),仅存于环境/Secret Manager。 */
   codePepper: string;
   /** Ticket 签名密钥,仅存于环境/Secret Manager。 */
@@ -100,8 +102,11 @@ function redeemCodeOnce(input: RedeemInput): RedeemOutcome {
       return { kind: 'error', code: ErrorCode.ASSET_NOT_FOUND } as RedeemOutcome;
     }
 
-    const code = tx.select().from(redeemCodes).where(eq(redeemCodes.code_hash, codeHash)).get();
-    if (!code) {
+    const code = tx.select().from(redeemCodes).where(input.boundCodeId != null
+      ? eq(redeemCodes.id, input.boundCodeId)
+      : eq(redeemCodes.code_hash, codeHash)).get();
+    if (!code || (input.boundCodeId != null && !code.member_id) ||
+      (code.member_id != null && (input.memberId !== code.member_id || siteId !== code.site_id))) {
       return { kind: 'error', code: ErrorCode.REDEEM_INVALID } as RedeemOutcome;
     }
 
@@ -308,7 +313,7 @@ export function inspectRedeemCode(input: InspectRedeemInput): InspectRedeemOutco
       scope_type: redeemCodes.scope_type,
     })
     .from(redeemCodes)
-    .where(and(eq(redeemCodes.code_hash, codeHash), eq(redeemCodes.site_id, siteId)))
+    .where(and(eq(redeemCodes.code_hash, codeHash), eq(redeemCodes.site_id, siteId), isNull(redeemCodes.member_id)))
     .limit(1)
     .get();
 
@@ -335,6 +340,8 @@ export function inspectRedeemCode(input: InspectRedeemInput): InspectRedeemOutco
 
 
 export function redeemCode(input: RedeemInput): RedeemOutcome {
+  const identity = input.boundCodeId != null ? 'bound:' + input.boundCodeId : input.normalizedCode;
+  const owner = input.memberId ? ':member:' + input.memberId : '';
   return issueTicketOnce(input.db, input.ticketSecret, input.requestKey,
-    `redeem:${input.siteId}:${input.assetId}:${input.normalizedCode}`, () => redeemCodeOnce(input));
+    `redeem:${input.siteId}:${input.assetId}:${identity}${owner}`, () => redeemCodeOnce(input));
 }

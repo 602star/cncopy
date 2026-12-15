@@ -8,6 +8,10 @@ const nextConfig = {
   // Trace workspace dependencies outside apps/<name>.
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   transpilePackages: ['@cncopy/shared', '@cncopy/db', '@cncopy/ui'],
+  serverExternalPackages: ['nodemailer'],
+  outputFileTracingIncludes: {
+    '/*': ['../../node_modules/.pnpm/nodemailer@*/node_modules/nodemailer/dist/**/*'],
+  },
   outputFileTracingExcludes: {
     '*': ['./data/**', '../../data/**', './backups/**', '../../backups/**', './.e2e-data/**', '../../.e2e-data/**'],
   },

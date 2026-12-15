@@ -1,3 +1,4 @@
+import { requestMember, sameSitePost } from '@/lib/member';
 import { conversionAttribution } from '@/lib/conversions';
 import { TicketReplayConflict } from '@cncopy/services';
 import { NextResponse } from 'next/server';
@@ -40,7 +41,7 @@ function statusFor(code: string): number {
  */
 export async function POST(request: Request): Promise<NextResponse> {
   return withHttpObserve('/api/redeem', 'POST', async () => {
-    const site = await resolvePrimarySiteForRoute();
+    const site = await resolvePrimarySiteForRoute(false);
     if (!site) {
       return new NextResponse('not found', { status: 404, headers: NOINDEX });
     }
@@ -48,7 +49,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     const body = await request.json().catch(() => null);
     const assetId = Number((body as { asset_id?: unknown } | null)?.asset_id);
     const code = typeof (body as { code?: unknown } | null)?.code === 'string' ? (body as { code: string }).code : '';
-    if (!Number.isInteger(assetId) || assetId <= 0 || code.trim().length === 0) {
+    const boundCodeId = body?.bound_code_id;
+    const member = sameSitePost(request) ? requestMember(request, site.id) : null;
+    const validCode = boundCodeId == null ? code.trim().length > 0 :
+      member && Number.isSafeInteger(boundCodeId) && boundCodeId > 0 && !code;
+    if (!Number.isInteger(assetId) || assetId <= 0 || !validCode) {
       return NextResponse.json({ error: ErrorCode.INVALID_ARGUMENT }, { status: 400, headers: NOINDEX });
     }
 
@@ -63,7 +68,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const result = redeemForSite({ conversionVisitId: conversionAttribution(request, site.id, body?.ref), projectId: site.projectId, siteId: site.id, assetId, code, requestKey: request.headers.get('Idempotency-Key') ?? undefined });
+    const result = redeemForSite({ memberId: member?.id, boundCodeId, conversionVisitId: conversionAttribution(request, site.id, body?.ref), projectId: site.projectId, siteId: site.id, assetId, code, requestKey: request.headers.get('Idempotency-Key') ?? undefined });
     if (result.kind === 'ok') {
       if (!result.replayed) recordRedeemEvent({ siteId: site.id, assetId, outcome: 'success', request });
       return NextResponse.json(

@@ -19,6 +19,8 @@ export function redeemForSite(input: {
   siteId: number;
   assetId: number;
   code: string;
+  memberId?: number;
+  boundCodeId?: number;
   requestKey?: string;
   conversionVisitId?: number | null;
 }): RedeemOutcome | { kind: 'error'; code: 'UPSTREAM_UNAVAILABLE' } {
@@ -30,6 +32,8 @@ export function redeemForSite(input: {
     projectId: input.projectId,
     siteId: input.siteId,
     assetId: input.assetId,
+    memberId: input.memberId,
+    boundCodeId: input.boundCodeId,
     normalizedCode: normalizeCode(input.code),
     codePepper: secrets.pepper,
     ticketSecret: secrets.ticketSecret,

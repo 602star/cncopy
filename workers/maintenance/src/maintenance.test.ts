@@ -39,6 +39,8 @@ function createTestDb() {
 
 async function ensureTables(pool: ReturnType<typeof createPool>) {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS member_sessions (expires_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS member_challenges (expires_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS asset_distributions (id INTEGER PRIMARY KEY, project_id INTEGER, asset_id INTEGER, type TEXT, provider TEXT, url TEXT, access_code TEXT, status TEXT, sort_order INTEGER, operator_note TEXT, pan_health TEXT, verified_at INTEGER, created_at INTEGER, updated_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS conversion_visits (id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL, visitor_hash TEXT NOT NULL, guide_slug TEXT NOT NULL, guide_title TEXT NOT NULL, viewed_at INTEGER NOT NULL, clicked_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS download_request_charges (request_hash TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, expires_at INTEGER NOT NULL,pending INTEGER DEFAULT 0)`,
@@ -354,7 +356,8 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 15);
+    assert.equal(report.results.length, 16);
+    assert.equal(report.results.find(r => r.task === 'member-mail')?.status, 'ok');
     assert.ok(!report.results.some(r => r.task==='full-backup'));
     assert.equal(report.results.find(r=>r.task==='check-alerts')?.status,'ok');
     assert.equal(report.results.find(r => r.task === 'check-pan-health')?.status, 'ok');

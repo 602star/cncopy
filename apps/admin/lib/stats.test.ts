@@ -410,3 +410,21 @@ test('channel report uses indexed ticket lookups on a large issuance cohort', ()
     pool.close();
   }
 });
+
+test('当前账号按站点隔离，多个码按账号去重，CSV 无邮箱', () => {
+  const { pool, db } = fixture();
+  try {
+    pool.exec(`
+      INSERT INTO members(site_id,email,created_at,subscribed_at) VALUES
+        (1,'a@example.test',1,1),(1,'b@example.test',1,NULL),(2,'a@example.test',1,1);
+      INSERT INTO redeem_codes(site_id,member_id,code_hash,code_prefix,valid_from,created_at)
+        VALUES(1,1,'hash1','M1',1,1),(1,1,'hash2','M2',1,1);
+    `);
+    const stats = readStats(db, selected());
+    assert.deepEqual(stats.accounts, { total: 2, subscribed: 1, bound: 1 });
+    assert.equal(readStats(db, { ...selected(), siteId: 2 }).accounts.bound, 0);
+    assert.ok(!statsCsv(stats, 'one.test').includes('@example.test'));
+  } finally {
+    pool.close();
+  }
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import { FollowLink } from './MemberPanel';
 import { useState } from 'react';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
 import { DistributionType, ProjectVisibility } from '@cncopy/shared/enums';
@@ -8,6 +9,7 @@ import { EmptyState, showToast } from '@cncopy/ui';
 import RedeemDownload from './RedeemDownload';
 
 export type AssetRow = {
+  release_id?: number;
   id: number;
   name: string;
   size: number;
@@ -95,6 +97,7 @@ function PostDownloadGuide({ asset, onClose }: { asset: AssetRow; onClose: () =>
             {asset.name}
           </p>
         </div>
+        <FollowLink />
         <button
           type="button"
           onClick={onClose}
@@ -297,6 +300,7 @@ export default function AssetList({
 
               <div className="flex flex-wrap gap-2">
                 <RedeemDownload
+                  releaseId={asset.release_id}
                   sourceRef={sourceRef}
                   assetId={asset.id}
                   downloadOrigin={downloadOrigin}

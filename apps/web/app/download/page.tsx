@@ -1,3 +1,4 @@
+import { FollowLink } from '@/components/MemberPanel';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import DownloadFeedback from '@/components/DownloadFeedback';
@@ -60,6 +61,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
   return (
     <SiteShell site={site} breadcrumb={breadcrumb} path="/download">
       <PageHeader title="下载" />
+      <FollowLink />
       {content.download.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.download.intro}</p>
       ) : null}

@@ -124,6 +124,10 @@ export default async function Home() {
               {heroSubtitle}
             </p>
 
+            <form action="/search" className="mt-7 flex max-w-xl items-center border border-[var(--color-foreground)] bg-[var(--color-card-background)]">
+              <input type="search" name="q" maxLength={128} aria-label="搜索软件与本站内容" placeholder="查软件、版本、教程…" className="min-w-0 flex-1 px-3 py-3 text-base" />
+              <button className="shrink-0 border-l border-[var(--color-foreground)] px-4 py-3 text-sm font-semibold hover:text-[var(--color-primary)]">搜索总览 →</button>
+            </form>
             {/* 行动区 + 版本元数据 */}
             <div className="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-10 gap-y-6">
               <Link

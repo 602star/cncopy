@@ -1,5 +1,6 @@
 'use client';
 
+import { BoundDownloads, FollowLink, useMember } from './MemberPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicFreeDirectConfig } from '@cncopy/services';
 import { showToast } from '@cncopy/ui';
@@ -10,6 +11,7 @@ import TurnstileWidget from './TurnstileWidget';
 import { CheckCircleIcon } from './icons';
 
 interface RedeemDownloadProps {
+  releaseId?: number;
   assetId: number;
   sourceRef?: string;
   /** 兑换码下载直链 origin(含协议),由服务端按 Host 解析,本地开发指向本地 gateway。 */
@@ -81,12 +83,14 @@ async function copyText(text: string): Promise<void> {
  * - 同时支持输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
  */
 export default function RedeemDownload({
+  releaseId,
   assetId,
   sourceRef,
   downloadOrigin,
   purchaseUrl,
   freeDirect,
 }: RedeemDownloadProps) {
+  const member = useMember();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -281,10 +285,10 @@ export default function RedeemDownload({
     return () => clearInterval(id);
   }, [retryAfter]);
 
-  async function submitRedeem(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitRedeem(e?: React.FormEvent, bound?: number) {
+    e?.preventDefault();
     const trimmed = code.trim();
-    if (!trimmed) {
+    if (!bound && !trimmed) {
       setError('请输入兑换码');
       return;
     }
@@ -298,11 +302,12 @@ export default function RedeemDownload({
     try {
       const res = await fetch('/api/redeem', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': await issuanceKey(assetId, 'redeem', trimmed) },
-        body: JSON.stringify({ asset_id: assetId, code: trimmed, ref: sourceRef }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': await issuanceKey(assetId, bound ? 'bound' : 'redeem', bound ? String(bound) : trimmed) },
+        body: JSON.stringify({ asset_id: assetId, code: bound ? undefined : trimmed, bound_code_id: bound, ref: sourceRef }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ticket) {
+        if (member.profile) member.refresh();
         setTicketSource('redeem');
         if (!mounted.current) return;
         setTicket(data.ticket);
@@ -574,6 +579,7 @@ export default function RedeemDownload({
         <p className="mt-2.5 text-xs text-[var(--color-muted-foreground)]">
           重试此链接不会重新领取额度，下载请求仍计入链接的可用次数。重新获取可能消耗一次领取额度。也可使用此文件提供的官方渠道或页面中的网盘渠道。
         </p>
+        <FollowLink />
       </div>
     );
   }
@@ -626,7 +632,10 @@ export default function RedeemDownload({
         </div>
       ) : null}
 
-      <form onSubmit={submitRedeem} className="flex flex-col gap-2">
+      <BoundDownloads asset={assetId} release={releaseId}
+        busy={loading || freeLoading || inspectLoading || retryLeft != null}
+        claim={id => void submitRedeem(undefined, id)} />
+      <form onSubmit={e => void submitRedeem(e)} className="flex flex-col gap-2">
         <div className="flex gap-2">
           <input
             value={code}

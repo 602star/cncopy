@@ -41,7 +41,7 @@ import {
 } from '@cncopy/db';
 import type { Db } from '@cncopy/db';
 import { TicketStatus, createLogger } from '@cncopy/shared';
-import { checkPanLinks } from '@cncopy/services';
+import { checkPanLinks, deliverUpdates } from '@cncopy/services';
 import { checkAlerts } from './alert-check';
 
 const logger = createLogger('maintenance');
@@ -706,6 +706,15 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['prune-download-recovery', pruneDownloadRecovery],
     ['prune-admin-sessions', pruneAdminSessions],
     ['prune-login-logs', pruneLoginLogsTask],
+    ['member-mail', async db => {
+      const task = 'member-mail';
+      try {
+        const { sent, failed } = await deliverUpdates(db);
+        return { task, status: failed ? 'error' : 'ok', message: '版本提醒已发送 ' + sent + '，失败 ' + failed, count: sent };
+      } catch {
+        return { task, status: 'error', message: '版本提醒任务执行失败' };
+      }
+    }],
   ];
 
   for (const [name, fn] of tasks) {

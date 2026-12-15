@@ -1,3 +1,7 @@
+import { createDb } from '@cncopy/db';
+import { getPool } from '@/lib/db';
+import { directory } from '@/lib/directory';
+import { loadSiteContent } from '@/lib/site-content';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import SiteShell from '@/components/SiteShell';
@@ -17,6 +21,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SearchPage() {
   const site = await requirePrimarySite();
+  const entries = directory(createDb(getPool()), site.domain);
+  const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [
     { name: '首页', url: canonical },
@@ -25,9 +31,9 @@ export default async function SearchPage() {
 
   return (
     <SiteShell site={site} breadcrumb={breadcrumb} path="/search">
-      <PageHeader title="搜索" />
+      <PageHeader title="搜索与软件总览" />
       <Suspense fallback={<p className="text-sm text-[var(--color-muted-foreground)]">加载中…</p>}>
-        <SearchClient />
+        <SearchClient entries={entries} guides={content.articles.slice(0, 4).map(({ slug, title }) => ({ slug, title }))} />
       </Suspense>
     </SiteShell>
   );

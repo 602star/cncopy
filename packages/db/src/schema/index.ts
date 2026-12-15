@@ -15,3 +15,4 @@ export * from './sync';
 export * from './obs';
 
 export * from './conversions';
+export * from './members';

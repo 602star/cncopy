@@ -1,6 +1,7 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { RedeemScopeType, TicketStatus } from '@cncopy/shared';
 import { conversionVisits } from './conversions';
+import { members } from './members';
 import { sites } from './tenant';
 import { releaseAssets } from './releases';
 
@@ -21,6 +22,7 @@ export const redeemCodes = sqliteTable(
     site_id: integer('site_id', { mode: 'number' })
       .notNull()
       .references(() => sites.id),
+    member_id: integer('member_id').references(() => members.id),
     code_hash: text('code_hash').notNull(),
     code_prefix: text('code_prefix').notNull(),
     max_uses: integer('max_uses'),
@@ -34,6 +36,7 @@ export const redeemCodes = sqliteTable(
     created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [
+    index('redeem_codes_member_idx').on(table.member_id),
     uniqueIndex('redeem_codes_hash_idx').on(table.code_hash),
     index('redeem_codes_site_enabled_idx').on(table.site_id, table.enabled),
     index('redeem_codes_batch_idx').on(table.batch_id),

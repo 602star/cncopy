@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import type { directory } from '@/lib/directory';
 import { Badge } from '@cncopy/ui';
 
 interface SearchHit {
@@ -52,12 +53,19 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return <>{parts}</>;
 }
 
-export default function SearchClient() {
-  const router = useRouter();
+type DirectoryEntry = ReturnType<typeof directory>[number];
+
+export default function SearchClient({ entries = [], guides = [] }: {
+  entries?: DirectoryEntry[];
+  guides?: { slug: string; title: string }[];
+}) {
   const params = useSearchParams();
   const initialQuery = params.get('q') ?? '';
 
   const [query, setQuery] = useState(initialQuery);
+  const term = query.trim().toLowerCase();
+  const matches = entries.filter(e => [e.name, e.project, e.group, e.tag, ...e.tags]
+    .some(value => value?.toLowerCase().includes(term)));
   const [results, setResults] = useState<SearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(initialQuery.length > 0);
@@ -103,30 +111,37 @@ export default function SearchClient() {
     }
   }
 
-  // 初始 query(如从 URL 进入)立即检索。
+  // 地址栏变化时只请求一次，空查询中止前一个搜索。
   useEffect(() => {
+    setQuery(initialQuery);
     if (initialQuery.trim()) void doSearch(initialQuery);
+    else {
+      seqRef.current++;
+      abortRef.current?.abort();
+      setSearched(false); setLoading(false); setError(null);
+    }
+    return () => abortRef.current?.abort();
   }, [initialQuery]);
 
   // 输入防抖。
   useEffect(() => {
+    if (query.trim() === initialQuery) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       if (query.trim()) {
-        void doSearch(query);
         const sp = new URLSearchParams();
         sp.set('q', query.trim());
-        router.replace(`/search?${sp.toString()}`, { scroll: false });
+        window.history.replaceState(null, '', `/search?${sp.toString()}`);
       } else {
         setResults([]);
         setSearched(false);
-        router.replace('/search', { scroll: false });
+        window.history.replaceState(null, '', '/search');
       }
     }, 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query]);
+  }, [query, initialQuery]);
 
   return (
     <div>
@@ -147,15 +162,40 @@ export default function SearchClient() {
           </svg>
           <input
             type="search"
+            maxLength={128}
+            aria-label="搜索软件与本站内容"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索版本、下载文件、使用教程或常见问题…"
+            placeholder="搜索软件、标签、版本、文件、教程或常见问题…"
             autoFocus
             className="w-full border-2 border-[var(--color-foreground)] bg-[var(--color-card-background)] py-3.5 pl-12 pr-4 text-base text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
           />
         </div>
       </div>
 
+      {matches.length > 0 && <section className="mb-8">
+        <h2 className="mb-3 font-display text-xl font-bold">{term ? '匹配的软件' : '软件与最新稳定版'}</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          {matches.map(item => <article key={item.base} className="border border-[var(--color-border)] bg-[var(--color-card-background)] p-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <a className="font-display text-lg font-bold hover:underline" href={item.base + '/'}>{item.name}</a>
+              <span className="font-data text-xs text-[var(--color-muted-foreground)]">{item.date}</span>
+            </div>
+            <div className="my-3 flex flex-wrap gap-2 text-xs">
+              {[...new Set([item.group, ...item.tags])].map(tag => tag &&
+                <button key={tag} onClick={() => setQuery(tag)} className="border border-[var(--color-border)] px-2 py-1 hover:border-[var(--color-primary)]">{tag}</button>)}
+            </div>
+            <div className="flex flex-wrap gap-4 text-sm text-[var(--color-primary)]">
+              {item.tag && <a className="break-all hover:underline" href={item.base + '/releases/' + encodeURIComponent(item.tag)}>{item.tag}</a>}
+              <a href={item.base + '/guides'}>教程</a><a className="font-semibold" href={item.base + '/download'}>下载 →</a>
+            </div>
+          </article>)}
+        </div>
+      </section>}
+      {!term && guides.length > 0 && <section className="mb-6">
+        <h2 className="mb-3 font-display text-xl font-bold">本站教程</h2>
+        {guides.map(g => <Link key={g.slug} href={'/guides/' + g.slug} className="block border-t border-[var(--color-border)] py-3 hover:text-[var(--color-primary)]">{g.title}</Link>)}
+      </section>}
       {loading && <p className="text-sm text-[var(--color-muted-foreground)]">搜索中…</p>}
 
       {!loading && error && (
@@ -174,9 +214,9 @@ export default function SearchClient() {
       {!loading && !error && searched && results && (
         <>
           <p className="font-data mb-5 text-xs text-[var(--color-muted-foreground)]">
-            找到 {results.length} 条结果
+            本站内容 · {results.length} 条结果
           </p>
-          {results.length === 0 ? (
+          {results.length === 0 && !matches.length ? (
             <div className="border border-[var(--color-border)] bg-[var(--color-card-background)] py-12 text-center">
               <p className="text-[var(--color-muted-foreground)]">
                 未找到与「{query.trim()}」相关的内容。
@@ -236,7 +276,7 @@ export default function SearchClient() {
         </>
       )}
 
-      {!loading && !searched && (
+      {!loading && !searched && !entries.length && !guides.length && (
         <p className="py-8 text-center text-sm text-[var(--color-muted-foreground)]">
           输入关键词开始搜索。
         </p>
