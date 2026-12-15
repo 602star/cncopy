@@ -9,6 +9,8 @@ import {
 import { writeAudit } from '@/lib/audit';
 import { created, defineApi, err, ok } from '@/lib/api';
 
+import { projectColumns } from '@/lib/project-columns';
+
 export const runtime = 'nodejs';
 
 /** 管理员可选择的网盘供应商(排除占位值 NONE)。 */
@@ -38,7 +40,7 @@ export const GET = defineApi({
 
     // 供「新增网盘」选择的项目列表。
     const projectRows = await db
-      .select({ id: projects.id, name: projects.name })
+      .select(projectColumns)
       .from(projects)
       .orderBy(asc(projects.name));
 

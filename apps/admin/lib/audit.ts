@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { auditLogs, createDb } from '@cncopy/db';
+import { auditLogs, createDb, type Db } from '@cncopy/db';
 import { getPool } from './db';
 
 function hashIp(ip: string | null | undefined): string | null {
@@ -11,6 +11,7 @@ export interface AuditInput {
   action: string;
   entity_type:
     | 'project'
+    | 'project_classification'
     | 'site'
     | 'host'
     | 'redeem_batch'
@@ -33,14 +34,19 @@ export interface AuditInput {
 
 /** 所有后台 mutation 必须写 audit log(§17.5)。 */
 export async function writeAudit(input: AuditInput): Promise<void> {
-  const db = createDb(getPool());
-  await db.insert(auditLogs).values({
-    actor: input.actor ?? 'admin',
-    action: input.action,
-    entity_type: input.entity_type,
-    entity_id: input.entity_id,
-    before: input.before ?? null,
-    after: input.after ?? null,
-    ip_hash: hashIp(input.ip),
-  });
+  writeAuditInTransaction(createDb(getPool()), input);
+}
+
+export function writeAuditInTransaction(db: Pick<Db, 'insert'>, input: AuditInput): void {
+  db.insert(auditLogs)
+    .values({
+      actor: input.actor ?? 'admin',
+      action: input.action,
+      entity_type: input.entity_type,
+      entity_id: input.entity_id,
+      before: input.before ?? null,
+      after: input.after ?? null,
+      ip_hash: hashIp(input.ip),
+    })
+    .run();
 }

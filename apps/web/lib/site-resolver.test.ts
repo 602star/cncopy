@@ -23,6 +23,7 @@ function setupDb(): ReturnType<typeof createPool> {
       license_name TEXT,
       official_url TEXT,
       docs_url TEXT,
+      group_name TEXT, tags TEXT NOT NULL DEFAULT '[]',
       github_owner TEXT,
       github_repo TEXT
     );

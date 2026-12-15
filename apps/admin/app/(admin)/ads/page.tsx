@@ -1,5 +1,8 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { useSiteDirectory, type ResourceOption } from '@/lib/use-site-directory';
+
 import Performance from './Performance';
 import { useEffect, useState } from 'react';
 import {
@@ -93,12 +96,6 @@ type SlotForm = {
   allowed_formats: string;
 };
 
-interface ProjectSite {
-  id: number;
-  domain: string;
-  name_zh: string | null;
-}
-
 // 广告位定义统一来自 /api/ad-slots(ad_slots 表),避免与 seed/enum 多处重复。
 const EMPTY_SLOT: SlotForm = { name: '', format: 'banner', reserved_height: '90', allowed_formats: '' };
 
@@ -155,26 +152,13 @@ export default function AdsPage() {
 
   const [showCampaignForm, setShowCampaignForm] = useState(false);
   const [showPlacementForm, setShowPlacementForm] = useState(false);
-  const [sites, setSites] = useState<ProjectSite[]>([]);
+  const directory = useSiteDirectory();
 
   const [slots, setSlots] = useState<AdSlot[]>([]);
   const [slotForm, setSlotForm] = useState<SlotForm>(EMPTY_SLOT);
   const [editingSlot, setEditingSlot] = useState<AdSlot | null>(null);
   const [slotErrors, setSlotErrors] = useState<FieldErrors>({});
   const [showSlotForm, setShowSlotForm] = useState(false);
-
-  async function loadSites() {
-    try {
-      const data = await apiGet<{ sites: ProjectSite[] }>('/api/sites', { toast: false });
-      setSites(data.sites ?? []);
-    } catch {
-      // 静默。
-    }
-  }
-
-  useEffect(() => {
-    void loadSites();
-  }, []);
 
   async function loadSlots() {
     try {
@@ -528,7 +512,7 @@ export default function AdsPage() {
           setForm={setPlacementForm}
           errors={placementErrors}
           campaigns={campaigns}
-          sites={sites}
+          sites={directory.options}
           slots={slots}
         />
       </Modal>
@@ -684,13 +668,14 @@ function PlacementFormFields({ form, setForm, errors, campaigns, sites, slots }:
   setForm: (f: PlacementForm) => void;
   errors: FieldErrors;
   campaigns: AdCampaign[];
-  sites: ProjectSite[];
+  sites: ResourceOption[];
   slots: AdSlot[];
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Select label="广告活动" value={form.campaign_id} error={errors.campaign_id} onChange={(e) => setForm({ ...form, campaign_id: e.target.value })} options={[{ value: '', label: '选择活动' }, ...campaigns.map((c) => ({ value: String(c.id), label: `${c.name} (#${c.id})` }))]} />
-      <Select label="站点" value={form.site_id} error={errors.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })} options={[{ value: '', label: '选择站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain} (#${s.id})` }))]} />
+      <ResourceSelect kind="站点" label="站点" placeholder="选择站点" options={sites} value={form.site_id}
+        error={errors.site_id} onChange={(value) => setForm({ ...form, site_id: value })} />
       <Select label="广告位" value={form.slot_key} error={errors.slot_key} onChange={(e) => setForm({ ...form, slot_key: e.target.value })} options={slots.map((s) => ({ value: s.slot_key, label: `${s.name} (${s.slot_key})` }))} />
       <Input label="页面规则 (可选)" value={form.page_rule} onChange={(e) => setForm({ ...form, page_rule: e.target.value })} placeholder="如 /download" />
       <Input label="设备规则 (可选)" value={form.device_rule} onChange={(e) => setForm({ ...form, device_rule: e.target.value })} placeholder="如 desktop" />

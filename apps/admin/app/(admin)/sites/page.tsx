@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Badge, Button, ConfirmDialog, EmptyState, Input, Modal, Pagination, Table, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPatch, apiPost, useApi, messageForError } from '@/lib/api-client';
-import { useDataTable } from '@/lib/use-data-table';
+import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
@@ -19,16 +19,14 @@ import { EditSiteModal } from './_components/EditSiteModal';
 import type { EditForm, HealthCheckResponse, ProjectOption, SeoForm, Site } from './_components/types';
 
 export default function SitesPage() {
-  const { data, loading, error: loadError, reload } = useApi<{ sites: Site[] }>(
-    () => apiGet('/api/sites', { toast: false }),
+  const { data, loading, error: loadError, reload } = useApi<{ sites: Site[]; projects: ProjectOption[] }>(
+    () => apiGet('/api/sites?include=projects', { toast: false }),
     [],
   );
   const sites = data?.sites ?? [];
-  const { data: projectData } = useApi<{ projects: ProjectOption[] }>(
-    () => apiGet('/api/projects', { toast: false }),
-    [],
-  );
-  const projectsList = projectData?.projects ?? [];
+  const projectsList = data?.projects ?? [];
+  const byProject = new Map(projectsList.map((p) => [p.id, p]));
+  const projectOf = (site: Site) => byProject.get(site.project_id);
 
   const [showWizard, setShowWizard] = useState(false);
   const [themeEditor, setThemeEditor] = useState<{ site: Site; theme: SiteTheme } | null>(null);
@@ -85,7 +83,7 @@ export default function SitesPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
 
-  const table = useDataTable<Site>({
+  const table = useProjectTable<Site>({
     data: sites,
     pageSize: 10,
     searchText: (s) => `${s.domain} ${s.name_zh ?? ''} ${s.slug ?? ''}`,
@@ -97,7 +95,7 @@ export default function SitesPage() {
       return null;
     },
     initialSort: { key: 'id', dir: 'asc' },
-  });
+  }, projectOf, () => setSelected(new Set()));
 
   async function saveTheme() {
     if (!themeEditor) return;
@@ -328,7 +326,13 @@ export default function SitesPage() {
       ),
     },
     { key: 'id', header: 'ID', sortable: true, render: (s) => <span className="text-[var(--color-muted-foreground)]">#{s.id}</span> },
-    { key: 'domain', header: '域名', sortable: true, render: (s) => <span className="font-medium text-[var(--color-foreground)]">{s.domain}</span> },
+    { key: 'domain', header: '域名 / 项目', sortable: true, render: (s) => (
+      <div className="min-w-36">
+        <span className="font-medium">{s.domain}</span>
+        <div className="mt-1 text-xs text-[var(--color-muted-foreground)]">{projectOf(s)?.name ?? `#${s.project_id}`}</div>
+        <ProjectLabels project={projectOf(s)} />
+      </div>
+    ) },
     { key: 'name_zh', header: '中文名', sortable: true, render: (s) => <span className="text-[var(--color-muted-foreground)]">{s.name_zh ?? '-'}</span> },
     { key: 'theme', header: '主题色', render: (s) => { const t = s.theme_json ?? DEFAULT_THEME; return <div className="flex items-center gap-1.5"><span className="inline-block h-4 w-4 rounded-full border border-[var(--color-border)]" style={{ backgroundColor: t.primary }} /><span className="text-xs text-[var(--color-muted-foreground)]">{t.primary}</span></div>; } },
     { key: 'status', header: '状态', sortable: true, render: (s) => <Badge variant={s.status === 'ACTIVE' ? 'success' : s.status === 'DRAFT' ? 'warning' : 'danger'}>{s.status}</Badge> },
@@ -369,7 +373,7 @@ export default function SitesPage() {
         description="管理项目下的站点与域名"
         actions={
           <>
-            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索域名 / 中文名 / Slug" />
+            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索域名、站点、项目或标签" />
             <Button variant="secondary" onClick={() => setShowImport(true)}>导入站点</Button>
             <Button onClick={() => setShowWizard(true)}>新建站点</Button>
           </>
@@ -384,6 +388,7 @@ export default function SitesPage() {
         <EmptyState icon={<GlobeIcon className="h-5 w-5" />} title="暂无站点" description="创建第一个站点开始使用" />
       ) : (
         <>
+          {table.filters}
           {selected.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-[var(--color-info-soft)] bg-[var(--color-info-soft)] px-3 py-2">
               <span className="text-sm font-medium text-[var(--color-primary)]">已选 {selected.size} 个站点</span>

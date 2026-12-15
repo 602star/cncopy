@@ -1,4 +1,4 @@
-import { and, count, desc, eq, projects, releaseAssets, releases } from '@cncopy/db';
+import { and, count, desc, eq, isNull, sql, projects, releaseAssets, releases } from '@cncopy/db';
 import type { ReleaseStatus } from '@cncopy/shared';
 import { ReleaseSource } from '@cncopy/shared';
 import { writeAudit } from '@/lib/audit';
@@ -23,6 +23,22 @@ export const GET = defineApi({
     }
     if (statusRaw) conditions.push(eq(releases.status, statusRaw as ReleaseStatus));
 
+    // 分类条件在 LIMIT 前生效。参数缺省表示不限，空字符串表示未分组或无标签。
+    const group = url.searchParams.get('group_name');
+    const tag = url.searchParams.get('project_tag');
+    if (group !== null) conditions.push(group ? eq(projects.group_name, group) : isNull(projects.group_name));
+    if (tag !== null) conditions.push(tag
+      ? sql`exists (select 1 from json_each(${projects.tags}) where value = ${tag})`
+      : sql`json_array_length(${projects.tags}) = 0`);
+
+    if (url.searchParams.get('view') === 'options') {
+      const options = await db.select({
+        id: releases.id, name: releases.name, tag: releases.tag,
+        project_id: releases.project_id, project_name: projects.name,
+      }).from(releases).innerJoin(projects, eq(releases.project_id, projects.id))
+        .where(and(...conditions)).orderBy(desc(releases.published_at), desc(releases.id));
+      return ok({ releases: options });
+    }
     const rows = await db
       .select({
         id: releases.id,

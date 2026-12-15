@@ -1,15 +1,14 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { useSiteDirectory } from '@/lib/use-site-directory';
+
 import { useEffect, useState } from 'react';
 import { Card, Button, Input, Skeleton, Tabs, Select, Modal, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import DiffView from '@/components/DiffView';
 import { MarkdownEditor } from '@/components/MarkdownEditor';
-
-interface Site {
-  id: number; domain: string; slug: string | null; name_zh: string | null; status: string;
-}
 
 interface Content {
   home: { heroTitle: string; heroSubtitle: string; heroImage: string; features: { title: string; body: string; icon?: string }[] };
@@ -85,7 +84,8 @@ function contentForDiff(value: unknown): Record<string, unknown> | null {
 }
 
 export default function ContentPage() {
-  const [sites, setSites] = useState<Site[]>([]);
+  const directory = useSiteDirectory();
+  const sites = directory.options;
   const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
   const [content, setContent] = useState<Content | null>(null);
   const [tab, setTab] = useState<EditorTab>('hero');
@@ -109,15 +109,8 @@ export default function ContentPage() {
   }, [dirty]);
 
   useEffect(() => {
-    apiGet<{ sites: Site[] }>('/api/sites', { toast: false })
-      .then((data) => {
-        const list = data.sites ?? [];
-        setSites(list);
-        // 仅首次挂载时设定默认站点
-        if (list.length > 0 && !selectedSiteId) setSelectedSiteId(list[0]!.id);
-      })
-      .catch(() => {});
-  }, []);
+    if (!selectedSiteId && sites[0]) setSelectedSiteId(Number(sites[0].value));
+  }, [sites, selectedSiteId]);
 
   useEffect(() => {
     if (!selectedSiteId) return;
@@ -329,12 +322,13 @@ export default function ContentPage() {
               预览草稿 ↗
             </Button>
           )}
-          <Select
-            value={String(selectedSiteId ?? '')}
-            disabled={saving || cloning}
-            onChange={(e) => { if (!dirty || window.confirm('有未保存的修改，确定切换站点？')) setSelectedSiteId(Number(e.target.value)); }}
-            options={sites.map((s) => ({ value: String(s.id), label: `${s.domain} (${s.name_zh ?? s.slug ?? s.id})` }))}
-          />
+          <ResourceSelect kind="站点" ariaLabel="编辑站点" options={sites}
+            value={String(selectedSiteId ?? '')} disabled={saving || cloning}
+            onChange={(value) => {
+              if (dirty && !window.confirm('有未保存的修改，确定切换站点？')) return;
+              setSelectedSiteId(Number(value));
+              setCloneSourceId(null);
+            }} />
             <Button onClick={saveContent} loading={saving} disabled={!content || !editor || !dirty}>
               {saved && !dirty ? '草稿已保存 ✓' : '保存草稿'}
             </Button>
@@ -367,16 +361,10 @@ export default function ContentPage() {
         <Card className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-[var(--color-muted-foreground)]">从其他站点复制内容:</span>
-            <Select
-              value={String(cloneSourceId ?? '')}
-              onChange={(e) => setCloneSourceId(e.target.value ? Number(e.target.value) : null)}
-              options={[
-                { value: '', label: '选择源站点…' },
-                ...sites
-                  .filter((s) => s.id !== selectedSiteId)
-                  .map((s) => ({ value: String(s.id), label: `${s.domain} (${s.name_zh ?? s.slug ?? s.id})` })),
-              ]}
-            />
+            <ResourceSelect kind="站点" ariaLabel="源站点" placeholder="选择源站点…"
+              value={String(cloneSourceId ?? '')} disabled={saving || cloning}
+              onChange={(value) => setCloneSourceId(value ? Number(value) : null)}
+              options={sites.filter((s) => Number(s.value) !== selectedSiteId)} />
             <Button
               size="sm"
               variant="secondary"

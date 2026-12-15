@@ -1,7 +1,10 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { projectOptions } from '@/lib/use-site-directory';
+
 import { useState } from 'react';
-import { Button, Input, Modal, Select } from '@cncopy/ui';
+import { Button, Input, Modal } from '@cncopy/ui';
 import { apiPost } from '@/lib/api-client';
 import { validateFields, req, int, type FieldErrors } from '@/lib/form-validation';
 import { EMPTY_WIZARD, PRESET_THEMES } from './constants';
@@ -144,16 +147,9 @@ export function SiteWizardModal({
               <p className="text-sm text-[var(--color-muted-foreground)]">
                 选择站点归属的项目（若项目尚未创建，请先到「项目管理」新建）。
               </p>
-              <Select
-                label="项目"
-                value={wizard.project_id}
-                error={errors.project_id}
-                onChange={(e) => setWizard({ ...wizard, project_id: e.target.value })}
-                options={[
-                  { value: '', label: '请选择项目…' },
-                  ...projectsList.map((p) => ({ value: String(p.id), label: `#${p.id} ${p.name} (${p.key})` })),
-                ]}
-              />
+              <ResourceSelect kind="项目" label="项目" placeholder="请选择项目…" options={projectOptions(projectsList)}
+                value={wizard.project_id} error={errors.project_id}
+                onChange={(value) => setWizard({ ...wizard, project_id: value })} />
             </div>
           )}
 

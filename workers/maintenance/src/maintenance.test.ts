@@ -47,6 +47,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     `CREATE TABLE IF NOT EXISTS download_attempts (charge_hash TEXT,refunded INTEGER DEFAULT 0,id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, state TEXT NOT NULL, is_range INTEGER NOT NULL DEFAULT 0, bytes_sent INTEGER NOT NULL DEFAULT 0, outcome TEXT, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      group_name TEXT, tags TEXT NOT NULL DEFAULT '[]',
       github_owner TEXT, github_repo TEXT, official_url TEXT, license_name TEXT,
       authorization_note TEXT, github_visibility TEXT NOT NULL DEFAULT 'PUBLIC',
       source_auth_mode TEXT NOT NULL DEFAULT 'NONE', status TEXT NOT NULL DEFAULT 'ACTIVE',

@@ -1,12 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, Button, Card, Table, showToast, type Column } from '@cncopy/ui';
+import { Badge, Button, Card, Table, Pagination, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
 
+import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import { SearchInput } from '../_components/SearchInput';
+import type { ProjectSummary } from '@/lib/project-classification';
+
 interface SeoSiteRow {
+  project: ProjectSummary;
   id: number;
   domain: string;
   name_zh: string | null;
@@ -34,6 +39,10 @@ export default function SeoPanelPage() {
     [],
   );
   const [pushingId, setPushingId] = useState<number | 'all' | null>(null);
+
+  const table = useProjectTable<SeoSiteRow>({
+    data: data?.sites ?? [], pageSize: 15, searchText: (s) => `${s.name_zh ?? ''} ${s.domain}`,
+  }, (s) => s.project);
 
   async function triggerPush(siteId?: number) {
     setPushingId(siteId ?? 'all');
@@ -63,6 +72,7 @@ export default function SeoPanelPage() {
         <div>
           <p className="font-medium text-[var(--color-foreground)]">{s.name_zh ?? s.domain}</p>
           <p className="font-data text-xs text-[var(--color-muted-foreground)]">{s.domain}</p>
+          <ProjectLabels project={s.project} />
         </div>
       ),
     },
@@ -157,10 +167,13 @@ export default function SeoPanelPage() {
           </Card>
 
           <Card>
-            <h2 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">
-              活跃站点（{data?.sites.length ?? 0}）
-            </h2>
-            <Table columns={siteColumns} data={data?.sites ?? []} loading={loading} rowKey={(s) => String(s.id)} />
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">活跃站点（{data?.sites.length ?? 0}）</h2>
+              <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索站点、域名或项目" />
+            </div>
+            {table.filters}
+            <Table columns={siteColumns} data={table.rows} loading={loading} rowKey={(s) => String(s.id)} />
+            <Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" />
           </Card>
 
           <Card>

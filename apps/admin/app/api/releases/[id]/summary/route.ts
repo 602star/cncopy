@@ -15,7 +15,8 @@ export const GET = defineIdApi({ positive: true, handler: ({ db }, id) => {
     const editor = editorContent(db, site.id, contentSlug(site.slug, project.key));
     const draft = editor.content.releaseSummaries.find(s => s.tag === release.tag);
     const published = editor.published.releaseSummaries.find(s => s.tag === release.tag);
-    return { id: site.id, domain: site.domain, version: editor.version, hasDraft: hasOtherContentChanges(editor, release.tag),
+    return { id: site.id, domain: site.domain, project_id: site.project_id, name_zh: site.name_zh,
+      slug: site.slug, brand_name: site.brand_name, version: editor.version, hasDraft: hasOtherContentChanges(editor, release.tag),
       draftRevisionId: editor.draftRevisionId, draft: draft?.summary ?? '', published: published?.summary ?? '', sourceHash: draft?.sourceHash ?? hash,
       outdated: !!draft?.sourceHash && draft.sourceHash !== hash };
   });

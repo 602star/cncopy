@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Badge,
   Button,
@@ -16,16 +16,16 @@ import {
 } from '@cncopy/ui';
 import { apiGet, apiPost, apiPatch, useApi } from '@/lib/api-client';
 import { PackageIcon } from '../_components/icons';
-import { useDataTable } from '@/lib/use-data-table';
+import { MAX_BATCH, parseTags, type Classification, type ManagedProject } from '@/lib/project-classification';
+import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import { ClassificationManager } from './ClassificationManager';
+import { BatchClassification, ClassificationFields, tagError } from './ClassificationFields';
 import { validateFields, req, pattern, type FieldErrors } from '@/lib/form-validation';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
 import { ErrorState } from '../_components/ErrorState';
 
-interface Project {
-  id: number;
-  key: string;
-  name: string;
+interface Project extends ManagedProject {
   github_owner: string | null;
   github_repo: string | null;
   official_url: string | null;
@@ -39,6 +39,8 @@ interface Project {
 }
 
 interface EditForm {
+  group_name: string;
+  tags: string;
   name: string;
   key: string;
   official_url: string;
@@ -75,13 +77,21 @@ function expiryBadge(iso: string | null) {
 }
 
 export default function ProjectsPage() {
-  const { data, loading, error: loadError, reload } = useApi<{ projects: Project[] }>(
-    () => apiGet('/api/projects', { toast: false }),
+  const { data, loading, error: loadError, reload } = useApi<{ projects: Project[]; classifications: Classification[] }>(
+    () => apiGet('/api/projects?include=classifications', { toast: false }),
     [],
   );
   const projects = data?.projects ?? [];
+  const [manageOpen, setManageOpen] = useState(false);
+  const choices = useMemo(() => {
+    const items = data?.classifications ?? [];
+    const collator = new Intl.Collator('zh-CN');
+    const names = (kind: Classification['kind']) => items.filter((item) => item.kind === kind)
+      .map((item) => item.name).sort(collator.compare);
+    return { groups: names('group'), tags: names('tag') };
+  }, [data]);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ key: '', name: '', github_owner: '', github_repo: '' });
+  const [form, setForm] = useState({ key: '', name: '', github_owner: '', github_repo: '', group_name: '', tags: '' });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
 
@@ -91,10 +101,13 @@ export default function ProjectsPage() {
   const [disableTarget, setDisableTarget] = useState<Project | null>(null);
   const [toggling, setToggling] = useState(false);
 
-  const table = useDataTable<Project>({
+  const [selected, setSelected] = useState(new Set<number>());
+  const [batchOpen, setBatchOpen] = useState(false);
+  const clearSelection = () => setSelected(new Set<number>());
+  const table = useProjectTable<Project>({
     data: projects,
     pageSize: 10,
-    searchText: (p) => `${p.name} ${p.key} ${p.github_owner ?? ''} ${p.github_repo ?? ''}`,
+    searchText: (p) => `${p.github_owner ?? ''} ${p.github_repo ?? ''}`,
     sortValue: (p, key) => {
       if (key === 'id') return p.id;
       if (key === 'name') return p.name;
@@ -103,7 +116,21 @@ export default function ProjectsPage() {
       return null;
     },
     initialSort: { key: 'id', dir: 'asc' },
-  });
+  }, (p) => p, clearSelection);
+
+  function toggleSelection(ids: number[]) {
+    const next = new Set(selected);
+    const remove = ids.every((id) => next.has(id));
+    for (const id of ids) {
+      if (remove) next.delete(id);
+      else next.add(id);
+    }
+    if (next.size > MAX_BATCH) {
+      showToast(`每次最多选择 ${MAX_BATCH} 个项目`, 'error');
+      return;
+    }
+    setSelected(next);
+  }
 
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
@@ -113,15 +140,18 @@ export default function ProjectsPage() {
       pattern('key', '项目 Key', /^[a-z0-9-]+$/, '只能包含小写字母、数字、连字符'),
     ]);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0 || tagError(form.tags)) return;
     setSaving(true);
     try {
-      await apiPost('/api/projects', form);
+      await apiPost('/api/projects', { ...form, tags: parseTags(form.tags) });
       showToast('项目创建成功', 'success');
       setShowForm(false);
-      setForm({ key: '', name: '', github_owner: '', github_repo: '' });
+      setForm({ key: '', name: '', github_owner: '', github_repo: '', group_name: '', tags: '' });
       setErrors({});
+      table.resetFilters();
       void reload();
+    } catch {
+      // api-client 已显示错误。
     } finally {
       setSaving(false);
     }
@@ -130,6 +160,8 @@ export default function ProjectsPage() {
   function startEdit(p: Project) {
     setEditing(p);
     setEditForm({
+      group_name: p.group_name ?? '',
+      tags: p.tags.join('，'),
       name: p.name,
       key: p.key,
       official_url: p.official_url ?? '',
@@ -155,10 +187,12 @@ export default function ProjectsPage() {
       ],
     );
     setEditErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0 || tagError(editForm.tags)) return;
     setSaving(true);
     try {
       await apiPatch(`/api/projects/${editing.id}`, {
+        ...(editForm.group_name.trim() !== (editing.group_name ?? '') ? { group_name: editForm.group_name.trim() || null } : {}),
+        ...(editForm.tags !== editing.tags.join('，') ? { tags: parseTags(editForm.tags) } : {}),
         name: editForm.name,
         key: editForm.key,
         official_url: editForm.official_url || null,
@@ -175,7 +209,10 @@ export default function ProjectsPage() {
       showToast('项目已更新', 'success');
       setEditing(null);
       setEditForm(null);
+      clearSelection();
       void reload();
+    } catch {
+      // api-client 已显示错误。
     } finally {
       setSaving(false);
     }
@@ -196,15 +233,23 @@ export default function ProjectsPage() {
   }
 
   const columns: Column<Project>[] = [
+    { key: 'select', header: '', render: (p) => (
+      <input type="checkbox" aria-label={`选择项目 ${p.name}`} checked={selected.has(p.id)}
+        onChange={() => toggleSelection([p.id])} />
+    ) },
     { key: 'id', header: 'ID', sortable: true, render: (p) => <span className="text-[var(--color-muted-foreground)]">#{p.id}</span> },
-    { key: 'name', header: '名称', sortable: true, render: (p) => <span className="font-medium text-[var(--color-foreground)]">{p.name}</span> },
-    { key: 'key', header: 'Key', sortable: true, render: (p) => <code className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{p.key}</code> },
-    { key: 'github', header: 'GitHub', render: (p) => <span className="text-[var(--color-muted-foreground)]">{p.github_owner ?? '—'}/{p.github_repo ?? '—'}</span> },
-    { key: 'visibility', header: '可见性', render: (p) => <span className="text-[var(--color-muted-foreground)]">{VISIBILITY_LABEL[p.github_visibility] ?? p.github_visibility}</span> },
-    { key: 'expiry', header: '授权到期', render: (p) => expiryBadge(p.authorization_expires_at) },
-    { key: 'status', header: '状态', sortable: true, render: (p) => <Badge variant={p.status === 'ACTIVE' ? 'success' : 'warning'}>{p.status === 'ACTIVE' ? '正常' : p.status}</Badge> },
+    { key: 'name', header: '名称', sortable: true, render: (p) => <div className="min-w-32 max-w-52 break-words"><span className="font-medium">{p.name}</span><ProjectLabels project={p} /></div> },
+    { key: 'key', header: 'Key', sortable: true, render: (p) => <code title={p.key} className="inline-block max-w-36 truncate rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{p.key}</code> },
+    { key: 'github', header: 'GitHub', render: (p) => {
+      const repo = [p.github_owner, p.github_repo].filter(Boolean).join('/');
+      return <span title={repo} className="block max-w-40 truncate text-[var(--color-muted-foreground)]">{repo || '—'}</span>;
+    } },
+    { key: 'visibility', className: 'whitespace-nowrap', header: '可见性', render: (p) => <span className="text-[var(--color-muted-foreground)]">{VISIBILITY_LABEL[p.github_visibility] ?? p.github_visibility}</span> },
+    { key: 'expiry', className: 'whitespace-nowrap', header: '授权到期', render: (p) => expiryBadge(p.authorization_expires_at) },
+    { key: 'status', className: 'whitespace-nowrap', header: '状态', sortable: true, render: (p) => <Badge variant={p.status === 'ACTIVE' ? 'success' : 'warning'}>{p.status === 'ACTIVE' ? '正常' : p.status}</Badge> },
     {
       key: 'actions',
+      className: 'whitespace-nowrap',
       header: '操作',
       render: (p) => (
         <div className="flex gap-2">
@@ -221,20 +266,54 @@ export default function ProjectsPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="项目管理"
-        description="管理平台上的所有项目"
+        description="在这里维护分组和标签，关联站点和域名会自动跟随。"
         actions={
           <>
-            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索名称 / Key / GitHub" />
+            <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目、分组或标签" />
+            <Button variant="secondary" disabled={loading || !!loadError} onClick={() => setManageOpen(true)}>管理分组和标签</Button>
             <Button onClick={() => setShowForm(true)}>新建项目</Button>
           </>
         }
       />
+
+      {projects.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          {table.filters}
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" disabled={!table.rows.length}
+              onClick={() => toggleSelection(table.rows.map((p) => p.id))}>
+              {table.rows.length && table.rows.every((p) => selected.has(p.id)) ? '取消全选本页' : '全选本页'}
+            </Button>
+            <Button size="sm" disabled={!selected.size} onClick={() => setBatchOpen(true)}>
+              批量整理{selected.size ? `（${selected.size}）` : ''}
+            </Button>
+            {selected.size > 0 && <Button size="sm" variant="ghost" onClick={clearSelection}>取消选择</Button>}
+          </div>
+        </div>
+      )}
+
+      {manageOpen && <ClassificationManager
+        projects={projects}
+        choices={choices}
+        onClose={() => setManageOpen(false)}
+        onView={(item) => { table.showClassification(item); setManageOpen(false); }}
+        onReload={reload}
+        onChange={(item, target) => { clearSelection(); table.followClassification(item, target); }}
+        error={loadError}
+      />}
+
+      {batchOpen && <BatchClassification ids={[...selected]} choices={choices}
+        onClose={() => setBatchOpen(false)}
+        onSaved={() => { setBatchOpen(false); clearSelection(); void reload(); }} />}
 
       <Modal open={showForm} onClose={() => setShowForm(false)} title="新建项目" size="lg" footer={<><Button variant="ghost" onClick={() => setShowForm(false)}>取消</Button><Button loading={saving} onClick={createProject}>创建</Button></>}>
         <form onSubmit={createProject} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="项目 Key" value={form.key} error={errors.key} onChange={(e) => setForm({ ...form, key: e.target.value })} required placeholder="my-project" />
             <Input label="项目名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required placeholder="My Project" />
+            <ClassificationFields choices={choices} group={form.group_name} tags={form.tags}
+              onGroup={(group_name) => setForm({ ...form, group_name })}
+              onTags={(tags) => setForm({ ...form, tags })} />
             <Input label="GitHub Owner" value={form.github_owner} onChange={(e) => setForm({ ...form, github_owner: e.target.value })} placeholder="owner" />
             <Input label="GitHub Repo" value={form.github_repo} onChange={(e) => setForm({ ...form, github_repo: e.target.value })} placeholder="repo" />
           </div>
@@ -247,6 +326,9 @@ export default function ProjectsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="项目 Key" value={editForm.key} error={editErrors.key} onChange={(e) => setEditForm({ ...editForm, key: e.target.value })} />
             <Input label="项目名称" value={editForm.name} error={editErrors.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+            <ClassificationFields choices={choices} group={editForm.group_name} tags={editForm.tags}
+              onGroup={(group_name) => setEditForm({ ...editForm, group_name })}
+              onTags={(tags) => setEditForm({ ...editForm, tags })} />
             <Input label="官方地址" value={editForm.official_url} onChange={(e) => setEditForm({ ...editForm, official_url: e.target.value })} placeholder="https://…" />
             <Input label="官方文档" value={editForm.docs_url} onChange={(e) => setEditForm({ ...editForm, docs_url: e.target.value })} placeholder="https://…/docs" />
             <Input label="许可名称" value={editForm.license_name} onChange={(e) => setEditForm({ ...editForm, license_name: e.target.value })} placeholder="MIT / GPL…" />

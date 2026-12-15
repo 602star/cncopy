@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type {
   HostType,
   ProjectStatus,
@@ -7,12 +7,24 @@ import type {
   SourceAuthMode,
 } from '@cncopy/shared';
 
+// 分类可先创建再分配。名称在各自类型内唯一，项目中直接输入的新名称由迁移中的触发器登记。
+export const projectClassifications = sqliteTable(
+  'project_classifications',
+  {
+    kind: text('kind', { enum: ['group', 'tag'] }).notNull(),
+    name: text('name').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.name] })],
+);
+
 export const projects = sqliteTable(
   'projects',
   {
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
     key: text('key').notNull().unique(),
     name: text('name').notNull(),
+    group_name: text('group_name'),
+    tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
     github_owner: text('github_owner'),
     github_repo: text('github_repo'),
     official_url: text('official_url'),

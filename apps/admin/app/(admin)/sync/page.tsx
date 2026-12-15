@@ -1,18 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, Button, Card, Table, ConfirmDialog, showToast, type Column } from '@cncopy/ui';
+import { Badge, Button, Card, Table, Pagination, ConfirmDialog, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
-import { useDataTable } from '@/lib/use-data-table';
+import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import type { ProjectSummary } from '@/lib/project-classification';
 import { pollJobUntilDone, pollJobsUntilDone } from '@/lib/sync-poll';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
 import { ErrorState } from '../_components/ErrorState';
 
-interface Project {
-  id: number;
-  key: string;
-  name: string;
+interface Project extends ProjectSummary {
   github_owner: string | null;
   github_repo: string | null;
   status: string;
@@ -42,10 +40,11 @@ export default function SyncPage() {
   );
   const projects = data?.projects ?? [];
 
-  const table = useDataTable<Project>({
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const table = useProjectTable<Project>({
     data: projects,
     pageSize: 15,
-    searchText: (p) => `${p.name} ${p.key} ${p.github_owner ?? ''} ${p.github_repo ?? ''}`,
+    searchText: (p) => `${p.github_owner ?? ''} ${p.github_repo ?? ''}`,
     sortValue: (p, key) => {
       if (key === 'name') return p.name;
       if (key === 'last_sync_at') return p.last_sync_at ? new Date(p.last_sync_at).getTime() : 0;
@@ -53,12 +52,12 @@ export default function SyncPage() {
       return null;
     },
     initialSort: { key: 'name', dir: 'asc' },
-  });
+  }, (p) => p, () => setSelected(new Set()));
 
+  const pageProjects = table.rows.filter((p) => p.github_owner && p.github_repo);
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Project | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkSyncing, setBulkSyncing] = useState(false);
 
   function toggleSelect(id: number) {
@@ -72,7 +71,7 @@ export default function SyncPage() {
 
   function toggleSelectPage() {
     setSelected((prev) => {
-      const pageIds = table.rows.filter((p) => p.github_owner && p.github_repo).map((p) => p.id);
+      const pageIds = pageProjects.map((p) => p.id);
       const allSelected = pageIds.length > 0 && pageIds.every((id) => prev.has(id));
       const next = new Set(prev);
       for (const id of pageIds) {
@@ -162,6 +161,7 @@ export default function SyncPage() {
         <div>
           <p className="font-medium text-[var(--color-foreground)]">{p.name}</p>
           <p className="text-xs text-[var(--color-muted-foreground)]">{p.key}</p>
+          <ProjectLabels project={p} />
         </div>
       ),
     },
@@ -198,7 +198,7 @@ export default function SyncPage() {
       <PageHeader
         title="GitHub 同步"
         description="查看各项目的 GitHub Release 元数据同步状态，手动触发同步"
-        actions={<SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目 / 仓库" />}
+        actions={<SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目、仓库或标签" />}
       />
 
       {syncResult && (
@@ -207,6 +207,7 @@ export default function SyncPage() {
         </Card>
       )}
 
+      {table.filters}
       {loading ? (
         <Card><Table columns={columns} data={[]} loading /></Card>
       ) : loadError ? (
@@ -215,15 +216,22 @@ export default function SyncPage() {
         <Card><p className="py-8 text-center text-[var(--color-muted-foreground)]">暂无项目</p></Card>
       ) : (
         <Card>
+          {pageProjects.length > 0 && !selected.size && (
+            <Button size="sm" className="mb-3" variant="secondary" onClick={toggleSelectPage}>全选本页</Button>
+          )}
           {selected.size > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-[var(--color-info-soft)] bg-[var(--color-info-soft)] px-3 py-2">
               <span className="text-sm font-medium text-[var(--color-info-soft-foreground)]">已选 {selected.size} 个项目</span>
-              <Button size="sm" variant="secondary" onClick={toggleSelectPage}>全选本页</Button>
-              <Button size="sm" onClick={() => void bulkSync()} loading={bulkSyncing}>批量同步</Button>
+              {pageProjects.length > 0 && <Button size="sm" variant="secondary" onClick={toggleSelectPage}>
+                {pageProjects.some((p) => !selected.has(p.id)) ? '全选本页' : '取消全选本页'}
+              </Button>}
+              {selected.size > 50 && <span className="text-sm text-[var(--color-danger)]">单次最多同步 50 个项目</span>}
+              <Button size="sm" disabled={selected.size > 50} onClick={() => void bulkSync()} loading={bulkSyncing}>批量同步</Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>清除</Button>
             </div>
           )}
           <Table columns={columns} data={table.rows} rowKey={(p) => String(p.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
+          <Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" />
         </Card>
       )}
 

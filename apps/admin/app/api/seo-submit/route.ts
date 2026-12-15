@@ -1,7 +1,9 @@
-import { and, desc, eq, isNotNull, releases, sites, systemLogs, writeSystemLog } from '@cncopy/db';
+import { and, desc, eq, isNotNull, projects, releases, sites, systemLogs, writeSystemLog } from '@cncopy/db';
 import { ReleaseStatus, SiteStatus } from '@cncopy/shared';
 import { z } from 'zod';
 import { defineApi, err, ok } from '@/lib/api';
+
+import { projectColumns } from '@/lib/project-columns';
 
 export const runtime = 'nodejs';
 
@@ -17,6 +19,7 @@ export const GET = defineApi({
     const indexNowKey = (process.env.INDEXNOW_KEY ?? '').trim();
     const activeSites = await db
       .select({
+        project: projectColumns,
         id: sites.id,
         domain: sites.domain,
         name_zh: sites.name_zh,
@@ -24,6 +27,7 @@ export const GET = defineApi({
         status: sites.status,
       })
       .from(sites)
+      .innerJoin(projects, eq(sites.project_id, projects.id))
       .where(eq(sites.status, SiteStatus.ACTIVE));
 
     const recentLogs = await db

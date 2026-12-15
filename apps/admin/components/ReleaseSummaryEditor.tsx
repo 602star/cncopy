@@ -1,11 +1,16 @@
 'use client';
+
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { siteOptions, type SiteSummary } from '@/lib/use-site-directory';
 import { useEffect, useState } from 'react';
-import { Button, Select, ConfirmDialog, showToast } from '@cncopy/ui';
+import { Button, ConfirmDialog, showToast } from '@cncopy/ui';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 
-type Target = { id: number; domain: string; version: number; hasDraft: boolean; draft: string;
+import type { ProjectSummary } from '@/lib/project-classification';
+
+type Target = SiteSummary & { version: number; hasDraft: boolean; draft: string;
   published: string; sourceHash: string; outdated: boolean; draftRevisionId: number };
-export default function ReleaseSummaryEditor({ releaseId, releaseTag }: { releaseId: number; releaseTag: string }) {
+export default function ReleaseSummaryEditor({ releaseId, releaseTag, project }: { releaseId: number; releaseTag: string; project?: ProjectSummary }) {
   const [targets, setTargets] = useState<Target[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [text, setText] = useState('');
@@ -62,8 +67,9 @@ export default function ReleaseSummaryEditor({ releaseId, releaseTag }: { releas
     <h3 className="font-medium">中文更新摘要</h3>
     {error ? <Button onClick={() => void load().then(list => { if (list[0]) choose(list[0]); }).catch(() => setError(true))}>重新加载摘要</Button> :
       targets.length === 0 ? <p className="text-sm">该项目暂无站点。</p> : <>
-      <Select value={String(selected ?? '')} disabled={busy} options={targets.map(t => ({ value: String(t.id), label: t.domain }))}
-        onChange={e => { const next = targets.find(t => t.id === Number(e.target.value)); if (next && (!dirty || window.confirm('放弃尚未保存的摘要？'))) choose(next); }} />
+      <ResourceSelect kind="站点" ariaLabel="摘要站点" value={String(selected ?? '')} disabled={busy}
+        options={siteOptions(targets, project ? [project] : [])}
+        onChange={(value) => { const next = targets.find(t => t.id === Number(value)); if (next && (!dirty || window.confirm('放弃尚未保存的摘要？'))) choose(next); }} />
       <p className="text-xs text-[var(--color-muted-foreground)]">{target?.draft && target.draft !== target.published ? '摘要草稿待发布' : target?.published ? '摘要已发布' : '尚未填写摘要'} · {target?.hasDraft ? '站点有未发布内容，请保存草稿后统一发布' : '可直接发布摘要'}{target?.outdated ? ' · 原文已更新，请重新核对摘要' : ''}</p>
       {target?.published && <p className="border-l-2 border-[var(--color-border)] pl-3 text-sm">线上：{target.published}</p>}
       <textarea disabled={busy} aria-label="中文摘要" rows={4} maxLength={2000} value={text} onChange={e => setText(e.target.value)}

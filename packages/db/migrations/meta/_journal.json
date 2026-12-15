@@ -204,6 +204,20 @@
       "when": 1797226385644,
       "tag": "0028_site_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797294252534,
+      "tag": "0029_project_classification",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797295198384,
+      "tag": "0030_classification_catalog",
+      "breakpoints": true
     }
   ]
 }

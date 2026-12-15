@@ -25,6 +25,8 @@ export const PATCH = defineIdApi({
     await db
       .update(projects)
       .set({
+        ...(d.group_name !== undefined ? { group_name: d.group_name } : {}),
+        ...(d.tags !== undefined ? { tags: d.tags } : {}),
         ...(d.name !== undefined ? { name: d.name } : {}),
         ...(d.key !== undefined ? { key: d.key } : {}),
         ...(d.official_url !== undefined ? { official_url: d.official_url ?? null } : {}),

@@ -1,7 +1,10 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { projectOptions, useSiteDirectory } from '@/lib/use-site-directory';
+
 import CodeLookup from './CodeLookup';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, Button, Input, Select, Table, Pagination, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
@@ -89,9 +92,9 @@ export default function RedeemPage() {
   const [submitting, setSubmitting] = useState(false);
 
   // 下拉数据源:站点 / 项目 / Release / 资产(资产按所选 Release 级联加载)。
-  const [sites, setSites] = useState<Option[]>([]);
-  const [projects, setProjects] = useState<Option[]>([]);
-  const [releases, setReleases] = useState<Option[]>([]);
+  const directory = useSiteDirectory();
+  const sites = directory.options;
+  const projects = directory.data?.projects;
   const [assets, setAssets] = useState<Option[]>([]);
 
   const [form, setForm] = useState({
@@ -106,6 +109,19 @@ export default function RedeemPage() {
   });
   const [errors, setErrors] = useState<FieldErrors>({});
 
+  const needsVersions = showForm && (form.scope_type === 'release' || form.scope_type === 'asset');
+  const versions = useApi<{ releases: { id: number; tag: string; name: string | null; project_id: number; project_name: string }[] }>(
+    () => needsVersions ? apiGet('/api/releases?view=options') : Promise.resolve({ releases: [] }),
+    [needsVersions],
+  );
+  const releases = useMemo(() => {
+    const byProject = new Map(projects?.map((p) => [p.id, p]));
+    return (versions.data?.releases ?? []).map((r) => ({
+      value: String(r.id), label: `${r.project_name} / ${r.tag} (#${r.id})`,
+      project: byProject.get(r.project_id), keywords: r.name ?? '',
+    }));
+  }, [versions.data, projects]);
+
   const table = useDataTable<RedeemBatch>({
     data: batches,
     pageSize: 15,
@@ -119,42 +135,6 @@ export default function RedeemPage() {
     },
     initialSort: { key: 'id', dir: 'asc' },
   });
-
-  useEffect(() => {
-    let active = true;
-    async function loadOptions() {
-      try {
-        const [s, p, r] = await Promise.all([
-          apiGet<{ sites: { id: number; domain: string; brand_name: string | null; name_zh: string | null }[] }>(
-            '/api/sites',
-            { toast: false },
-          ),
-          apiGet<{ projects: { id: number; name: string }[] }>('/api/projects', { toast: false }),
-          apiGet<{ releases: { id: number; tag: string; name: string | null; project_name: string }[] }>(
-            '/api/releases',
-            { toast: false },
-          ),
-        ]);
-        if (!active) return;
-        setSites(
-          s.sites.map((x) => ({
-            value: String(x.id),
-            label: `${x.domain}${x.brand_name ? ` · ${x.brand_name}` : x.name_zh ? ` · ${x.name_zh}` : ''}`,
-          })),
-        );
-        setProjects(p.projects.map((x) => ({ value: String(x.id), label: x.name })));
-        setReleases(
-          r.releases.map((x) => ({ value: String(x.id), label: `${x.project_name} / ${x.tag}` })),
-        );
-      } catch {
-        // 下拉加载失败静默,用户仍可手填回退(见下方 input 分支外的说明)。
-      }
-    }
-    void loadOptions();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   async function loadAssets(releaseId: string): Promise<void> {
     if (!releaseId) {
@@ -342,13 +322,9 @@ export default function RedeemPage() {
         <Card className="mb-6">
           <form onSubmit={createBatch} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Select
-                label="站点"
-                value={form.site_id}
-                error={errors.site_id}
-                onChange={(e) => setForm({ ...form, site_id: e.target.value })}
-                options={[{ value: '', label: '请选择站点' }, ...sites]}
-              />
+              <ResourceSelect kind="站点" label="站点" placeholder="请选择站点" options={sites}
+                value={form.site_id} error={errors.site_id}
+                onChange={(value) => setForm({ ...form, site_id: value })} />
               <Input
                 label="批次名称"
                 value={form.batch_name}
@@ -392,31 +368,20 @@ export default function RedeemPage() {
                 ]}
               />
               {form.scope_type === 'site' && (
-                <Select
-                  label="站点范围（可选）"
+                <ResourceSelect kind="站点" label="站点范围（可选）" placeholder="不限（整个站点）" options={sites}
                   value={form.scope_id}
-                  onChange={(e) => setForm({ ...form, scope_id: e.target.value })}
-                  options={[{ value: '', label: '不限（整个站点）' }, ...sites]}
-                />
+                  onChange={(value) => setForm({ ...form, scope_id: value })} />
               )}
               {form.scope_type === 'release' && (
-                <Select
-                  label="Release"
-                  value={form.scope_id}
-                  error={errors.scope_id}
-                  onChange={(e) => setForm({ ...form, scope_id: e.target.value })}
-                  options={[{ value: '', label: '请选择 Release' }, ...releases]}
-                />
+                <ResourceSelect kind="版本" label="Release" placeholder="请选择 Release" options={releases}
+                  value={form.scope_id} error={errors.scope_id}
+                  onChange={(value) => setForm({ ...form, scope_id: value })} />
               )}
               {form.scope_type === 'asset' && (
                 <>
-                  <Select
-                    label="所属 Release"
-                    value={form.asset_release_id}
-                    error={errors.asset_release_id}
-                    onChange={(e) => changeAssetRelease(e.target.value)}
-                    options={[{ value: '', label: '请选择 Release' }, ...releases]}
-                  />
+                  <ResourceSelect kind="版本" label="所属 Release" placeholder="请选择 Release" options={releases}
+                    value={form.asset_release_id} error={errors.asset_release_id}
+                    onChange={changeAssetRelease} />
                   <Select
                     label="资产"
                     value={form.scope_id}
@@ -427,13 +392,9 @@ export default function RedeemPage() {
                 </>
               )}
               {form.scope_type === 'product' && (
-                <Select
-                  label="项目"
-                  value={form.scope_id}
-                  error={errors.scope_id}
-                  onChange={(e) => setForm({ ...form, scope_id: e.target.value })}
-                  options={[{ value: '', label: '请选择项目' }, ...projects]}
-                />
+                <ResourceSelect kind="项目" label="项目" placeholder="请选择项目" options={projectOptions(projects ?? [])}
+                  value={form.scope_id} error={errors.scope_id}
+                  onChange={(value) => setForm({ ...form, scope_id: value })} />
               )}
             </div>
             <Input label="过期时间（可选，本地时间）" type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} />

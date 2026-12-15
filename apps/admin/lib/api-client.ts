@@ -205,18 +205,21 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: unknown[] = []): ApiL
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const fetcherRef = useRef(fetcher);
+  const latestRequest = useRef(0);
   fetcherRef.current = fetcher;
 
   const reload = useCallback(async () => {
+    // 连续切换筛选条件时，旧请求可能更晚返回。只展示最后一次查询的结果。
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
       const result = await fetcherRef.current();
-      setData(result);
+      if (requestId === latestRequest.current) setData(result);
     } catch (err) {
-      setError(messageForError(err, '加载失败'));
+      if (requestId === latestRequest.current) setError(messageForError(err, '加载失败'));
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, []);
 

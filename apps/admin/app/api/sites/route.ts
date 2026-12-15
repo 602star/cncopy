@@ -4,6 +4,8 @@ import { writeAudit } from '@/lib/audit';
 import { siteCreateSchema } from '@/lib/validation';
 import { created, defineApi, notFound, ok } from '@/lib/api';
 
+import { projectColumns } from '@/lib/project-columns';
+
 export const runtime = 'nodejs';
 
 export const GET = defineApi({
@@ -17,11 +19,21 @@ export const GET = defineApi({
       if (Number.isInteger(n)) projectId = n;
     }
 
-    const base = db.select().from(sites);
+    const base = url.searchParams.get('view') === 'options'
+      ? db.select({
+          id: sites.id, project_id: sites.project_id, name_zh: sites.name_zh,
+          domain: sites.domain, brand_name: sites.brand_name, slug: sites.slug,
+          www_domain: sites.www_domain, download_domain: sites.download_domain,
+        }).from(sites)
+      : db.select().from(sites);
     const list =
       projectId === null
         ? await base.orderBy(sites.id)
         : await base.where(eq(sites.project_id, projectId)).orderBy(sites.id);
+    if (url.searchParams.get('include') === 'projects') {
+      const summaries = await db.select(projectColumns).from(projects).orderBy(projects.id);
+      return ok({ sites: list, projects: summaries });
+    }
     return ok({ sites: list });
   },
 });

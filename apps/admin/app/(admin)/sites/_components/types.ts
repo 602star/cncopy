@@ -1,5 +1,6 @@
 'use client';
 
+import type { ProjectSummary } from '@/lib/project-classification';
 import type { SiteTheme } from '@cncopy/ui/theme';
 
 /** 站点列表项(与 /api/sites 返回对齐)。 */
@@ -33,11 +34,7 @@ export interface EditForm {
   logo_url: string;
 }
 
-export interface ProjectOption {
-  id: number;
-  name: string;
-  key: string;
-}
+export type ProjectOption = ProjectSummary;
 
 export interface HealthCheckItem {
   check: string;

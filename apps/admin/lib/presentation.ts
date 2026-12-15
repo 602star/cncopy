@@ -61,6 +61,11 @@ export const ACTION_META: Record<string, ActionMeta> = {
   'pan_distribution.delete': { label: '删除网盘渠道', verb: 'delete' },
   'project.create': { label: '创建项目', verb: 'create' },
   'project.update': { label: '更新项目', verb: 'update' },
+  'project.batch_classification': { label: '批量整理项目', verb: 'update' },
+  'project_classification.create': { label: '新建项目分类', verb: 'create' },
+  'project_classification.rename': { label: '重命名项目分类', verb: 'update' },
+  'project_classification.merge': { label: '合并项目分类', verb: 'update' },
+  'project_classification.delete': { label: '删除项目分类', verb: 'delete' },
   'project.sync': { label: '同步项目', verb: 'sync' },
   'project.sync_batch': { label: '批量同步', verb: 'sync' },
   'redeem_batch.create': { label: '创建兑换码批次', verb: 'create' },
@@ -85,6 +90,7 @@ export const ACTION_META: Record<string, ActionMeta> = {
 
 export const ENTITY_META: Record<string, EntityMeta> = {
   project: { label: '项目', icon: '📦' },
+  project_classification: { label: '项目分类', icon: '🏷️' },
   site: { label: '站点', icon: '🌐' },
   host: { label: '域名', icon: '🔗' },
   release: { label: '发布', icon: '🏷️' },

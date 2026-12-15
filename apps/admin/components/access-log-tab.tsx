@@ -1,8 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { useSiteDirectory } from '@/lib/use-site-directory';
+
+import { useCallback, useEffect, useState } from 'react';
 import { Badge, Card, Drawer, EmptyState, Input, Pagination, Select, Skeleton, Tabs, Table, type Column } from '@cncopy/ui';
-import { apiGet, useApi } from '@/lib/api-client';
+import { apiGet } from '@/lib/api-client';
 import {
   cacheModeLabel,
   cacheModeTone,
@@ -57,12 +60,6 @@ interface RedirectLog {
   created_at: string;
 }
 
-interface SiteOption {
-  id: number;
-  domain: string;
-  name_zh: string | null;
-}
-
 interface ListResult<T> {
   type: string;
   logs: T[];
@@ -110,16 +107,7 @@ export function AccessLogTab() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<DownloadLog | RedirectLog | null>(null);
 
-  const sitesApi = useApi<{ sites: SiteOption[] }>(() => apiGet('/api/sites', { toast: false }), []);
-  const sites = sitesApi.data?.sites ?? [];
-
-  const siteOptions = useMemo(
-    () => [
-      { value: '', label: '全部站点' },
-      ...sites.map((s) => ({ value: String(s.id), label: siteLabel(s) })),
-    ],
-    [sites],
-  );
+  const directory = useSiteDirectory();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -188,7 +176,8 @@ export function AccessLogTab() {
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Select value={siteId} onChange={(e) => { setSiteId(e.target.value); resetToFirst(); }} options={siteOptions} />
+          <ResourceSelect kind="站点" placeholder="全部站点" value={siteId}
+            onChange={(value) => { setSiteId(value); resetToFirst(); }} options={directory.options} />
           {type === 'download' && (
             <Select value={outcome} onChange={(e) => { setOutcome(e.target.value); resetToFirst(); }} options={OUTCOME_OPTIONS} />
           )}

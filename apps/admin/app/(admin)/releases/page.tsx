@@ -1,5 +1,8 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { projectOptions } from '@/lib/use-site-directory';
+
 import { useRef, useState } from 'react';
 import {
   Badge,
@@ -16,6 +19,8 @@ import {
   type Column,
 } from '@cncopy/ui';
 import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
+import { ProjectLabels, useProjectFilters } from '../_components/ProjectClassification';
+import type { ProjectSummary } from '@/lib/project-classification';
 import { useDataTable } from '@/lib/use-data-table';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
@@ -50,11 +55,6 @@ interface AssetRow {
 interface ReleaseDetail {
   release: { id: number; project_id: number; tag: string; name: string | null; body: string | null; status: string; source: string };
   assets: AssetRow[];
-}
-
-interface Project {
-  id: number;
-  name: string;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -98,27 +98,37 @@ function formatBytes(n: number): string {
 }
 
 export default function ReleasesPage() {
-  const { data: projectsData } = useApi<{ projects: Project[] }>(
-    () => apiGet('/api/projects', { toast: false }),
+  const { data: projectsData } = useApi<{ projects: ProjectSummary[] }>(
+    () => apiGet('/api/projects?view=options', { toast: false }),
     [],
   );
   const projects = projectsData?.projects ?? [];
 
   const [projectId, setProjectId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const byProject = new Map(projects.map((p) => [p.id, p]));
+  const filters = useProjectFilters(projects, () => {
+    setProjectId('');
+    table.setPage(1);
+  });
   const { data, loading, error: loadError, reload } = useApi<{ releases: ReleaseRow[] }>(() => {
     const params = new URLSearchParams();
+    if (filters.groupName !== undefined) params.set('group_name', filters.groupName);
+    if (filters.tagName !== undefined) params.set('project_tag', filters.tagName);
     if (projectId) params.set('project_id', projectId);
     if (statusFilter) params.set('status', statusFilter);
     const qs = params.toString();
     return apiGet(`/api/releases${qs ? `?${qs}` : ''}`, { toast: false });
-  }, [projectId, statusFilter]);
+  }, [projectId, statusFilter, filters.groupName, filters.tagName]);
   const releases = data?.releases ?? [];
 
   const table = useDataTable<ReleaseRow>({
     data: releases,
     pageSize: 15,
-    searchText: (r) => `${r.tag} ${r.name ?? ''} ${r.project_name}`,
+    searchText: (r) => {
+      const p = byProject.get(r.project_id);
+      return [r.tag, r.name, r.project_name, p?.key, p?.group_name, p?.tags.join(' ')].join(' ');
+    },
     sortValue: (r, key) => {
       if (key === 'id') return r.id;
       if (key === 'tag') return r.tag;
@@ -251,7 +261,7 @@ export default function ReleasesPage() {
   const columns: Column<ReleaseRow>[] = [
     { key: 'tag', header: '版本', sortable: true, render: (r) => <code className="text-xs text-[var(--color-muted-foreground)]">{r.tag}</code> },
     { key: 'name', header: '名称', render: (r) => <span className="font-medium text-[var(--color-foreground)]">{r.name ?? '—'}</span> },
-    { key: 'project_name', header: '项目', sortable: true, render: (r) => <span className="text-[var(--color-muted-foreground)]">{r.project_name}</span> },
+    { key: 'project_name', header: '项目', sortable: true, render: (r) => <div>{r.project_name}<ProjectLabels project={byProject.get(r.project_id)} /></div> },
     { key: 'source', header: '来源', render: (r) => <Badge variant={sourceVariant(r.source)}>{SOURCE_LABEL[r.source] ?? r.source}</Badge> },
     { key: 'published_at', header: '发布时间', sortable: true, render: (r) => <span className="text-xs text-[var(--color-muted-foreground)]">{r.published_at ? new Date(r.published_at).toLocaleDateString('zh-CN') : '—'}</span> },
     { key: 'status', header: '状态', sortable: true, render: (r) => <Badge variant={statusVariant(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</Badge> },
@@ -283,14 +293,13 @@ export default function ReleasesPage() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Select
-          value={projectId}
-          onChange={(e) => setProjectId(e.target.value)}
-          options={[{ value: '', label: '全部项目' }, ...projects.map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})` }))]}
-        />
+        {filters.controls}
+        <ResourceSelect kind="项目" placeholder="全部项目" value={projectId}
+          onChange={(value) => { setProjectId(value); table.setPage(1); }}
+          options={projectOptions(projects.filter(filters.matches))} />
         <Select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => { setStatusFilter(e.target.value); table.setPage(1); }}
           options={[
             { value: '', label: '全部状态' },
             { value: 'ACTIVE', label: '正常' },
@@ -300,6 +309,11 @@ export default function ReleasesPage() {
           ]}
         />
         <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索版本 / 名称 / 项目" />
+        {(filters.group || filters.tag || projectId || statusFilter || table.query) && (
+          <Button size="sm" variant="ghost" onClick={() => {
+            filters.setGroup(''); filters.setTag(''); setProjectId(''); setStatusFilter(''); table.setQuery('');
+          }}>清空筛选</Button>
+        )}
       </div>
 
       {loading ? (
@@ -325,12 +339,9 @@ export default function ReleasesPage() {
         }
       >
         <div className="flex flex-col gap-4">
-          <Select
-            label="项目"
-            value={createForm.project_id}
-            onChange={(e) => setCreateForm((f) => ({ ...f, project_id: e.target.value }))}
-            options={[{ value: '', label: '请选择项目' }, ...projects.map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})` }))]}
-          />
+          <ResourceSelect kind="项目" label="项目" placeholder="请选择项目"
+            value={createForm.project_id} options={projectOptions(projects)}
+            onChange={(value) => setCreateForm((f) => ({ ...f, project_id: value }))} />
           <Input
             label="版本号 (tag)"
             value={createForm.tag}
@@ -389,7 +400,7 @@ export default function ReleasesPage() {
                 )}
               </div>
             </div>
-            <ReleaseSummaryEditor key={detail.release.id} releaseId={detail.release.id} releaseTag={detail.release.tag} />
+            <ReleaseSummaryEditor project={byProject.get(detail.release.project_id)} key={detail.release.id} releaseId={detail.release.id} releaseTag={detail.release.tag} />
             <div className="max-h-96 overflow-y-auto">
               {detail.assets.length === 0 ? (
                 <p className="py-4 text-center text-sm text-[var(--color-muted-foreground)]">无资产</p>

@@ -1,10 +1,14 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { projectOptions } from '@/lib/use-site-directory';
+
 import { useState } from 'react';
 import { Badge, Button, ConfirmDialog, Input, Table, Tabs, Modal, Pagination, showToast, type Column } from '@cncopy/ui';
 import { PAN_PROVIDER_LABELS, PAN_PROVIDER_VALUES, PanProvider } from '@cncopy/shared/enums';
 import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
-import { useDataTable } from '@/lib/use-data-table';
+import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import type { ProjectSummary } from '@/lib/project-classification';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
@@ -21,11 +25,6 @@ interface Distribution {
   pan_health: 'healthy' | 'dead' | 'unknown' | null;
   verified_at: string | null;
   project_name: string | null;
-}
-
-interface ProjectOption {
-  id: number;
-  name: string;
 }
 
 const statusLabel: Record<string, string> = {
@@ -59,7 +58,7 @@ interface CreateForm {
 }
 
 export default function PanPage() {
-  const { data, loading, error: loadError, reload } = useApi<{ distributions: Distribution[]; projects: ProjectOption[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ distributions: Distribution[]; projects: ProjectSummary[] }>(
     () => apiGet('/api/pan-distributions', { toast: false }),
     [],
   );
@@ -75,7 +74,9 @@ export default function PanPage() {
     url: '',
     access_code: '',
   });
-  const [projectFilter, setProjectFilter] = useState('');
+  const projects = data?.projects ?? [];
+  const byProject = new Map(projects.map((p) => [p.id, p]));
+  const projectOf = (d: Distribution) => d.project_id === null ? undefined : byProject.get(d.project_id);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Distribution | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -114,7 +115,7 @@ export default function PanPage() {
     }
   })();
 
-  const table = useDataTable<Distribution>({
+  const table = useProjectTable<Distribution>({
     data: tabDists,
     pageSize: 15,
     searchText: (d) => `${d.project_name ?? ''} ${PAN_PROVIDER_LABELS[d.provider as PanProvider] ?? d.provider ?? ''}`,
@@ -127,15 +128,9 @@ export default function PanPage() {
       return null;
     },
     initialSort: { key: 'id', dir: 'asc' },
-  });
+  }, projectOf);
 
   const pendingCount = dists.filter((d) => d.status === 'PENDING').length;
-
-  // 「新增网盘」选择器：按项目名过滤。
-  const projectOptions = (data?.projects ?? []).filter((p) => {
-    if (!projectFilter.trim()) return true;
-    return p.name.toLowerCase().includes(projectFilter.trim().toLowerCase());
-  });
 
   function startEdit(d: Distribution) {
     setEditing({
@@ -150,7 +145,6 @@ export default function PanPage() {
 
   function openCreate() {
     setCreateForm({ sort_order: 0, project_id: 0, provider: 'QUARK', url: '', access_code: '' });
-    setProjectFilter('');
     setCreating(true);
   }
 
@@ -229,7 +223,7 @@ export default function PanPage() {
 
   const panColumns: Column<Distribution>[] = [
     { key: 'id', header: 'ID', sortable: true, render: (d) => <span className="text-[var(--color-muted-foreground)]">#{d.id}</span> },
-    { key: 'project', header: '项目', sortable: true, render: (d) => <span className="text-[var(--color-muted-foreground)]">{d.project_name ?? `#${d.project_id ?? '—'}`}</span> },
+    { key: 'project', header: '项目', sortable: true, render: (d) => <div>{d.project_name ?? `#${d.project_id ?? '—'}`}<ProjectLabels project={projectOf(d)} /></div> },
     { key: 'provider', header: '网盘', sortable: true, render: (d) => <span className="text-[var(--color-muted-foreground)]">{PAN_PROVIDER_LABELS[d.provider as PanProvider] ?? d.provider ?? '—'}</span> },
     { key: 'url', header: '链接', render: (d) => d.url ? <a href={d.url} target="_blank" rel="noopener noreferrer" className="max-w-[200px] truncate text-[var(--color-primary)] hover:underline">{d.url.length > 40 ? d.url.slice(0, 40) + '...' : d.url}</a> : <span className="text-[var(--color-muted-foreground)]">—</span> },
     { key: 'access_code', header: '提取码', render: (d) => d.access_code ? <code className="rounded bg-[var(--color-background)] px-1.5 py-0.5 text-xs text-[var(--color-muted-foreground)]">{d.access_code}</code> : <span className="text-[var(--color-muted-foreground)]">—</span> },
@@ -272,7 +266,8 @@ export default function PanPage() {
         {[{ label: '网盘总数', value: dists.length, color: 'text-[var(--color-foreground)]' }, { label: '待上传', value: pendingCount, color: 'text-[var(--color-warning)]' }, { label: '已就绪', value: dists.filter(ready).length, color: 'text-[var(--color-success)]' }].map((c) => (<div key={c.label} className="rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] p-4"><p className="text-sm text-[var(--color-muted-foreground)]">{c.label}</p><p className={`mt-1 text-2xl font-bold ${c.color}`}>{c.value}</p></div>))}
       </div>
 
-      <Tabs items={tabs} activeKey={tab} onChange={(k) => setTab(k as TabKey)} className="mb-4" />
+      <Tabs items={tabs} activeKey={tab} onChange={(k) => { setTab(k as TabKey); table.setPage(1); }} className="mb-4" />
+      {table.filters}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={`编辑分发 #${editing?.id ?? ''}`} size="lg" footer={<><Button variant="ghost" onClick={() => setEditing(null)}>取消</Button><Button loading={saving} onClick={saveEdit}>保存</Button></>}>
         {editing && (<div className="grid gap-3 sm:grid-cols-2">
@@ -288,17 +283,8 @@ export default function PanPage() {
 
       <Modal open={creating} onClose={() => setCreating(false)} title="新增网盘渠道" footer={<><Button variant="ghost" onClick={() => setCreating(false)}>取消</Button><Button loading={saving} onClick={saveCreate}>添加</Button></>}>
         <div className="grid gap-3">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">选择项目</label>
-            <input value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} placeholder="搜索项目" className="mb-2 w-full rounded border border-[var(--color-border)] px-3 py-2 text-sm focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]" />
-            <select value={createForm.project_id || ''} onChange={(e) => setCreateForm({ ...createForm, project_id: Number(e.target.value) })} className="max-h-48 w-full rounded border border-[var(--color-border)] px-3 py-2 text-sm">
-              <option value="">— 请选择项目 —</option>
-              {projectOptions.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">共 {projectOptions.length} 个项目可选</p>
-          </div>
+          <ResourceSelect kind="项目" label="项目" placeholder="请选择项目" options={projectOptions(projects)}
+            value={String(createForm.project_id || '')} onChange={(value) => setCreateForm({ ...createForm, project_id: Number(value) })} />
           <div className="grid gap-3 sm:grid-cols-2">
             <div><label className="mb-1 block text-sm font-medium text-[var(--color-muted-foreground)]">网盘类型</label><select value={createForm.provider} onChange={(e) => setCreateForm({ ...createForm, provider: e.target.value })} className="w-full rounded border border-[var(--color-border)] px-3 py-2 text-sm">{providerOptions()}</select></div>
             <Input label="提取码" value={createForm.access_code} onChange={(e) => setCreateForm({ ...createForm, access_code: e.target.value })} placeholder="abc123（可选）" />

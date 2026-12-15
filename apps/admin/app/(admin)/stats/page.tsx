@@ -1,5 +1,8 @@
 'use client';
 
+import { ResourceSelect } from '@/components/ResourceSelect';
+import { useSiteDirectory } from '@/lib/use-site-directory';
+
 import { rankSites, type Metric } from '@/lib/site-ranking';
 import SiteRanking from '@/components/SiteRanking';
 import ConversionAnalytics from '@/components/ConversionAnalytics';
@@ -22,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Badge, Button, Card, Select, Skeleton, Input } from '@cncopy/ui';
+import { Badge, Button, Card, Skeleton, Input } from '@cncopy/ui';
 import { apiGet } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import { SegmentedControl } from '../_components/SegmentedControl';
@@ -126,7 +129,8 @@ function exportCsv(data: StatsData, sites: SiteOption[]) {
 export default function StatsPage() {
   const [range, setRange] = useState('7d');
   const [siteId, setSiteId] = useState('');
-  const [sites, setSites] = useState<SiteOption[]>([]);
+  const directory = useSiteDirectory();
+  const sites = directory.data?.sites ?? [];
   const [rawData, setData] = useState<StatsData | null>(null);
   const [metric, setMetric] = useState<Metric>('fullTransfers');
   const data = useMemo(() => rawData && ({
@@ -138,12 +142,6 @@ export default function StatsPage() {
   const [reload, setReload] = useState(0);
   const [customFrom, setCustomFrom] = useState(() => new Date(Date.now() - 6 * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }));
   const [customTo, setCustomTo] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }));
-
-  useEffect(() => {
-    apiGet<{ sites: SiteOption[] }>('/api/sites', { toast: false })
-      .then((d) => setSites(d.sites ?? []))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -270,7 +268,7 @@ export default function StatsPage() {
               value={range}
               onChange={setRange}
             />
-            <Select aria-label="筛选站点" value={siteId} onChange={(e) => setSiteId(e.target.value)} options={[{ value: '', label: '全部站点' }, ...sites.map((s) => ({ value: String(s.id), label: `${s.name_zh ?? s.domain}` }))]} />
+            <ResourceSelect kind="站点" ariaLabel="筛选站点" placeholder="全部站点" value={siteId} onChange={setSiteId} options={directory.options} />
             <Button variant="secondary" disabled={loading || !data || !!error} onClick={() => data && exportCsv(data, sites)}>导出 CSV</Button>
           </>
         }

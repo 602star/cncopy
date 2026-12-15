@@ -1,19 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, Button, Card, Table, ConfirmDialog, showToast, type Column } from '@cncopy/ui';
+import { Badge, Button, Card, Table, Pagination, ConfirmDialog, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { RefreshIcon, CheckCircleIcon } from '../_components/icons';
-import { useDataTable } from '@/lib/use-data-table';
+import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import type { ProjectSummary } from '@/lib/project-classification';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
 import { ErrorState } from '../_components/ErrorState';
 import { pollJobUntilDone } from '@/lib/sync-poll';
 
-interface Project {
-  id: number;
-  key: string;
-  name: string;
+interface Project extends ProjectSummary {
   github_owner: string | null;
   github_repo: string | null;
   status: string;
@@ -63,10 +61,10 @@ export default function WorkersPage() {
     .map((p) => (p.last_sync_at ? new Date(p.last_sync_at).getTime() : 0))
     .reduce((max, t) => Math.max(max, t), 0);
 
-  const table = useDataTable<Project>({
+  const table = useProjectTable<Project>({
     data: dueProjects,
     pageSize: 15,
-    searchText: (p) => `${p.name} ${p.key} ${p.github_owner ?? ''} ${p.github_repo ?? ''}`,
+    searchText: (p) => `${p.github_owner ?? ''} ${p.github_repo ?? ''}`,
     sortValue: (p, key) => {
       if (key === 'name') return p.name;
       if (key === 'next_sync_at') return p.next_sync_at ? new Date(p.next_sync_at).getTime() : 0;
@@ -74,7 +72,7 @@ export default function WorkersPage() {
       return null;
     },
     initialSort: { key: 'next_sync_at', dir: 'asc' },
-  });
+  }, (p) => p);
 
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Project | null>(null);
@@ -106,6 +104,7 @@ export default function WorkersPage() {
         <div>
           <p className="font-medium text-[var(--color-foreground)]">{p.name}</p>
           <p className="text-xs text-[var(--color-muted-foreground)]">{p.key}</p>
+          <ProjectLabels project={p} />
         </div>
       ),
     },
@@ -186,9 +185,10 @@ export default function WorkersPage() {
 
       <div className="mb-6 flex items-center justify-between">
         <h2 className="text-lg font-semibold text-[var(--color-foreground)]">待调度队列</h2>
-        <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目 / 仓库" />
+        <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索项目、仓库或标签" />
       </div>
 
+      {table.filters}
       {loading ? (
         <Card><Table columns={columns} data={[]} loading /></Card>
       ) : loadError ? (
@@ -198,6 +198,7 @@ export default function WorkersPage() {
       ) : (
         <Card>
           <Table columns={columns} data={table.rows} rowKey={(p) => String(p.id)} sortKey={table.sortKey ?? undefined} sortDir={table.sortDir} onSort={table.onSort} />
+          <Pagination current={table.page} total={table.total} pageSize={table.pageSize} onChange={table.setPage} className="mt-4" />
         </Card>
       )}
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_BATCH, MAX_GROUP_LENGTH, MAX_TAG_LENGTH, MAX_TAGS, uniqueTags } from './project-classification';
 import type {
   AdSlotFormat,
   AdSlotKey,
@@ -26,7 +27,37 @@ export function zodIssues(error: z.ZodError): unknown {
   return e.issues ?? e.errors ?? error.message;
 }
 
+const groupText = z.string().trim().max(MAX_GROUP_LENGTH).regex(/^[^\r\n]*$/);
+const groupName = groupText.nullable().transform((s) => s || null);
+const tagName = z.string().trim().min(1).max(MAX_TAG_LENGTH).regex(/^[^,，、\r\n]+$/);
+const projectTags = z.array(tagName).max(MAX_TAGS).transform(uniqueTags);
+
+// 统一管理按整个分类生效，项目 ID 仅用于核对用户确认的范围。
+const projectIds = z.array(z.number().int().positive());
+const groupLabel = groupText.min(1);
+export const classificationSchema = z.intersection(
+  z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('group'), name: groupLabel, target: groupLabel.optional() }),
+    z.object({ kind: z.literal('tag'), name: tagName, target: tagName.optional() }),
+  ]),
+  z.discriminatedUnion('action', [
+    z.object({ action: z.literal('create'), target: z.never().optional() }),
+    z.object({ action: z.literal('delete'), project_ids: projectIds, target: z.never().optional() }),
+    z.object({ action: z.enum(['rename', 'merge']), project_ids: projectIds, target: z.string().trim().min(1) }),
+  ]),
+);
+
+export const projectBatchSchema = z.intersection(
+  z.object({ ids: projectIds.min(1).max(MAX_BATCH).transform((ids) => [...new Set(ids)]) }),
+  z.discriminatedUnion('action', [
+    z.object({ action: z.literal('group'), group_name: groupName }),
+    z.object({ action: z.enum(['add', 'remove']), tags: projectTags.refine((tags) => tags.length > 0) }),
+  ]),
+);
+
 export const projectCreateSchema = z.object({
+  group_name: groupName.optional(),
+  tags: projectTags.optional(),
   name: z.string().min(1).max(200),
   key: z
     .string()
@@ -49,6 +80,8 @@ export const projectCreateSchema = z.object({
 });
 
 export const projectUpdateSchema = projectCreateSchema.partial().extend({
+  github_visibility: projectCreateSchema.shape.github_visibility.removeDefault().optional(),
+  source_auth_mode: projectCreateSchema.shape.source_auth_mode.removeDefault().optional(),
   status: z.enum(PROJECT_STATUS_VALUES as [ProjectStatus, ...ProjectStatus[]]).optional(),
 });
 
