@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { createDb } from '@cncopy/db';
+import { createDb, mailEvents } from '@cncopy/db';
 import {
   bindMemberCode,
   issuePin,
   logoutMember,
   memberLifetime,
   memberMailConfig,
+  mailFailure,
   memberProfile,
   sendMemberMail,
   subscribeMember,
@@ -48,6 +49,15 @@ export async function POST(request: Request) {
   if (!checkRateLimit('member:' + site.id + ':' + ip, 30, 60000).allowed) return limited();
   const body = await request.json().catch(() => null);
   const action = body?.action;
+  const platforms = body?.platforms;
+  if (
+    platforms !== undefined &&
+    (!Array.isArray(platforms) ||
+      platforms.length > 5 ||
+      platforms.some((p) => !['windows', 'macos', 'linux', 'android', 'other'].includes(p)) ||
+      new Set(platforms).size !== platforms.length)
+  )
+    return error('请选择有效系统。');
   const db = createDb(getPool());
   if (action === 'logout') {
     logoutMember(db, memberCookie(request) ?? '');
@@ -82,16 +92,21 @@ export async function POST(request: Request) {
           site.domain + ' 登录验证码',
           '你的登录验证码为 ' + pin + '，10 分钟内有效。请勿转发。如非本人操作，请忽略此邮件。',
         );
-      } catch {
+      } catch (e) {
+        db.insert(mailEvents)
+          .values({ site_id: site.id, status: 'failed', reason: mailFailure(e).reason })
+          .run();
         return error('邮件发送失败，请稍后再试。', 503);
       }
+      db.insert(mailEvents).values({ site_id: site.id, status: 'accepted' }).run();
       return reply({ ok: true });
     }
     if (typeof body.pin !== 'string' || !/^\d{6}$/.test(body.pin))
       return error('请输入六位验证码。');
     const verified = verifyPin(db, secret, site.id, email, body.pin);
     if (!verified) return error('验证码错误或已失效，请重试或重新获取。');
-    if (body.subscribe === true) subscribeMember(db, verified.member.id);
+    if (body.subscribe === true && !verified.member.bounced_at && memberMailConfig(db, 'updates'))
+      subscribeMember(db, verified.member.id, platforms);
     const response = reply({ ok: true });
     response.cookies.set(MEMBER_COOKIE, verified.session, { ...cookie, maxAge: memberLifetime });
     return response;
@@ -99,8 +114,9 @@ export async function POST(request: Request) {
   const member = requestMember(request, site.id);
   if (!member) return error('请重新登录。', 401);
   if (action === 'subscribe') {
-    if (!memberMailConfig(db)) return unavailable();
-    subscribeMember(db, member.id);
+    if (!memberMailConfig(db, 'updates') || member.bounced_at)
+      return error('版本提醒已暂停。', 503);
+    subscribeMember(db, member.id, platforms);
   } else if (action === 'unsubscribe' && !('key' in body)) {
     if (member.unsubscribe_key) unsubscribeMember(db, site.id, member.unsubscribe_key);
   } else if (action === 'bind') {

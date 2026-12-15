@@ -1,3 +1,4 @@
+import { convertSearch } from './search-analytics';
 import { conversionAttribution } from './conversions';
 import { createHash } from 'node:crypto';
 import { downloadEvents } from '@cncopy/db';
@@ -57,6 +58,7 @@ export function recordRedirectEvent(input: {
   ref?: string;
   request: Request;
 }): void {
+  convertSearch(input.request, input.siteId);
   // 显式 ref 优先于 HTTP Referer(前端 CTA 显式携带更可靠)。
   const referrer = input.ref ? `ref:${input.ref}` : requestReferrer(input.request);
   buffer.enqueue({
@@ -78,6 +80,7 @@ export function recordRedeemEvent(input: {
   errorCode?: string;
   request: Request;
 }): void {
+  if (input.outcome === 'success') convertSearch(input.request, input.siteId);
   buffer.enqueue({
     created_at: new Date(),
     site_id: input.siteId,
@@ -98,6 +101,7 @@ export function recordFreeDirectEvent(input: {
   errorCode?: string;
   request: Request;
 }): void {
+  if (input.outcome === 'success') convertSearch(input.request, input.siteId);
   buffer.enqueue({
     created_at: new Date(),
     site_id: input.siteId,

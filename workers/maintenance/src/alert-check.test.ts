@@ -20,7 +20,7 @@ import {
   gatewayMetrics,
 } from '@cncopy/db';
 import {
-  gatewaySnapshot, createRedeemBatch, issueCard,
+  downloadHealth,probeReleaseLinks,gatewaySnapshot, createRedeemBatch, issueCard,
   routeGateways,
   readAlertCenter,
   updateAlerts,
@@ -303,4 +303,114 @@ test('已发未兑换也扣减 API 库存，反馈处理后不再告警', t => {
   issueCard(db, { siteId: 1, batchId, orderId: 'order', key: 'key', secret: 'test-key', pepper: 'test' }, now);
   assert.ok(!active('feedback:1'));
   assert.ok(active('stock:1'));
+});
+
+test('旧版渠道不掩盖稳定版缺包，忽略预发布，补包恢复，授权分阶段提醒', async (t) => {
+  const { db } = fixture(t);
+  db.insert(projects)
+    .values({ name: 'demo', key: 'demo', authorization_expires_at: after(30 * 86400) })
+    .run();
+  db.insert(sites).values({ domain: 'demo.test', project_id: 1, status: 'ACTIVE' }).run();
+  db.insert(releases)
+    .values(
+      ['v1', 'v2', 'v3'].map((tag, i) => ({
+        project_id: 1,
+        tag,
+        published_at: after(i - 3),
+        prerelease: i === 2,
+      })),
+    )
+    .run();
+  function add(release_id: number) {
+    const asset = db
+      .insert(releaseAssets)
+      .values({
+        project_id: 1,
+        release_id,
+        name: 'a.zip',
+        size: 100,
+        browser_download_url: 'https://example.test/a.zip',
+      })
+      .returning()
+      .get();
+    db.insert(assetDistributions)
+      .values({ asset_id: asset.id, type: 'GITHUB', status: 'READY' })
+      .run();
+  }
+  add(1);
+  assert.match(
+    collectAlerts(db, now).find((e) => e.key === 'release:1')!.message,
+    /v2.*缺少安装包/,
+  );
+  add(2);
+  assert.ok(!collectAlerts(db, now).find((e) => e.key === 'release:1'));
+  for (const days of [30, 7, 1, 0]) {
+    const a = collectAlerts(db, after((30 - days) * 86400)).find(
+      (e) => e.key === 'authorization:1',
+    )!;
+    assert.ok(a.summary.includes(days ? days + ' 天' : '已过期'));
+  }
+  db.update(projects)
+    .set({ authorization_expires_at: after(100 * 86400) })
+    .run();
+  assert.ok(!collectAlerts(db, now).some((e) => e.key === 'authorization:1'));
+});
+
+test('下载巡检只用 HEAD 访问公开 GitHub Release，失效源站不能借用网关健康状态通过', async (t) => {
+  const { db } = fixture(t);
+  db.insert(projects).values({ name: 'test', key: 'app' }).run();
+  db.insert(releases).values({ project_id: 1, tag: 'v1' }).run();
+  const url = 'https://github.com/example/app/releases/download/v1/app.zip';
+  db.insert(releaseAssets)
+    .values({ project_id: 1, release_id: 1, name: 'app.zip', size: 123, browser_download_url: url })
+    .run();
+  db.insert(assetDistributions).values({ asset_id: 1, type: 'GITHUB', status: 'READY' }).run();
+  const urls = new Set<string>();
+  downloadHealth(db, 1, 'AUTH_REQUIRED', true, urls);
+  assert.equal(urls.size, 0);
+  downloadHealth(db, 1, 'PUBLIC', true, urls);
+  assert.ok(urls.has(url));
+  urls.add('https://example.test/unknown');
+  const hits: string[] = [];
+  await probeReleaseLinks(urls, async (input, options) => {
+    hits.push(String(input) + ' ' + options?.method + ' ' + options?.redirect);
+    return new Response(null, { status: 404 });
+  });
+  assert.deepEqual(hits, [url + ' HEAD manual']);
+  assert.equal(downloadHealth(db, 1, 'PUBLIC', true).ok, false);
+});
+
+test('同阶段授权通知不重复，下一阶段失败后重试，续期自动恢复', async (t) => {
+  const { db } = fixture(t);
+  db.insert(settings)
+    .values([
+      { key: SETTINGS_KEYS.ALERT_ENABLED, value: 'true' },
+      { key: SETTINGS_KEYS.ALERT_WEBHOOK_URL, value: 'https://example.invalid' },
+    ])
+    .run();
+  let calls = 0;
+  const send = async () =>
+    ++calls === 2
+      ? { delivered: [], skipped: [], failed: ['test'] }
+      : { delivered: ['test'], skipped: [], failed: [] };
+  const tick = (day: number, stage: number) =>
+    updateAlerts(
+      db,
+      'platform',
+      stage
+        ? [{ key: 'authorization:1', summary: stage + ' 天', message: '授权', severity: 'warning' }]
+        : [],
+      after(day * 86400),
+      send,
+    );
+  await tick(1, 30);
+  await tick(2, 30);
+  assert.equal(calls, 1);
+  await tick(24, 7);
+  await tick(25, 7);
+  await tick(26, 7);
+  assert.equal(calls, 3);
+  await tick(27, 0);
+  assert.equal(calls, 4);
+  assert.equal(readAlertCenter(db).alerts[0]?.status, 'resolved');
 });

@@ -30,6 +30,12 @@ function destination(key: string) {
     case 'node':
     case 'disk':
       return '/nodes';
+    case 'authorization':
+      return '/projects';
+    case 'release':
+      return '/releases';
+    case 'feedback':
+      return '/operations?feedback=' + key.split(':')[2];
     case 'stock':
       return '/redeem';
     case 'download':

@@ -29,6 +29,8 @@ export const SETTINGS_KEYS = {
   /** 告警 Webhook 最低触发级别：warning | critical（空 = 全部）。 */
   ALERT_WEBHOOK_MIN_SEVERITY: 'alert.webhook_min_severity',
   /** 前台邮件开关，独立于运维告警。 */
+  MEMBER_UPDATES: 'member.updates',
+  DAILY_HOUR:'report.daily_hour',
   MEMBER_MAIL: 'member.mail',
   DIRECTORY_DOMAINS: 'directory.domains',
   ALERT_EMAIL_ENABLED: 'alert.email_enabled',
@@ -110,6 +112,8 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.ALERT_WEBHOOK_TYPE]: '',
   [SETTINGS_KEYS.ALERT_WEBHOOK_URL]: '',
   [SETTINGS_KEYS.ALERT_WEBHOOK_MIN_SEVERITY]: 'warning',
+  [SETTINGS_KEYS.MEMBER_UPDATES]: 'follow',
+  [SETTINGS_KEYS.DAILY_HOUR]:'off',
   [SETTINGS_KEYS.MEMBER_MAIL]: 'false',
   [SETTINGS_KEYS.DIRECTORY_DOMAINS]: '',
   [SETTINGS_KEYS.ALERT_EMAIL_ENABLED]: 'false',

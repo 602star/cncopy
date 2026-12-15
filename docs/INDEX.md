@@ -32,6 +32,8 @@
 
 ## 运维
 
+[下载巡检、反馈、邮件与搜索](OPERATIONS.md) · [邮箱登录与版本提醒](MEMBER_EMAIL.md) · [自动发卡](CARD_ISSUANCE.md)
+
 | 文档 | 说明 |
 |------|------|
 | [`RUNBOOK.md`](RUNBOOK.md) | 运维 Runbook（18 场景：故障处理 / 备份恢复 / 安全轮换） |

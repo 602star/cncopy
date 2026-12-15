@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  adCampaigns,
+  members,redeemCodes,searchVisits,mailEvents,adCampaigns,
   adEvents,
   auditLogs,
   createDb,
@@ -23,11 +23,17 @@ import { createRedeemBatch } from '@cncopy/services';
 import { siteUpdateSchema, adCampaignUpdateSchema } from './validation';
 import { getPool } from './db';
 import { issueSession, SESSION_COOKIE } from './auth';
+import {GET as operations, POST as mailAction} from '../app/api/operations/route'
 import { POST as lookup } from '../app/api/redeem-codes/lookup/route';
 import { PATCH as change } from '../app/api/redeem-codes/[id]/route';
 import { PATCH as resolve } from '../app/api/download-feedback/[id]/route';
 import { GET as performance } from '../app/api/ad-performance/route';
-import { GET as listReleases } from '../app/api/releases/route';
+import {POST as batch,GET as workspace} from '../app/api/workspace/route'
+import {PUT as setPolicy} from '../app/api/publication/route'
+import {PATCH as releaseChange} from '../app/api/releases/[id]/route'
+import {diagnostics} from './seo-diagnostics'
+import {parseSiteContent} from '@cncopy/site-bundle'
+import { POST as manual,GET as listReleases } from '../app/api/releases/route';
 import { POST as createProject } from '../app/api/projects/route';
 import { PATCH as updateProject } from '../app/api/projects/[id]/route';
 import { POST as manageClassification } from '../app/api/projects/classifications/route';
@@ -389,3 +395,157 @@ test('发布列表先匹配项目分组和完整标签再取最近 500 条，版
   assert.equal(options.at(-1)?.tag, 'old');
   assert.ok(!('asset_count' in options[0]!));
 });
+
+test('按站点统计搜索转化，反馈复发保留旧备注，邮件补发检查当前投递状态', async () => {
+  const db = createDb(getPool());
+  const list = async (query: string) => {
+    const r = await operations(
+      new Request('https://admin.test/api/operations?site=1&' + query, { headers: { cookie } }),
+    );
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  db.insert(searchVisits)
+    .values([
+      { id: 'a', term: 'demo', empty: false, site_id: 1, converted: true },
+      { id: 'b', term: 'no results', empty: true, site_id: 1 },
+    ])
+    .run();
+  const search = await list('mode=search&filter=empty');
+  assert.equal(search.total.converted, 1);
+  assert.equal(search.rows.length, 1);
+  assert.equal(search.rows[0].term, 'no results');
+  const id = db
+    .insert(downloadFeedback)
+    .values({
+      site_id: 1,
+      target: '版本 stable · #1 f',
+      reason: '下载异常',
+      updated_at: new Date(),
+    })
+    .returning()
+    .get().id;
+  const res = await resolve(request({ reports: 1, note: '已补包' }, 'PATCH'), {
+    params: Promise.resolve({ id: String(id) }),
+  });
+  assert.equal(res.status, 200);
+  db.update(downloadFeedback)
+    .set({ reports: 2, resolved_at: null })
+    .where(eq(downloadFeedback.id, id))
+    .run();
+  const feedback = await list('mode=feedback&filter=repeat&feedback=' + id);
+  assert.match(feedback.rows[0].href, /release=1&asset=1/);
+  assert.equal(feedback.rows[0].history[0].data.note, '已补包');
+  const member = db
+    .insert(members)
+    .values({
+      email: 'example@demo.test',
+      site_id: 1,
+      subscribed_at: new Date(),
+      pending_release: 1,
+      attempts: 4,
+      retry_at: new Date(),
+    })
+    .returning()
+    .get();
+  const failed = db
+    .insert(mailEvents)
+    .values({ site_id: 1, member_id: member.id, release_id: 1, status: 'failed' })
+    .returning()
+    .get();
+  const retry = () => mailAction(request({ id: failed.id, action: 'retry' }));
+  assert.equal((await retry()).status, 200);
+  assert.equal((await retry()).status, 409);
+  const mail = await list('mode=mail');
+  assert.equal(mail.rows[0].status, 'queued');
+  assert.ok(!JSON.stringify(mail).includes(member.email));
+});
+
+test('换绑要求原邮箱匹配和同站目标账号，拒绝旧操作，记录审计', async () => {
+  const db = createDb(getPool());
+  const site = db
+    .insert(sites)
+    .values({ project_id: 1, domain: 'other-user.test' })
+    .returning()
+    .get();
+  const [a, b, c] = db
+    .insert(members)
+    .values([
+      { site_id: 1, email: 'a@demo.test' },
+      { site_id: 1, email: 'b@demo.test' },
+      { site_id: site.id, email: 'c@demo.test' },
+    ])
+    .returning()
+    .all();
+  const code = db
+    .insert(redeemCodes)
+    .values({
+      site_id: 1,
+      member_id: a!.id,
+      code_prefix: 'user',
+      code_hash: 'test-transfer',
+      max_uses: 5,
+      used_count: 1,
+    })
+    .returning()
+    .get();
+  const run = (target: string | null, member = a!) =>
+    change(
+      request(
+        {
+          member_id: member.id,
+          current_email: member.email,
+          target_email: target,
+          reason: '核对订单',
+        },
+        'PATCH',
+      ),
+      { params: Promise.resolve({ id: String(code.id) }) },
+    );
+  assert.equal((await run(c!.email)).status, 409);
+  assert.equal((await run(b!.email)).status, 200);
+  assert.equal((await run(null)).status, 409);
+  assert.equal((await run(null, b!)).status, 200);
+  const row = db.select().from(redeemCodes).where(eq(redeemCodes.id, code.id)).get();
+  assert.equal(row?.member_id, null);
+  assert.equal(row?.used_count, 1);
+  const logs = db.select().from(auditLogs).where(eq(auditLogs.action, 'redeem_code.rebind')).all();
+  assert.equal(logs.length, 1);
+  assert.ok(!JSON.stringify(logs).includes('@demo.test'));
+});
+
+test('批量建站和更新整批校验，保留未选字段，SEO 识别失效内链',async()=>{
+ const first={domain:'bulk-1.test',name_zh:'批量站',project_id:1}
+ const second={...first,domain:'bulk-2.test'}
+ assert.equal((await batch(request({create:[first,first]}))).status,409)
+ assert.equal((await batch(request({create:[first,second]}))).status,200)
+ const db=createDb(getPool())
+ const rows=()=>db.select().from(sites).where(inArray(sites.domain,[first.domain,second.domain])).all()
+ const ids=rows().map(r=>r.id)
+ assert.equal(ids.length,2)
+ assert.equal((await batch(request({ids,changes:{ads:false,github:false,title:'{name} - {domain}'}}))).status,200)
+ assert.equal((await batch(request({ids,changes:{direct:false,pan:false,title:'无效'}}))).status,409)
+ for(const row of rows())assert.equal(row.seo_json.title,'批量站 - '+row.domain)
+ assert.equal((await workspace(request(undefined,'GET'))).status,200)
+ const content=parseSiteContent({articles:[{title:'重复',slug:'one',body:'[失效](/guides/missing) [可用](/releases/v1)'}]})
+ const messages=diagnostics(first.domain,{title:'重复'},content,new Set(['v1'])).join(' ')
+ assert.match(messages,/标题重复/)
+ assert.match(messages,/缺少摘要/)
+ assert.match(messages,/guides\/missing/)
+ assert.doesNotMatch(messages,/releases\/v1/)
+})
+test('人工审核、修改公告、定时发布、归档与过期审批冲突',async()=>{
+ assert.equal((await setPolicy(request({project_id:1,mode:'review',hours:24},'PUT'))).status,200)
+ const created=await manual(request({project_id:1,tag:'manual-review'}))
+ assert.equal(created.status,201)
+ const row=await created.json()
+ assert.equal(row.status,'DRAFT')
+ const patch=(body:unknown)=>releaseChange(request(body,'PATCH'),{params:Promise.resolve({id:String(row.id)})})
+ assert.equal((await patch({status:'DRAFT',scheduled_at:new Date(0).toISOString()})).status,400)
+ assert.equal((await patch({status:'DRAFT',scheduled_at:new Date(Date.now()+60000).toISOString()})).status,200)
+ assert.equal((await patch({issue_note:'暂缓'})).status,200)
+ const archived=await (await patch({status:'ARCHIVED'})).json()
+ assert.equal(archived.scheduled_at,null)
+ assert.equal(archived.issue_note,'暂缓')
+ assert.equal((await patch({status:'ACTIVE',expected:'DRAFT'})).status,409)
+})

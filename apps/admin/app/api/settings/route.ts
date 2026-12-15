@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SETTINGS_KEYS, SENSITIVE_SETTING_KEYS } from '@cncopy/db';
+import { redeemCodes, sql, SETTINGS_KEYS, SENSITIVE_SETTING_KEYS } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { getAllSettings, getSetting, setSettings } from '@/lib/settings';
 import { rescheduleProjects } from '@/lib/sync-runner';
@@ -33,12 +33,16 @@ const putBodySchema = z.object({
 
 /** GET — 读取全部设置（敏感项脱敏）。 */
 export const GET = defineApi({
-  handler: async () => {
+  handler: async ({ db }) => {
     const entries = await getAllSettings();
-    return ok({ settings: mask(entries) });
+    const bound =
+      db
+        .select({ n: sql<number>`count(distinct ${redeemCodes.member_id})` })
+        .from(redeemCodes)
+        .get()?.n ?? 0;
+    return ok({ bound, settings: mask(entries) });
   },
 });
-
 /**
  * PUT — 批量更新设置。
  *  - 密码哈希必须走 /api/settings/password，此处忽略；
@@ -54,6 +58,8 @@ export const PUT = defineApi({
     }
 
     const entries = parsed.data.settings;
+    const hour=entries[SETTINGS_KEYS.DAILY_HOUR]
+    if(hour!==undefined&&!/^(off|[0-9]|1[0-9]|2[0-3])$/.test(hour))return err('invalid_time',400,{message:'日报小时应为 0 至 23'})
     const hours = entries[SETTINGS_KEYS.FULL_BACKUP_INTERVAL_HOURS];
     if (hours !== undefined && (!Number.isSafeInteger(Number(hours)) || Number(hours) < 1)) {
       return err('validation_failed', 400, { message: '完整备份间隔必须为正整数小时' });

@@ -391,10 +391,15 @@ export function DashboardClient() {
                     <p className="font-medium">下载反馈 · {f.reason} · 累计 {f.reports} 次</p>
                     <p>{f.domain} · {f.target} · {formatTime(f.updated_at)}</p>
                   </div>
-                  <a href={f.target.startsWith('网盘') ? '/pan' : '/releases'} className="underline">排查</a>
+                  <a href={'/operations?feedback='+f.id} className="underline">排查</a>
                   <button className="text-[var(--color-primary)]" onClick={async () => {
-                    try { await apiPatch('/api/download-feedback/' + f.id, { reports: f.reports }); }
-                    catch { /* api-client 已提示 */ }
+                    const note = prompt('处理备注（选填，最多 300 字）');
+                    if (note === null) return;
+                    try {
+                      await apiPatch('/api/download-feedback/' + f.id, { reports: f.reports, note });
+                    } catch {
+                      /* api-client 已提示 */
+                    }
                     await reload();
                   }}>标记已处理</button>
                 </div>

@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup,fireEvent, render, screen, waitFor } from '@testing-library/react';
 import RedeemDownload from './RedeemDownload';
 import { readDownloadSession, storeDownloadSession } from '@/lib/download-session';
 
@@ -26,6 +26,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', api);
 });
 afterEach(() => {
+  cleanup();
   sessionStorage.clear();
   api.mockReset();
   vi.unstubAllGlobals();

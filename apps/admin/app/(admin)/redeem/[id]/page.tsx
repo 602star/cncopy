@@ -1,5 +1,6 @@
 'use client';
 
+import BindingAction from '../BindingAction';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Card, Badge, Button, Pagination, Select, Table, showToast } from '@cncopy/ui';
@@ -8,7 +9,7 @@ import { PageHeader } from '../../_components/PageHeader';
 
 interface CodeItem {
   id: number;
-  code_prefix: string;
+  code_prefix: string;member_id:number|null;
   max_uses: number | null;
   used_count: number;
   valid_from: string;
@@ -383,6 +384,7 @@ export default function RedeemBatchDetail() {
                           >
                             {c.enabled ? '禁用' : '启用'}
                           </Button>
+                          <BindingAction code={c} change={member_id=>setCodes(rows=>rows.map(row=>row.id===c.id?{...row,member_id}:row))}/>
                         </td>
                       </tr>
                     ))}

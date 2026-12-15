@@ -1,5 +1,21 @@
+import { createHash } from 'node:crypto';
+import { trackSearch } from '@/lib/search-analytics';
 import { NextResponse } from 'next/server';
-import { and, asc, createDb, contentState, desc, eq, inArray, like, or, releaseAssets, releases, searchReleasesByFts } from '@cncopy/db';
+import {
+  sql,
+  and,
+  asc,
+  createDb,
+  contentState,
+  desc,
+  eq,
+  inArray,
+  like,
+  or,
+  releaseAssets,
+  releases,
+  searchReleasesByFts,
+} from '@cncopy/db';
 import { ReleaseStatus } from '@cncopy/shared';
 import { getPool } from '@/lib/db';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
@@ -8,7 +24,11 @@ import { clientIp } from '@/lib/client-ip';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getSearchCache, setSearchCache } from '@/lib/search-cache';
 import { withHttpObserve } from '@/lib/observe';
-import { observeSearchDuration, observeSearchCache, recordRateLimited } from '@cncopy/observability';
+import {
+  observeSearchDuration,
+  observeSearchCache,
+  recordRateLimited,
+} from '@cncopy/observability';
 
 export const runtime = 'nodejs';
 
@@ -66,20 +86,40 @@ export async function GET(request: Request): Promise<NextResponse> {
       recordRateLimited('web', 'search');
       return NextResponse.json(
         { error: 'rate_limited', query: q, results: [] },
-        { status: 429, headers: { ...NOINDEX, 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) } },
+        {
+          status: 429,
+          headers: { ...NOINDEX, 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) },
+        },
       );
     }
 
     // 结果缓存（60s TTL）：连续/热门查询直接命中，跳过 FTS/LIKE/内容文件读取。
-    const cacheKey = `${site.id}:${contentState(createDb(getPool()), site.id)?.published_revision_id ?? 0}:${q.toLowerCase()}`;
+    const db = createDb(getPool());
+    const version = db
+      .select({
+        key: sql<
+          string | null
+        >`group_concat(${releases.id} || ':' || ${releases.status} || ':' || ${releases.updated_at} || ':' || ${releases.draft})`,
+      })
+      .from(releases)
+      .where(eq(releases.project_id, site.projectId))
+      .get()?.key;
+    const visibility = createHash('sha256')
+      .update(version ?? '')
+      .digest('hex');
+    const cacheKey = `${site.id}:${visibility}:${contentState(db, site.id)?.published_revision_id ?? 0}:${q.toLowerCase()}`;
+    const respond = (data: SearchResponse) => {
+      const res = NextResponse.json(data, { headers: NOINDEX });
+      trackSearch(request, res, site.id, q, data.results.length > 0);
+      return res;
+    };
     const cached = getSearchCache<SearchResponse>(cacheKey);
     if (cached) {
       observeSearchCache('web', 'hit');
-      return NextResponse.json(cached, { headers: NOINDEX });
+      return respond(cached);
     }
     observeSearchCache('web', 'miss');
 
-    const db = createDb(getPool());
     const rawPool = getPool();
     const pattern = `%${escapeLike(q)}%`;
     const hits: SearchHit[] = [];
@@ -101,7 +141,16 @@ export async function GET(request: Request): Promise<NextResponse> {
     if (usedFts) {
       // FTS 命中:按 FTS 相关度顺序回读详情行(保持租户 + 状态过滤)。
       const ids = ftsHits.map((h) => h.id);
-      const byId = new Map<number, { id: number; tag: string; name: string | null; body: string | null; published_at: Date | null }>();
+      const byId = new Map<
+        number,
+        {
+          id: number;
+          tag: string;
+          name: string | null;
+          body: string | null;
+          published_at: Date | null;
+        }
+      >();
       const rows = await db
         .select({
           id: releases.id,
@@ -120,7 +169,9 @@ export async function GET(request: Request): Promise<NextResponse> {
           ),
         );
       for (const r of rows) byId.set(r.id, r);
-      releaseRows = ftsHits.map((h) => byId.get(h.id)).filter((r): r is NonNullable<typeof r> => !!r);
+      releaseRows = ftsHits
+        .map((h) => byId.get(h.id))
+        .filter((r): r is NonNullable<typeof r> => !!r);
     } else {
       // LIKE 回退(短查询 / FTS 未命中)。
       releaseRows = await db
@@ -137,7 +188,11 @@ export async function GET(request: Request): Promise<NextResponse> {
             eq(releases.project_id, site.projectId),
             eq(releases.draft, false),
             inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
-            or(like(releases.name, pattern), like(releases.tag, pattern), like(releases.body, pattern)),
+            or(
+              like(releases.name, pattern),
+              like(releases.tag, pattern),
+              like(releases.body, pattern),
+            ),
           ),
         )
         .orderBy(desc(releases.published_at), desc(releases.id))
@@ -179,7 +234,7 @@ export async function GET(request: Request): Promise<NextResponse> {
         type: 'asset',
         title: a.name,
         snippet: `所属版本 ${a.tag}`,
-        href: `/download?tag=${encodeURIComponent(a.tag)}`,
+        href: `/download?tag=${encodeURIComponent(a.tag)}&platform=all&arch=all#file-${a.id}`,
       });
     }
 
@@ -203,10 +258,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 
     // ── FAQ 命中(问 / 答) ──
     for (const item of content.faq) {
-      if (
-        item.q.toLowerCase().includes(lower) ||
-        item.a.toLowerCase().includes(lower)
-      ) {
+      if (item.q.toLowerCase().includes(lower) || item.a.toLowerCase().includes(lower)) {
         hits.push({
           type: 'faq',
           title: item.q,
@@ -218,6 +270,6 @@ export async function GET(request: Request): Promise<NextResponse> {
 
     const response: SearchResponse = { query: q, results: hits.slice(0, MAX_RESULTS * 3) };
     setSearchCache(cacheKey, response);
-    return NextResponse.json(response, { headers: NOINDEX });
+    return respond(response);
   });
 }

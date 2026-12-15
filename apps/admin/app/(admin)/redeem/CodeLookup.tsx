@@ -1,5 +1,6 @@
 'use client';
 
+import BindingAction from './BindingAction';
 import { useState } from 'react';
 import { Button, Card, Input, showToast } from '@cncopy/ui';
 import { apiPatch, apiPost } from '@/lib/api-client';
@@ -7,6 +8,7 @@ import { apiPatch, apiPost } from '@/lib/api-client';
 interface Detail {
   id: number;
   site_id: number;
+  member_id:number|null;
   code_prefix: string;
   batch_id: number | null;
   order_id: string | null;
@@ -112,6 +114,7 @@ export default function CodeLookup({ reload }: { reload: () => void }) {
             {row.expires_at ? date(row.expires_at) + ' 到期' : '永久有效'}
           </p>
           <div className="flex flex-wrap items-end gap-3">
+            <BindingAction key={row.id} code={row} change={member_id=>setRow({...row,member_id})}/>
             {row.max_uses != null && (
               <>
                 <Input

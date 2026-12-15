@@ -21,6 +21,7 @@ export const POST = defineApi({
     const row = db
       .select({
         id: redeemCodes.id,
+        member_id: redeemCodes.member_id,
         code_prefix: redeemCodes.code_prefix,
         site_id: redeemCodes.site_id,
         batch_id: redeemCodes.batch_id,

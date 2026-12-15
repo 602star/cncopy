@@ -64,6 +64,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: '数据',
     items: [
+      {href:'/workspace',label:'批量运营与 SEO',icon:FileTextIcon},
+      { href: '/operations',label:'反馈与运营',icon:FileTextIcon },
       { href: '/stats', label: '统计', icon: ChartIcon },
       { href: '/logs', label: '日志审计', icon: AuditIcon },
     ],

@@ -1,4 +1,15 @@
-import { and, count, desc, eq, isNull, sql, projects, releaseAssets, releases } from '@cncopy/db';
+import {
+  initialPublication,
+  and,
+  count,
+  desc,
+  eq,
+  isNull,
+  sql,
+  projects,
+  releaseAssets,
+  releases,
+} from '@cncopy/db';
 import type { ReleaseStatus } from '@cncopy/shared';
 import { ReleaseSource } from '@cncopy/shared';
 import { writeAudit } from '@/lib/audit';
@@ -26,17 +37,28 @@ export const GET = defineApi({
     // 分类条件在 LIMIT 前生效。参数缺省表示不限，空字符串表示未分组或无标签。
     const group = url.searchParams.get('group_name');
     const tag = url.searchParams.get('project_tag');
-    if (group !== null) conditions.push(group ? eq(projects.group_name, group) : isNull(projects.group_name));
-    if (tag !== null) conditions.push(tag
-      ? sql`exists (select 1 from json_each(${projects.tags}) where value = ${tag})`
-      : sql`json_array_length(${projects.tags}) = 0`);
+    if (group !== null)
+      conditions.push(group ? eq(projects.group_name, group) : isNull(projects.group_name));
+    if (tag !== null)
+      conditions.push(
+        tag
+          ? sql`exists (select 1 from json_each(${projects.tags}) where value = ${tag})`
+          : sql`json_array_length(${projects.tags}) = 0`,
+      );
 
     if (url.searchParams.get('view') === 'options') {
-      const options = await db.select({
-        id: releases.id, name: releases.name, tag: releases.tag,
-        project_id: releases.project_id, project_name: projects.name,
-      }).from(releases).innerJoin(projects, eq(releases.project_id, projects.id))
-        .where(and(...conditions)).orderBy(desc(releases.published_at), desc(releases.id));
+      const options = await db
+        .select({
+          id: releases.id,
+          name: releases.name,
+          tag: releases.tag,
+          project_id: releases.project_id,
+          project_name: projects.name,
+        })
+        .from(releases)
+        .innerJoin(projects, eq(releases.project_id, projects.id))
+        .where(and(...conditions))
+        .orderBy(desc(releases.published_at), desc(releases.id));
       return ok({ releases: options });
     }
     const rows = await db
@@ -51,6 +73,8 @@ export const GET = defineApi({
         prerelease: releases.prerelease,
         draft: releases.draft,
         status: releases.status,
+        scheduled_at: releases.scheduled_at,
+        issue_note: releases.issue_note,
         source: releases.source,
         asset_count: count(releaseAssets.id),
       })
@@ -78,6 +102,7 @@ export const POST = defineApi({
       name?: unknown;
       body?: unknown;
       prerelease?: unknown;
+      review?: unknown;
     } | null;
 
     const projectId = Number(body?.project_id);
@@ -93,17 +118,22 @@ export const POST = defineApi({
       return err('validation_failed', 400, { message: 'tag 不能为空' });
     }
 
-    const project = (await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1))[0];
+    const project = (
+      await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1)
+    )[0];
     if (!project) return notFound('project_not_found');
 
     // 同项目内 tag 唯一（应用层查重；手动版本无 github_release_id 唯一键）。
-    const dup = (await db
-      .select({ id: releases.id })
-      .from(releases)
-      .where(and(eq(releases.project_id, projectId), eq(releases.tag, tag)))
-      .limit(1))[0];
+    const dup = (
+      await db
+        .select({ id: releases.id })
+        .from(releases)
+        .where(and(eq(releases.project_id, projectId), eq(releases.tag, tag)))
+        .limit(1)
+    )[0];
     if (dup) return err('duplicate_tag', 409, { message: '该项目的 tag 已存在' });
 
+    const policy = initialPublication(db, projectId);
     const inserted = await db
       .insert(releases)
       .values({
@@ -115,7 +145,13 @@ export const POST = defineApi({
         published_at: new Date(),
         prerelease,
         draft: false,
-        status: 'ACTIVE',
+        status:
+          body?.review === true
+            ? 'DRAFT'
+            : prerelease && policy.status === 'ACTIVE'
+              ? 'PRERELEASE'
+              : policy.status,
+        scheduled_at: body?.review === true ? null : policy.scheduled_at,
         source: ReleaseSource.MANUAL,
       })
       .returning();

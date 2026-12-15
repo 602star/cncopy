@@ -1,3 +1,5 @@
+import {downloadRules} from '@/lib/site-rules'
+import RelatedSoftware from '@/components/RelatedSoftware';
 import { FollowLink } from '@/components/MemberPanel';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -9,7 +11,7 @@ import AdSlot from '@/components/AdSlot';
 import { PinIcon } from '@/components/icons';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { attachDistributions, getPanDistributionsForProject } from '@/lib/distributions';
-import { listReleaseDownloads, listPublicReleases } from '@/lib/releases';
+import { chooseDownload, listPublicReleases } from '@/lib/releases';
 import { formatDate } from '@/lib/format';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
@@ -35,19 +37,20 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
   const downloadOrigin = resolveDownloadOrigin(site, host);
   const freeDirect = getPublicFreeDirectConfig();
   const siteKey = freeDirect.turnstileEnabled ? freeDirect.turnstileSiteKey : undefined;
+  const rules=downloadRules(site.id)
   const [content, releases, panDists] = await Promise.all([
     loadSiteContent({ id: site.id, slug: site.slug }),
     listPublicReleases(site.projectId),
-    getPanDistributionsForProject(site.projectId),
+    rules.pan?getPanDistributionsForProject(site.projectId):[],
   ]);
 
   const preferred = releases.find(r => !r.prerelease) ?? releases[0];
-  const selected = releases.find(r => r.tag === tag) ?? preferred;
+  const {selected,files,missing,requested,alternative}=await chooseDownload(site.projectId,releases,tag)
   const versionLabel = selected !== preferred
     ? '当前版本'
     : selected?.prerelease ? '最新预发布版' : '最新稳定版';
   const assets = selected
-    ? await attachDistributions(await listReleaseDownloads(site.projectId, selected.id))
+    ? await attachDistributions(files)
     : [];
 
   const canonical = `https://${site.domain}`;
@@ -62,6 +65,11 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
     <SiteShell site={site} breadcrumb={breadcrumb} path="/download">
       <PageHeader title="下载" />
       <FollowLink />
+      {requested&&<aside role="status" className="my-4 border-l-4 border-amber-500 bg-amber-500/10 p-4">
+      {requested.issueNote&&<p>{requested.tag} 建议暂缓升级。{requested.issueNote}</p>}
+      {missing&&<p>{requested.tag} 暂无可用安装包。{selected!==requested&&<>已切换至稳定版 {selected?.tag}。<Link className="underline" href={'/download?tag='+encodeURIComponent(requested.tag)}>查看原版本</Link></>}</p>}
+      {alternative&&selected!==alternative&&<Link className="underline" href={'/download?tag='+encodeURIComponent(alternative.tag)}>下载稳定版 {alternative.tag}</Link>}
+      </aside>}
       {content.download.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.download.intro}</p>
       ) : null}
@@ -80,7 +88,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
       ) : null}
 
       {/* 网盘下载(项目级渠道,固定陈列) */}
-      <section id="pan-downloads" className="mt-8 scroll-mt-20">
+      {rules.pan&&<section id="pan-downloads" className="mt-8 scroll-mt-20">
         <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">网盘下载</h2>
         {replacement && (
           <p role="status" className="mb-3 text-sm">
@@ -109,7 +117,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
         ) : (
           <p className="text-[var(--color-muted-foreground)]">网盘下载：暂未提供</p>
         )}
-      </section>
+      </section>}
 
       {/* 下载渠道后(引流) */}
       <AdSlot siteId={site.id} slotKey={AdSlotKey.DOWNLOAD_AFTER_CHANNELS} path="/download" />
@@ -133,7 +141,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
             assets={assets}
             initialPlatform={platform}
             initialArch={arch}
-            githubVisibility={site.githubVisibility}
+            directEnabled={rules.direct} githubVisibility={rules.github?site.githubVisibility:'DISABLED'}
             downloadOrigin={downloadOrigin}
             purchaseUrl={content.download.purchaseUrl}
             freeDirect={freeDirect}
@@ -144,6 +152,7 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
           </p>
         )}
       </section>
+      <RelatedSoftware domain={site.domain}/>
     </SiteShell>
   );
 }

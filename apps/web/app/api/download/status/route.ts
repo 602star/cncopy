@@ -1,3 +1,4 @@
+import {downloadRules} from '@/lib/site-rules'
 import { downloadAlternatives } from '@cncopy/services';
 import { NextResponse } from 'next/server';
 import {
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
     ticket.pending && !active ? 'settling' : stale ? 'unknown' : (latest?.state ?? 'ready');
   const alternatives =
     state === 'failed' || state === 'unknown'
-      ? await downloadAlternatives(db, site.projectId, ticket.asset_id)
+      ? (await downloadAlternatives(db,site.projectId,ticket.asset_id)).filter(a=>downloadRules(site.id)[a.channel])
       : [];
   return NextResponse.json(
     {

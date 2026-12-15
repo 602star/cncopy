@@ -10,6 +10,7 @@ export interface ReleaseListItem {
   name: string | null;
   body?: string | null;
   publishedAt: string | null;
+  issueNote?:string|null;
   prerelease: boolean;
 }
 
@@ -162,7 +163,7 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
                         {r.name ?? r.tag} ({r.tag})
                       </Link>
                       {hasBreaking ? <Badge variant="danger">含破坏性变更</Badge> : null}
-                      {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
+                      {r.issueNote&&<Badge variant="warning">建议暂缓升级</Badge>} {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
                     </div>
                     <span className="font-data text-xs text-[var(--color-muted-foreground)]">
                       {formatDate(r.publishedAt)}
@@ -218,7 +219,7 @@ export default function ReleasesClient({ releases }: { releases: ReleaseListItem
                   <span className="font-display text-lg font-semibold text-[var(--color-foreground)] transition-colors group-hover:text-[var(--color-primary)]">
                     {r.name ?? r.tag}
                   </span>
-                  {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
+                  {r.issueNote&&<Badge variant="warning">建议暂缓升级</Badge>} {r.prerelease ? <Badge variant="warning">预发布</Badge> : null}
                 </div>
                 {r.publishedAt && (
                   <span className="font-data text-xs text-[var(--color-muted-foreground)]">

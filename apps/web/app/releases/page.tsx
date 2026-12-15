@@ -33,7 +33,7 @@ export default async function ReleasesPage() {
         <ReleasesClient
           releases={releases.map((r) => ({
             id: r.id,
-            tag: r.tag,
+            tag: r.tag,issueNote:r.issueNote,
             name: r.name,
             body: r.body ?? null,
             publishedAt: r.publishedAt?.toISOString() ?? null,

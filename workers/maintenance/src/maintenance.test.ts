@@ -39,6 +39,9 @@ function createTestDb() {
 
 async function ensureTables(pool: ReturnType<typeof createPool>) {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS search_visits (id TEXT,created_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS members (id INTEGER PRIMARY KEY,bounced_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS mail_events (id INTEGER,member_id INTEGER,status TEXT,created_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS member_sessions (expires_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS member_challenges (expires_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS asset_distributions (id INTEGER PRIMARY KEY, project_id INTEGER, asset_id INTEGER, type TEXT, provider TEXT, url TEXT, access_code TEXT, status TEXT, sort_order INTEGER, operator_note TEXT, pan_health TEXT, verified_at INTEGER, created_at INTEGER, updated_at INTEGER)`,
@@ -51,7 +54,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       group_name TEXT, tags TEXT NOT NULL DEFAULT '[]',
       github_owner TEXT, github_repo TEXT, official_url TEXT, license_name TEXT,
-      authorization_note TEXT, github_visibility TEXT NOT NULL DEFAULT 'PUBLIC',
+      authorization_expires_at INTEGER, authorization_note TEXT, github_visibility TEXT NOT NULL DEFAULT 'PUBLIC',
       source_auth_mode TEXT NOT NULL DEFAULT 'NONE', status TEXT NOT NULL DEFAULT 'ACTIVE',
       last_sync_at INTEGER, next_sync_at INTEGER, sync_status TEXT,
       consecutive_failures INTEGER NOT NULL DEFAULT 0, last_error TEXT,
@@ -67,6 +70,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
     )`,
     `CREATE TABLE IF NOT EXISTS releases (
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id),
+      scheduled_at INTEGER,visible_since INTEGER,issue_note TEXT,upstream_missing INTEGER DEFAULT 0,
       github_release_id INTEGER NOT NULL, tag TEXT NOT NULL, name TEXT, body TEXT,
       published_at INTEGER, prerelease INTEGER NOT NULL DEFAULT 0, draft INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'ACTIVE',
@@ -356,7 +360,7 @@ describe('runMaintenance', () => {
     seedBase(pool);
     const report = await runMaintenance(db);
     assert.ok(report.durationMs >= 0);
-    assert.equal(report.results.length, 16);
+    assert.equal(report.results.length, 18);
     assert.equal(report.results.find(r => r.task === 'member-mail')?.status, 'ok');
     assert.ok(!report.results.some(r => r.task==='full-backup'));
     assert.equal(report.results.find(r=>r.task==='check-alerts')?.status,'ok');

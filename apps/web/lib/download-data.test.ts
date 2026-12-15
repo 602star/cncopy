@@ -1,4 +1,7 @@
 // @vitest-environment node
+import {NextResponse} from 'next/server'
+import {publicTerm,trackSearch,convertSearch} from './search-analytics'
+import {directory,relatedSoftware} from './directory'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -6,14 +9,14 @@ import {
   createConnection,
   createDb,
   migrationsFolder,
-  projects,
+  projects,settings,SETTINGS_KEYS,siteHosts,searchVisits,downloadEvents,eq,
   sites,
   releases,
   releaseAssets,
   adCampaigns, downloadFeedback,
 } from '@cncopy/db';
 import {
-  listPublicAssetNames,
+  chooseDownload,listPublicAssetNames,
   listPublicReleases,
   listReleaseDownloads,
   getPublicReleaseByTag,
@@ -261,3 +264,56 @@ it('签名发卡接口拒绝无效签名，重复请求只分配一次，响应�
   expect(result.code).toMatch(/^[A-F0-9-]+$/);
   expect(await (await send(sig)).json()).toEqual(result);
 });
+
+it('公开目录按分组推荐，排名只考虑获准站点；搜索按站点去重且跳过预览和疑似私密输入', () => {
+  const db = createDb(pool);
+  db.insert(sites).values({ id: 2, domain: 'second.test', project_id: 2 }).run();
+  db.update(sites).set({ status: 'ACTIVE' }).run();
+  db.update(projects).set({ group_name: '工具' }).run();
+  db.insert(siteHosts)
+    .values([
+      { site_id: 1, hostname: 'demo.test' },
+      { site_id: 2, hostname: 'second.test' },
+    ])
+    .run();
+  expect(relatedSoftware(directory(db, 'demo.test'))).toHaveLength(0);
+  db.insert(settings).values({ key: SETTINGS_KEYS.DIRECTORY_DOMAINS, value: 'second.test' }).run();
+  db.insert(downloadEvents).values({ site_id: 2, channel: 'github' }).run();
+  const picks = relatedSoftware(directory(db, 'demo.test', true));
+  expect(picks[0]?.base).toBe('https://second.test');
+  expect(picks[0]?.rank).toBe(1);
+  db.update(projects).set({ github_visibility: 'DISABLED' }).where(eq(projects.id, 2)).run();
+  expect(relatedSoftware(directory(db, 'demo.test'))).toHaveLength(0);
+  const url = 'https://demo.test/search';
+  const res = NextResponse.json({});
+  for (const preview of [true, false]) {
+    const req = new Request(url, {
+      headers: { 'x-directory-match': '1', ...(preview ? { 'x-cncopy-preview': 'yes' } : {}) },
+    });
+    trackSearch(req, res, 1, ' Windows ', false);
+  }
+  const down = new Request(url, { headers: { cookie: res.headers.get('set-cookie')! } });
+  const read = () => db.select().from(searchVisits).all();
+  expect(read()).toHaveLength(1);
+  convertSearch(down, 2);
+  expect(read()[0]).toMatchObject({ term: 'windows', empty: false, converted: false });
+  convertSearch(down, 1);
+  convertSearch(down, 1);
+  expect(read()[0]?.converted).toBe(true);
+  expect(publicTerm('VIP-ABCD-1234-ABCD')).toBeNull();
+  expect(publicTerm('name@example.test')).toBeNull();
+});
+
+it('缺包时默认回退，指定版本不跳转，问题版和非公开安装包不参与推荐',async()=>{
+ const db=createDb(pool)
+ db.update(releaseAssets).set({name:'README.md'}).where(eq(releaseAssets.id,2)).run()
+ const choose=async(tag?:string)=>chooseDownload(1,await listPublicReleases(1),tag)
+ expect((await choose()).selected?.tag).toBe('old')
+ const explicit=await choose('stable')
+ expect(explicit.selected?.tag).toBe('stable')
+ expect(explicit.alternative?.tag).toBe('old')
+ db.update(releases).set({issue_note:'无法启动'}).where(eq(releases.id,1)).run()
+ expect((await choose()).alternative).toBeUndefined()
+ db.update(releases).set({issue_note:null,status:'ARCHIVED'}).where(eq(releases.id,1)).run()
+ expect((await choose()).alternative).toBeUndefined()
+})

@@ -1,3 +1,4 @@
+import {downloadRules} from '@/lib/site-rules'
 import { createDb } from '@cncopy/db';
 import { findAdClickTarget, resolveAdForSlot, resolveAdForViewable, resolveSlot, type ResolvedAd, type ResolvedSlot } from '@cncopy/services';
 import { getPool } from './db';
@@ -12,6 +13,7 @@ export function getAdForSlot(
   slotKey: string,
   ctx?: { path?: string; userAgent?: string },
 ): Promise<ResolvedAd | null> {
+  if(!downloadRules(siteId).ads)return Promise.resolve(null)
   return resolveAdForSlot(createDb(getPool()), siteId, slotKey, ctx);
 }
 
@@ -21,6 +23,7 @@ export function getSlot(
   slotKey: string,
   ctx?: { path?: string; userAgent?: string },
 ): Promise<ResolvedSlot | null> {
+  if(!downloadRules(siteId).ads)return Promise.resolve(null)
   return resolveSlot(createDb(getPool()), siteId, slotKey, ctx);
 }
 
@@ -28,6 +31,7 @@ export function getAdClickTarget(
   siteId: number,
   placementId: number,
 ): Promise<{ campaignId: number; slotKey: string; targetUrl: string } | null> {
+  if(!downloadRules(siteId).ads)return Promise.resolve(null)
   return findAdClickTarget(createDb(getPool()), siteId, placementId);
 }
 
@@ -45,6 +49,7 @@ export function getAdViewableTarget(
   siteId: number,
   placementId: number,
 ): Promise<{ campaignId: number; slotKey: string } | null> {
+  if(!downloadRules(siteId).ads)return Promise.resolve(null)
   return resolveAdForViewable(createDb(getPool()), siteId, placementId);
 }
 

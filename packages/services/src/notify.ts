@@ -114,6 +114,13 @@ export async function sendWebhook(
 }
 
 export async function sendEmail(cfg: EmailConfig, payload: AlertPayload): Promise<void> {
+  return sendSummary(cfg, payload, `[${payload.severity.toUpperCase()}] ${payload.summary}`);
+}
+export async function sendSummary(
+  cfg: EmailConfig,
+  payload: Pick<AlertPayload, 'messages' | 'summary'>,
+  subject = payload.summary,
+) {
   const transporter = nodemailer.createTransport({
     host: cfg.host,
     port: cfg.port,
@@ -125,7 +132,7 @@ export async function sendEmail(cfg: EmailConfig, payload: AlertPayload): Promis
     tls: { rejectUnauthorized: cfg.rejectUnauthorized },
   });
 
-  const text = buildAlertText(payload);
+  const text = [payload.summary, ...payload.messages.map((m) => '- ' + m)].join('\n');
   const html = [
     `<h3>${escapeHtml(payload.summary)}</h3>`,
     `<ul>${payload.messages.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`,
@@ -135,7 +142,7 @@ export async function sendEmail(cfg: EmailConfig, payload: AlertPayload): Promis
     await transporter.sendMail({
       from: cfg.from,
       to: cfg.to.join(', '),
-      subject: `[${payload.severity.toUpperCase()}] ${payload.summary}`,
+      subject,
       text,
       html,
     });
@@ -311,7 +318,9 @@ export async function readNotifyConfig(db: Db): Promise<NotifyConfig> {
       port,
       secure: isTruthy(get(SETTINGS_KEYS.ALERT_EMAIL_SMTP_SECURE)),
       // 默认校验证书（安全）；勾选「忽略 SSL 错误」时写入 false。
-      rejectUnauthorized: isTruthy(get(SETTINGS_KEYS.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED) ?? 'true'),
+      rejectUnauthorized: isTruthy(
+        get(SETTINGS_KEYS.ALERT_EMAIL_TLS_REJECT_UNAUTHORIZED) ?? 'true',
+      ),
       user: get(SETTINGS_KEYS.ALERT_EMAIL_USER) ?? '',
       pass: get(SETTINGS_KEYS.ALERT_EMAIL_PASS) ?? '',
       from: get(SETTINGS_KEYS.ALERT_EMAIL_FROM) ?? '',

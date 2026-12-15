@@ -6,6 +6,7 @@ import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier'
 import { DistributionType, ProjectVisibility } from '@cncopy/shared/enums';
 import type { DistributionSummary, PublicFreeDirectConfig } from '@cncopy/services';
 import { EmptyState, showToast } from '@cncopy/ui';
+import FileCheck from './FileCheck'
 import RedeemDownload from './RedeemDownload';
 
 export type AssetRow = {
@@ -136,6 +137,7 @@ function PostDownloadGuide({ asset, onClose }: { asset: AssetRow; onClose: () =>
           ) : null}
         </div>
 
+        <FileCheck key={asset.id} digest={asset.digest}/>
         {isMac ? (
           <div className="border-t border-[var(--color-border)] pt-2.5">
             <p className="font-medium text-[var(--color-foreground)]">
@@ -210,6 +212,7 @@ function OfficialLink({
 
 export default function AssetList({
   assets,
+  directEnabled=true,
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
@@ -217,6 +220,7 @@ export default function AssetList({
   sourceRef,
 }: {
   assets: AssetRow[];
+  directEnabled?:boolean;
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
   downloadOrigin: string;
@@ -256,6 +260,7 @@ export default function AssetList({
         return (
           <li
             key={asset.id}
+            id={'file-'+asset.id} style={{scrollMarginTop:96}}
             className="group border border-[var(--color-border)] bg-[var(--color-card-background)] p-4 transition-all hover:border-[var(--color-foreground)] hover:shadow-[3px_3px_0_0_var(--color-border)] sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -299,14 +304,14 @@ export default function AssetList({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <RedeemDownload
+                {directEnabled&&<RedeemDownload
                   releaseId={asset.release_id}
                   sourceRef={sourceRef}
                   assetId={asset.id}
                   downloadOrigin={downloadOrigin}
                   purchaseUrl={purchaseUrl}
                   freeDirect={freeDirect}
-                />
+                />}
                 {showOfficial && hasGithub ? (
                   <OfficialLink
                     assetId={asset.id}

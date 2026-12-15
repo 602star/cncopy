@@ -1,3 +1,4 @@
+import {downloadRules} from '@/lib/site-rules'
 import { FollowLink } from '@/components/MemberPanel';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -47,6 +48,7 @@ export default async function ReleaseDetailPage({
   params: Promise<{ tag: string }>;
 }) {
   const site = await requirePrimarySite();
+  const rules=downloadRules(site.id)
   const host = (await headers()).get('host');
   const downloadOrigin = resolveDownloadOrigin(site, host);
   const freeDirect = getPublicFreeDirectConfig();
@@ -73,6 +75,7 @@ export default async function ReleaseDetailPage({
       <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--color-foreground)]">
         {release.name ?? release.tag}
       </h1>
+      {release.issue_note&&<p role="status" className="my-4 border-l-4 border-amber-500 p-4">建议暂缓升级。{release.issue_note}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2.5 text-sm text-[var(--color-muted-foreground)]">
         <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-0.5 text-xs">{release.tag}</code>
         {release.published_at ? (
@@ -101,7 +104,7 @@ export default async function ReleaseDetailPage({
 
           <section className="mt-8">
             <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">下载文件</h2>
-            <AssetList assets={assetsWithChannels} githubVisibility={site.githubVisibility} downloadOrigin={downloadOrigin} purchaseUrl={content.download.purchaseUrl} freeDirect={freeDirect} />
+            <AssetList assets={assetsWithChannels} directEnabled={rules.direct} githubVisibility={rules.github?site.githubVisibility:'DISABLED'} downloadOrigin={downloadOrigin} purchaseUrl={content.download.purchaseUrl} freeDirect={freeDirect} />
           </section>
         </div>
 

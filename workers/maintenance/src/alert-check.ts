@@ -11,11 +11,16 @@ import {
   sites,
   projects,
   redeemBatches,
-  redeemCodes, cardInventory, downloadFeedback as feedback, isNull,
+  redeemCodes,
+  cardInventory,
+  downloadFeedback as feedback,
+  isNull,
   type Db,
 } from '@cncopy/db';
 import {
   gatewaySnapshot,
+  downloadHealth,
+  probeReleaseLinks,
   updateAlerts,
   type AlertEvent,
   type AlertSeverity,
@@ -24,7 +29,7 @@ import { createLogger } from '@cncopy/shared';
 import { backupHealth } from './backup-scheduler';
 
 const logger = createLogger('alert-check');
-export function collectAlerts(db: Db, now: Date) {
+export function collectAlerts(db: Db, now: Date, links?: Set<string>) {
   const alerts: AlertEvent[] = [];
   const add = (
     key: string,
@@ -39,7 +44,44 @@ export function collectAlerts(db: Db, now: Date) {
     .all()) {
     add('sync:' + p.id, '同步异常 · ' + p.key, `项目 ${p.key} 连续同步失败 ${p.n} 次`);
   }
-  for (const node of gatewaySnapshot(db, now)) {
+  const nodes = gatewaySnapshot(db, now);
+  const ready = nodes.some((n) => n.health === 'ready');
+  for (const p of db
+    .select({
+      id: projects.id,
+      key: projects.key,
+      due: projects.authorization_expires_at,
+      visibility: projects.github_visibility,
+    })
+    .from(projects)
+    .where(eq(projects.status, 'ACTIVE'))
+    .all()) {
+    if (p.due) {
+      const days = Math.ceil((+p.due - +now) / 86400000);
+      const stage = [0, 1, 7, 30].find((limit) => days <= limit);
+      if (stage !== undefined) {
+        const label = stage === 0 ? '已过期' : '将在 ' + stage + ' 天内到期';
+        add(
+          'authorization:' + p.id,
+          '授权' + label + ' · ' + p.key,
+          p.key + ' 授权' + label + '，到期日 ' + p.due.toISOString().slice(0, 10),
+          stage <= 1 ? 'critical' : 'warning',
+        );
+      }
+    }
+    if (
+      !db
+        .select({ id: sites.id })
+        .from(sites)
+        .where(and(eq(sites.project_id, p.id), eq(sites.status, 'ACTIVE')))
+        .limit(1)
+        .get()
+    )
+      continue;
+    const check = downloadHealth(db, p.id, p.visibility, ready, links);
+    if (!check.ok) add('release:' + p.id, '默认下载异常 · ' + p.key, p.key + ' · ' + check.detail);
+  }
+  for (const node of nodes) {
     if (!node.enabled) continue;
     if (node.health !== 'ready') {
       // 首次部署留出两次心跳的注册时间。
@@ -118,11 +160,30 @@ export function collectAlerts(db: Db, now: Date) {
       '网盘失效 · ' + d.project + ' / ' + d.provider,
       `项目 ${d.project} 的 ${d.provider} 分享链接已失效，请更换或停用`,
     );
-  for (const f of db.select({ id: feedback.id, domain: sites.domain, target: feedback.target,
-    reason: feedback.reason, reports: feedback.reports }).from(feedback)
-    .innerJoin(sites, eq(feedback.site_id, sites.id)).where(isNull(feedback.resolved_at)).all()) {
-    add('feedback:' + f.id, '下载反馈 · ' + f.domain + ' · ' + f.reason,
-      f.domain + ' ' + f.target + ' 收到反馈「' + f.reason + '」，累计 ' + f.reports + ' 次，请在仪表盘处理');
+  for (const f of db
+    .select({
+      id: feedback.id,
+      domain: sites.domain,
+      target: feedback.target,
+      reason: feedback.reason,
+      reports: feedback.reports,
+    })
+    .from(feedback)
+    .innerJoin(sites, eq(feedback.site_id, sites.id))
+    .where(isNull(feedback.resolved_at))
+    .all()) {
+    add(
+      'feedback:' + f.id,
+      '下载反馈 · ' + f.domain + ' · ' + f.reason,
+      f.domain +
+        ' ' +
+        f.target +
+        ' 收到反馈「' +
+        f.reason +
+        '」，累计 ' +
+        f.reports +
+        ' 次，请在仪表盘处理',
+    );
   }
   const nowSec = Math.floor(now.getTime() / 1000);
   const batchStocks = db
@@ -180,7 +241,9 @@ export async function checkAlerts(
   const task = 'check-alerts';
   try {
     const now = new Date();
-    const alerts = collectAlerts(db, now);
+    const links = new Set<string>();
+    let alerts = collectAlerts(db, now, links);
+    if (await probeReleaseLinks(links)) alerts = collectAlerts(db, new Date());
     if (results.some((r) => r.task === 'auto-backup' && r.status === 'error')) {
       alerts.push({
         key: 'backup:auto-backup',

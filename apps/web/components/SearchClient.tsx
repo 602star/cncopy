@@ -42,7 +42,10 @@ function Highlight({ text, query }: { text: string; query: string }) {
   while (idx !== -1) {
     if (idx > i) parts.push(<span key={key++}>{text.slice(i, idx)}</span>);
     parts.push(
-      <mark key={key++} className="rounded bg-[var(--color-accent)]/30 px-0.5 text-[var(--color-foreground)]">
+      <mark
+        key={key++}
+        className="rounded bg-[var(--color-accent)]/30 px-0.5 text-[var(--color-foreground)]"
+      >
         {text.slice(idx, idx + q.length)}
       </mark>,
     );
@@ -55,7 +58,10 @@ function Highlight({ text, query }: { text: string; query: string }) {
 
 type DirectoryEntry = ReturnType<typeof directory>[number];
 
-export default function SearchClient({ entries = [], guides = [] }: {
+export default function SearchClient({
+  entries = [],
+  guides = [],
+}: {
   entries?: DirectoryEntry[];
   guides?: { slug: string; title: string }[];
 }) {
@@ -64,8 +70,18 @@ export default function SearchClient({ entries = [], guides = [] }: {
 
   const [query, setQuery] = useState(initialQuery);
   const term = query.trim().toLowerCase();
-  const matches = entries.filter(e => [e.name, e.project, e.group, e.tag, ...e.tags]
-    .some(value => value?.toLowerCase().includes(term)));
+  const [group, setGroup] = useState('');
+  const [popular, setPopular] = useState(false);
+  const groups = [...new Set(entries.flatMap((e) => (e.group ? [e.group] : [])))];
+  const matchSoftware = (keyword: string) =>
+    entries.filter((e) =>
+      [e.name, e.project, e.group, e.tag, ...e.tags].some((value) =>
+        value?.toLowerCase().includes(keyword),
+      ),
+    );
+  const directoryMatches = matchSoftware(term);
+  const matches = directoryMatches.filter((item) => !group || item.group === group);
+  if (popular) matches.sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity));
   const [results, setResults] = useState<SearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(initialQuery.length > 0);
@@ -91,6 +107,7 @@ export default function SearchClient({ entries = [], guides = [] }: {
     setError(null);
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`, {
+        headers: { 'X-Directory-Match': matchSoftware(q.trim().toLowerCase()).length ? '1' : '0' },
         signal: ctrl.signal,
       });
       if (!res.ok) throw new Error('search_failed');
@@ -118,7 +135,9 @@ export default function SearchClient({ entries = [], guides = [] }: {
     else {
       seqRef.current++;
       abortRef.current?.abort();
-      setSearched(false); setLoading(false); setError(null);
+      setSearched(false);
+      setLoading(false);
+      setError(null);
     }
     return () => abortRef.current?.abort();
   }, [initialQuery]);
@@ -173,29 +192,110 @@ export default function SearchClient({ entries = [], guides = [] }: {
         </div>
       </div>
 
-      {matches.length > 0 && <section className="mb-8">
-        <h2 className="mb-3 font-display text-xl font-bold">{term ? '匹配的软件' : '软件与最新稳定版'}</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {matches.map(item => <article key={item.base} className="border border-[var(--color-border)] bg-[var(--color-card-background)] p-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <a className="font-display text-lg font-bold hover:underline" href={item.base + '/'}>{item.name}</a>
-              <span className="font-data text-xs text-[var(--color-muted-foreground)]">{item.date}</span>
-            </div>
-            <div className="my-3 flex flex-wrap gap-2 text-xs">
-              {[...new Set([item.group, ...item.tags])].map(tag => tag &&
-                <button key={tag} onClick={() => setQuery(tag)} className="border border-[var(--color-border)] px-2 py-1 hover:border-[var(--color-primary)]">{tag}</button>)}
-            </div>
-            <div className="flex flex-wrap gap-4 text-sm text-[var(--color-primary)]">
-              {item.tag && <a className="break-all hover:underline" href={item.base + '/releases/' + encodeURIComponent(item.tag)}>{item.tag}</a>}
-              <a href={item.base + '/guides'}>教程</a><a className="font-semibold" href={item.base + '/download'}>下载 →</a>
-            </div>
-          </article>)}
+      {entries.length > 1 && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="flex flex-wrap gap-2">
+            {['', ...groups].map((g) => (
+              <button
+                key={g}
+                aria-pressed={group === g}
+                onClick={() => setGroup(g)}
+                className="border border-[var(--color-border)] px-3 py-1.5 aria-pressed:bg-[var(--color-primary)] aria-pressed:text-[var(--color-primary-foreground)]"
+              >
+                {g || '全部分类'}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="软件排序"
+            className="border border-[var(--color-border)] bg-[var(--color-card-background)] p-2"
+            value={popular ? 'popular' : 'recent'}
+            onChange={(e) => setPopular(e.target.value === 'popular')}
+          >
+            <option value="recent">最近更新</option>
+            <option value="popular">近 7 天下载热度</option>
+          </select>
         </div>
-      </section>}
-      {!term && guides.length > 0 && <section className="mb-6">
-        <h2 className="mb-3 font-display text-xl font-bold">本站教程</h2>
-        {guides.map(g => <Link key={g.slug} href={'/guides/' + g.slug} className="block border-t border-[var(--color-border)] py-3 hover:text-[var(--color-primary)]">{g.title}</Link>)}
-      </section>}
+      )}
+      {!matches.length && group && (
+        <button className="mb-6 text-sm underline" onClick={() => setGroup('')}>
+          该分类暂无匹配，查看全部分类
+        </button>
+      )}
+      {matches.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-3 font-display text-xl font-bold">
+            {term ? '匹配的软件' : '软件与最新稳定版'}
+          </h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {matches.map((item) => (
+              <article
+                key={item.base}
+                className="border border-[var(--color-border)] bg-[var(--color-card-background)] p-5"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <a
+                    className="font-display text-lg font-bold hover:underline"
+                    href={item.base + '/'}
+                  >
+                    {popular && item.rank > 0 && (
+                      <span className="mr-2 font-data text-[var(--color-primary)]">
+                        #{item.rank}
+                      </span>
+                    )}
+                    {item.name}
+                  </a>
+                  <span className="font-data text-xs text-[var(--color-muted-foreground)]">
+                    {item.date}
+                  </span>
+                </div>
+                <div className="my-3 flex flex-wrap gap-2 text-xs">
+                  {[...new Set([item.group, ...item.tags])].map(
+                    (tag) =>
+                      tag && (
+                        <button
+                          key={tag}
+                          onClick={() => setQuery(tag)}
+                          className="border border-[var(--color-border)] px-2 py-1 hover:border-[var(--color-primary)]"
+                        >
+                          {tag}
+                        </button>
+                      ),
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-4 text-sm text-[var(--color-primary)]">
+                  {item.tag && (
+                    <a
+                      className="break-all hover:underline"
+                      href={item.base + '/releases/' + encodeURIComponent(item.tag)}
+                    >
+                      {item.tag}
+                    </a>
+                  )}
+                  <a href={item.base + '/guides'}>教程</a>
+                  <a className="font-semibold" href={item.base + '/download'}>
+                    下载 →
+                  </a>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+      {!term && guides.length > 0 && (
+        <section className="mb-6">
+          <h2 className="mb-3 font-display text-xl font-bold">本站教程</h2>
+          {guides.map((g) => (
+            <Link
+              key={g.slug}
+              href={'/guides/' + g.slug}
+              className="block border-t border-[var(--color-border)] py-3 hover:text-[var(--color-primary)]"
+            >
+              {g.title}
+            </Link>
+          ))}
+        </section>
+      )}
       {loading && <p className="text-sm text-[var(--color-muted-foreground)]">搜索中…</p>}
 
       {!loading && error && (
@@ -216,7 +316,7 @@ export default function SearchClient({ entries = [], guides = [] }: {
           <p className="font-data mb-5 text-xs text-[var(--color-muted-foreground)]">
             本站内容 · {results.length} 条结果
           </p>
-          {results.length === 0 && !matches.length ? (
+          {results.length === 0 && !directoryMatches.length ? (
             <div className="border border-[var(--color-border)] bg-[var(--color-card-background)] py-12 text-center">
               <p className="text-[var(--color-muted-foreground)]">
                 未找到与「{query.trim()}」相关的内容。

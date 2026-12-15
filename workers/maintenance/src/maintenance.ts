@@ -16,7 +16,7 @@ import { recoverQuota } from './quota-recovery';
 import { writeFileSync, mkdirSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
-  auditLogs,
+  publishScheduled,auditLogs,
   downloadTickets,
   redeemCodes,
   gatewayMetrics,
@@ -41,7 +41,7 @@ import {
 } from '@cncopy/db';
 import type { Db } from '@cncopy/db';
 import { TicketStatus, createLogger } from '@cncopy/shared';
-import { checkPanLinks, deliverUpdates } from '@cncopy/services';
+import { sendDailyReport, checkPanLinks, deliverUpdates } from '@cncopy/services';
 import { checkAlerts } from './alert-check';
 
 const logger = createLogger('maintenance');
@@ -698,6 +698,13 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['clean-metrics', cleanMetrics],
     ['check-consistency', checkConsistency],
     ['check-pan-health', checkPanHealth],
+    ['publish-scheduled',async db=>{
+     const task='publish-scheduled'
+     try{
+       const count=publishScheduled(db)
+       return {task,status:'ok',count,message:'已定时发布 '+count+' 个版本'}
+     }catch(error){return {task,status:'error',message:String(error)}}
+    }],
     ['check-alerts', (db) => checkAlerts(db, results)],
     ['prune-system-logs', pruneLogs],
     ['prune-download-events', pruneDownloadEvents],
@@ -706,6 +713,11 @@ export async function runMaintenance(db: Db): Promise<MaintenanceReport> {
     ['prune-download-recovery', pruneDownloadRecovery],
     ['prune-admin-sessions', pruneAdminSessions],
     ['prune-login-logs', pruneLoginLogsTask],
+    ['daily-report',async db=>{
+ const task='daily-report'
+ try{const count=await sendDailyReport(db);return {task,status:'ok',count,message:count?'日报已发送':'无需发送'}}
+ catch(error){return {task,status:'error',message:String(error)}}
+ }],
     ['member-mail', async db => {
       const task = 'member-mail';
       try {

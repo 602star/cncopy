@@ -1,3 +1,4 @@
+import {downloadRules} from '@/lib/site-rules'
 import { requestMember, sameSitePost } from '@/lib/member';
 import { conversionAttribution } from '@/lib/conversions';
 import { TicketReplayConflict } from '@cncopy/services';
@@ -42,6 +43,7 @@ function statusFor(code: string): number {
 export async function POST(request: Request): Promise<NextResponse> {
   return withHttpObserve('/api/redeem', 'POST', async () => {
     const site = await resolvePrimarySiteForRoute(false);
+    if(site&&!downloadRules(site.id).direct)return NextResponse.json({error:'channel_disabled',message:'本站已关闭此下载渠道'},{status:403})
     if (!site) {
       return new NextResponse('not found', { status: 404, headers: NOINDEX });
     }

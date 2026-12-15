@@ -5,6 +5,7 @@ import {
   createDb,
   migrationsFolder,
   members,
+  mailEvents,
   memberChallenges,
   settings,
   sites,
@@ -28,7 +29,8 @@ import {
   unsubscribeMember,
   verifyPin,
 } from './members';
-import { deliverUpdates } from './member-mail';
+import { sendDailyReport, yesterday } from './daily-report';
+import { deliverUpdates, memberMailConfig } from './member-mail';
 import { redeemCode } from './redeem';
 
 const email = 'reader@example.test';
@@ -116,6 +118,22 @@ test('绑定不扣次数，拒绝跨站绑定、抢绑、原码匿名使用及�
   assert.equal(redeemCode(input).kind, 'ok');
   assert.deepEqual(redeemCode(input), redeemCode(input));
   assert.equal(used(), 1);
+  db.update(redeemCodes)
+    .set({ scope_type: 'asset', scope_id: 1 })
+    .where(eq(redeemCodes.id, 1))
+    .run();
+  const result = memberProfile(db, member);
+  assert.equal(result.codes[0]?.tag, 'v1');
+  assert.equal(result.codes[0]?.file, 'test.zip');
+  assert.equal(result.history.length, 1);
+  db.update(redeemCodes).set({ member_id: 2 }).where(eq(redeemCodes.id, 1)).run();
+  assert.equal(memberProfile(db, member).history.length, 1);
+  assert.equal(
+    memberProfile(db, db.select().from(members).where(eq(members.id, 2)).get()!).history.length,
+    0,
+  );
+  db.update(releases).set({ draft: true }).run();
+  assert.equal(memberProfile(db, member).history.length, 0);
 });
 
 test('只通知订阅后的最新稳定版，失败退避，成功去重，退订链接仅限本站并在重新订阅后失效', async () => {
@@ -182,4 +200,111 @@ test('只通知订阅后的最新稳定版，失败退避，成功去重，退�
   subscribeMember(db, 1);
   unsubscribeMember(db, 1, key);
   assert.ok(row().subscribed_at);
+});
+
+test('暂停版本邮件不影响验证码，永久退信暂停群发并隐藏原始错误', async () => {
+  const db = fixture();
+  db.insert(settings)
+    .values([
+      { key: K.MEMBER_MAIL, value: 'true' },
+      { key: K.MEMBER_UPDATES, value: 'false' },
+      { key: K.ALERT_EMAIL_FROM, value: email },
+      { key: K.ALERT_EMAIL_SMTP_HOST, value: 'smtp.test' },
+    ])
+    .run();
+  assert.ok(memberMailConfig(db));
+  assert.equal(memberMailConfig(db, 'updates'), null);
+  db.insert(members)
+    .values({
+      site_id: 1,
+      email,
+      subscribed_at: new Date(Date.now() - 60000),
+      unsubscribe_key: 'test',
+    })
+    .run();
+  db.insert(releases).values({ project_id: 1, tag: 'v1', published_at: new Date() }).run();
+  const reject = async () => {
+    throw { responseCode: 550, response: '550 5.1.1 ' + email };
+  };
+  assert.equal((await deliverUpdates(db, reject)).failed, 0);
+  db.update(settings).set({ value: 'true' }).where(eq(settings.key, K.MEMBER_UPDATES)).run();
+  assert.equal((await deliverUpdates(db, reject)).failed, 1);
+  const events = db.select().from(mailEvents).all();
+  assert.equal(events[0]?.status, 'bounced');
+  assert.ok(!JSON.stringify(events).includes(email));
+  db.insert(releases).values({ project_id: 1, tag: 'v2', published_at: new Date() }).run();
+  db.update(members).set({ retry_at: null }).run();
+  assert.equal((await deliverUpdates(db, reject)).failed, 0);
+});
+
+test('按系统订阅只发送匹配的稳定版，审核时间和问题公告控制投递', async () => {
+  const db = fixture();
+  db.insert(settings)
+    .values([
+      { key: K.MEMBER_MAIL, value: 'true' },
+      { key: K.ALERT_EMAIL_FROM, value: email },
+      { key: K.ALERT_EMAIL_SMTP_HOST, value: 'test' },
+    ])
+    .run();
+  db.insert(members)
+    .values({
+      site_id: 1,
+      email,
+      subscribed_at: new Date(Date.now() - 60000),
+      unsubscribe_key: 'key',
+    })
+    .run();
+  subscribeMember(db, 1, ['linux']);
+  db.insert(releases)
+    .values({
+      project_id: 1,
+      tag: 'v1',
+      published_at: new Date(Date.now() - 120000),
+      visible_since: new Date(),
+    })
+    .run();
+  db.insert(releaseAssets)
+    .values({
+      project_id: 1,
+      release_id: 1,
+      name: 'setup-win-x64.exe',
+      size: 64,
+      browser_download_url: 'https://app.test/file',
+    })
+    .run();
+  const run = async () => (await deliverUpdates(db, async () => {})).sent;
+  assert.equal(await run(), 0);
+  subscribeMember(db, 1, ['windows']);
+  assert.equal(db.select().from(members).get()!.unsubscribe_key, 'key');
+  db.update(releases).set({ issue_note: '无法启动' }).run();
+  assert.equal(await run(), 0);
+  db.update(releases).set({ issue_note: null }).run();
+  assert.equal(await run(), 1);
+  assert.equal(await run(), 0);
+});
+test('日报遵守北京时间与开关，失败冷却后重试，并发仅发送一次', async () => {
+  const db = fixture();
+  const now = new Date('2026-12-15T01:00:00Z');
+  assert.equal(yesterday(new Date('2026-12-14T16:00:00Z')), '2026-12-14');
+  const send = async () => {};
+  assert.equal(await sendDailyReport(db, now, send), 0);
+  db.insert(settings)
+    .values([
+      { key: K.DAILY_HOUR, value: '9' },
+      { key: K.ALERT_EMAIL_ENABLED, value: 'true' },
+      { key: K.ALERT_EMAIL_TO, value: email },
+      { key: K.ALERT_EMAIL_SMTP_HOST, value: 'test' },
+    ])
+    .run();
+  assert.equal(await sendDailyReport(db, new Date(+now - 1000), send), 0);
+  await assert.rejects(
+    sendDailyReport(db, now, async () => {
+      throw new Error('offline');
+    }),
+    /offline/,
+  );
+  assert.equal(await sendDailyReport(db, now, send), 0);
+  const later = () => sendDailyReport(db, new Date(+now + 600000), send);
+  assert.deepEqual((await Promise.all([later(), later()])).sort(), [0, 1]);
+  assert.equal(await later(), 0);
 });

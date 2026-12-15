@@ -149,6 +149,7 @@ export function issueFreeDirectForSite(input: {
   ticketSecret: string;
   identityPepper: string;
   requestKey?: string;
+  memberId?: number;
   conversionVisitId?: number | null;
 }): IssueFreeDirectOutcome {
   return issueFreeDirectTicket({
@@ -164,6 +165,7 @@ export function issueFreeDirectForSite(input: {
     ticketSecret: input.ticketSecret,
     config: input.config,
     requestKey: input.requestKey,
+    memberId: input.memberId,
     conversionVisitId: input.conversionVisitId,
   });
 }

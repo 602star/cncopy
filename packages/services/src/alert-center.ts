@@ -94,6 +94,9 @@ export async function updateAlerts(
       const prior = previous.get(fingerprint);
       const active = prior?.status === 'firing';
       if (event.resolved && !active) continue;
+      // 授权按阶段去重，进入新阶段时清空旧的发送时间，以便通知失败后下一轮重试。
+      const staged = source === 'platform' && event.key.startsWith('authorization:');
+      const changedStage = staged && !event.resolved && event.summary !== prior?.summary;
       const fields = {
         status: event.resolved ? 'resolved' : 'firing',
         summary: event.summary,
@@ -103,7 +106,7 @@ export async function updateAlerts(
         first_fired_at: active ? prior.first_fired_at : now,
         last_fired_at: event.resolved && prior ? prior.last_fired_at : now,
         resolved_at: event.resolved ? now : null,
-        last_notified_at: active ? prior.last_notified_at : null,
+        last_notified_at: active && !changedStage ? prior.last_notified_at : null,
         dedupe_count: active ? prior.dedupe_count + (event.resolved ? 0 : 1) : 1,
         updated_at: now,
       };
@@ -116,7 +119,7 @@ export async function updateAlerts(
         event.resolved
           ? !!last
           : !last ||
-            now.getTime() - last.getTime() >= cooldown ||
+            (!staged && now.getTime() - last.getTime() >= cooldown) ||
             (prior?.severity === 'warning' && event.severity === 'critical')
       ) {
         pending.set(fingerprint, event);

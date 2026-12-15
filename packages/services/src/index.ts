@@ -11,3 +11,7 @@ export * from './gateway-health';
 export * from './alert-center';
 export * from './members';
 export * from './member-mail';
+
+export * from './download-health';
+
+export * from './daily-report'

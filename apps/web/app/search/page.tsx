@@ -21,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SearchPage() {
   const site = await requirePrimarySite();
-  const entries = directory(createDb(getPool()), site.domain);
+  const entries = directory(createDb(getPool()), site.domain, true);
   const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [

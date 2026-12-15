@@ -38,6 +38,7 @@ function createTestDb(): { pool: Pool; db: Db } {
     );
     CREATE TABLE releases (
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id),
+      scheduled_at INTEGER,visible_since INTEGER,issue_note TEXT,upstream_missing INTEGER DEFAULT 0,
       github_release_id INTEGER, tag TEXT NOT NULL, name TEXT, body TEXT,
       published_at INTEGER, prerelease INTEGER NOT NULL DEFAULT 0, draft INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'ACTIVE', source TEXT NOT NULL DEFAULT 'GITHUB',

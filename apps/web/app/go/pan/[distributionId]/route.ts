@@ -1,3 +1,4 @@
+import {downloadRules} from '@/lib/site-rules'
 import { guideRef } from '@/lib/conversions';
 import { NextResponse } from 'next/server';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
@@ -22,7 +23,8 @@ export async function GET(
   { params }: { params: Promise<{ distributionId: string }> },
 ): Promise<NextResponse> {
   const site = await resolvePrimarySiteForRoute();
-  if (!site) {
+  if(site&&!downloadRules(site.id).pan)return NextResponse.json({error:'channel_disabled',message:'本站已关闭此下载渠道'},{status:403})
+    if (!site) {
     return new NextResponse('not found', { status: 404, headers: NOINDEX });
   }
 

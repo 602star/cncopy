@@ -3,7 +3,7 @@
 import { ResourceSelect } from '@/components/ResourceSelect';
 import { projectOptions } from '@/lib/use-site-directory';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Badge, Button, ConfirmDialog, Input, Table, Tabs, Modal, Pagination, showToast, type Column } from '@cncopy/ui';
 import { PAN_PROVIDER_LABELS, PAN_PROVIDER_VALUES, PanProvider } from '@cncopy/shared/enums';
 import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
@@ -132,6 +132,15 @@ export default function PanPage() {
 
   const pendingCount = dists.filter((d) => d.status === 'PENDING').length;
 
+  const opened = useRef(false);
+  useEffect(() => {
+    const id = Number(new URLSearchParams(location.search).get('pan'));
+    if (!data || !id || opened.current) return;
+    opened.current = true;
+    const item = data.distributions.find((d) => d.id === id);
+    if (item) startEdit(item);
+    else showToast('对应网盘已删除', 'error');
+  }, [data]);
   function startEdit(d: Distribution) {
     setEditing({
       id: d.id,

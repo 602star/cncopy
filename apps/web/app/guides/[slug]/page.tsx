@@ -1,3 +1,4 @@
+import RelatedSoftware from '@/components/RelatedSoftware';
 import GuideDownloadLink from '@/components/GuideDownloadLink';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -110,6 +111,7 @@ export default async function GuidePage({
           </div>
         </section>
       ) : null}
+      <RelatedSoftware domain={site.domain}/>
     </SiteShell>
   );
 }

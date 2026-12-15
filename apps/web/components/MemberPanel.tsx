@@ -6,6 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 type Code = {
   id: number;
   prefix: string;
+  tag: string | null;
+  file: string | null;
   scope: string;
   target: number | null;
   used: number;
@@ -13,12 +15,35 @@ type Code = {
   expires: string | null;
   enabled: boolean;
 };
-type Profile = { email: string; subscribed: boolean; codes: Code[] };
-const Member = createContext<{ profile: Profile | null; refresh: () => void; active: boolean }>({
-  profile: null,
-  refresh: () => {},
-  active: false,
-});
+function fileLink(tag: string, asset?: number | null) {
+  return (
+    '/download?tag=' +
+    encodeURIComponent(tag) +
+    (asset ? '&platform=all&arch=all#file-' + asset : '')
+  );
+}
+type Profile = {
+  bounced: boolean;
+  history: {
+    id: number;
+    asset: number;
+    file: string;
+    tag: string;
+    at: string;
+    free: boolean;
+    outcome: string | null;
+  }[];
+  email: string;
+  subscribed: boolean;
+  platforms: string[];
+  codes: Code[];
+};
+const Member = createContext<{
+  profile: Profile | null;
+  refresh: () => void;
+  active: boolean;
+  updates: boolean;
+}>({ updates: false, profile: null, refresh: () => {}, active: false });
 const field =
   'min-w-0 w-full border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-base';
 const primary =
@@ -42,10 +67,12 @@ export function MemberProvider({
   children,
   active,
   signedIn,
+  updates = true,
 }: {
   children: ReactNode;
   active: boolean;
   signedIn: boolean;
+  updates?: boolean;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [ready, setReady] = useState(!signedIn);
@@ -70,7 +97,7 @@ export function MemberProvider({
     return () => window.removeEventListener('focus', onFocus);
   }, [signedIn, refresh]);
   return (
-    <Member.Provider value={{ active, profile, refresh }}>
+    <Member.Provider value={{ active, profile, refresh, updates }}>
       <Status.Provider value={{ ready, failed }}>{children}</Status.Provider>
     </Member.Provider>
   );
@@ -80,11 +107,15 @@ const Status = createContext({ ready: true, failed: false });
 export const useMember = () => useContext(Member);
 
 export function FollowLink() {
-  const { active, profile } = useMember();
+  const { active, profile, updates } = useMember();
   if (!active && !profile) return null;
   return (
     <Link href="/account" className={link}>
-      {profile?.subscribed ? '管理版本提醒与下载码' : '订阅新版本 · 绑定下载码 →'}
+      {profile?.subscribed
+        ? '管理版本提醒与下载码'
+        : updates
+          ? '订阅新版本 · 绑定下载码 →'
+          : '管理下载码 →'}
     </Link>
   );
 }
@@ -131,15 +162,45 @@ export function BoundDownloads({
 }
 
 export default function MemberPanel({ name }: { name: string }) {
-  const { profile, active, refresh } = useMember();
+  const { profile, active, refresh, updates } = useMember();
   const { ready, failed } = useContext(Status);
   const [key, setKey] = useState('');
   const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [code, setCode] = useState('');
   const [seconds, setSeconds] = useState(0);
-  const [subscribe, setSubscribe] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [platforms, setPlatforms] = useState<string[]>([]);
+  useEffect(() => {
+    setPlatforms(profile?.platforms ?? []);
+  }, [profile]);
+  const preferences = (
+    <fieldset className="flex flex-wrap gap-3 text-sm" disabled={busy}>
+      <legend className="mb-2">接收提醒的系统（不选表示全部）</legend>
+      {Object.entries({
+        windows: 'Windows',
+        macos: 'macOS',
+        linux: 'Linux',
+        android: 'Android',
+        other: '其他',
+      }).map(([key, label]) => (
+        <label key={key}>
+          <input
+            type="checkbox"
+            checked={platforms.includes(key)}
+            onChange={(e) =>
+              setPlatforms(
+                e.target.checked ? [...platforms, key] : platforms.filter((p) => p !== key),
+              )
+            }
+          />{' '}
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+  const [subscribe, setSubscribe] = useState(false);
+
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
@@ -241,22 +302,46 @@ export default function MemberPanel({ name }: { name: string }) {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
               <div>
                 <h2 className="font-semibold">{name} · 稳定版提醒</h2>
-                <p className={muted}>邮件提供版本页链接，打开不会扣次。</p>
+                <p className={muted}>
+                  {profile.bounced
+                    ? '邮箱退信，已暂停发送，请联系站点处理。'
+                    : updates
+                      ? '邮件提供版本页链接，打开不会扣次。'
+                      : '本站已暂停发送版本提醒。'}
+                </p>
               </div>
               <button
                 className={profile.subscribed ? link : primary}
-                disabled={busy || (!active && !profile.subscribed)}
+                disabled={busy || ((!updates || profile.bounced) && !profile.subscribed)}
                 onClick={() =>
                   run(
                     profile.subscribed ? 'unsubscribe' : 'subscribe',
-                    {},
+                    profile.subscribed ? {} : { platforms },
                     profile.subscribed ? '已取消订阅' : '已订阅新版本提醒',
                   )
                 }
               >
-                {profile.subscribed ? '取消订阅' : active ? '订阅更新' : '暂未开放'}
+                {profile.subscribed
+                  ? '取消订阅'
+                  : updates && !profile.bounced
+                    ? '订阅更新'
+                    : '暂未开放'}
               </button>
             </div>
+            {updates && !profile.bounced && (
+              <>
+                {preferences}
+                {profile.subscribed && (
+                  <button
+                    className={primary}
+                    disabled={busy}
+                    onClick={() => run('subscribe', { platforms }, '已更新订阅系统')}
+                  >
+                    保存系统偏好
+                  </button>
+                )}
+              </>
+            )}
           </section>
           <section className={box}>
             <h2 className="font-display text-xl font-bold">我的下载码</h2>
@@ -267,7 +352,19 @@ export default function MemberPanel({ name }: { name: string }) {
               >
                 <div>
                   <strong className="font-data">{c.prefix}…</strong> ·{' '}
-                  {c.scope === 'site' ? '本站' : c.scope === 'release' ? '指定版本' : '指定文件'}
+                  {c.scope === 'site'
+                    ? '本站全部版本'
+                    : c.tag
+                      ? [c.tag, c.file].filter(Boolean).join(' · ')
+                      : '版本或文件已下架'}
+                  {usable(c) && (c.scope === 'site' || c.tag) && (
+                    <a
+                      className={link + ' ml-3'}
+                      href={c.tag ? fileLink(c.tag, c.file ? c.target : null) : '/download'}
+                    >
+                      去下载 →
+                    </a>
+                  )}
                   <p className={muted}>
                     {c.expires ? new Date(c.expires).toLocaleString('zh-CN') + ' 到期' : '长期有效'}
                   </p>
@@ -302,6 +399,28 @@ export default function MemberPanel({ name }: { name: string }) {
               </button>
             </form>
           </section>
+          <section className={box}>
+            <h2 className="font-display text-xl font-bold">下载记录</h2>
+            <p className={muted}>
+              最近 20 次登录后领取的直链，仅显示仍公开的文件。点击文件可回到下载页，不会自动扣次。
+            </p>
+            {!profile.history.length && <p className={muted}>暂无记录</p>}
+            {profile.history.map((h) => (
+              <div key={h.id} className="border-t border-[var(--color-border)] pt-3">
+                <a href={fileLink(h.tag, h.asset)} className={link + ' break-all'}>
+                  {h.tag} · {h.file}
+                </a>
+                <p className={muted}>
+                  {new Date(h.at).toLocaleString('zh-CN')} · {h.free ? '免费' : '兑换码'} ·{' '}
+                  {!h.outcome
+                    ? '已领取'
+                    : h.outcome === 'success'
+                      ? '最近请求成功'
+                      : '最近请求未完成'}
+                </p>
+              </div>
+            ))}
+          </section>
         </>
       ) : !active ? (
         <section className={box}>本站暂未开放邮箱登录。你仍可使用游客下载。</section>
@@ -310,7 +429,7 @@ export default function MemberPanel({ name }: { name: string }) {
           className={box}
           onSubmit={(e) => {
             e.preventDefault();
-            void run('login', { email, pin, subscribe }, '');
+            void run('login', { email, pin, subscribe, platforms }, '');
           }}
         >
           <p className={muted}>首次验证将创建本站账号。游客也可直接下载。</p>
@@ -353,14 +472,17 @@ export default function MemberPanel({ name }: { name: string }) {
               {seconds ? seconds + ' 秒后重发' : '获取验证码'}
             </button>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={subscribe}
-              onChange={(e) => setSubscribe(e.target.checked)}
-            />
-            同时订阅 {name} 的稳定版提醒，可随时退订
-          </label>
+          {updates && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={subscribe}
+                onChange={(e) => setSubscribe(e.target.checked)}
+              />
+              同时订阅 {name} 的稳定版提醒，可随时退订
+            </label>
+          )}
+          {updates && subscribe && preferences}
           <button className={primary} disabled={busy || pin.length !== 6}>
             验证并登录
           </button>

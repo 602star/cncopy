@@ -47,6 +47,7 @@ export const downloadTickets = sqliteTable(
   'download_tickets',
   {
     id: integer('id', { mode: 'number' }).primaryKey({ autoIncrement: true }),
+    member_id: integer('member_id').references(() => members.id, {onDelete:'set null'}),
     token_hash: text('token_hash').notNull(),
     conversion_visit_id: integer('conversion_visit_id').references(() => conversionVisits.id, { onDelete: 'set null' }),
     // 兑换码签发时指向 redeem_codes.id；免费高速直链签发时为 NULL。
@@ -64,6 +65,7 @@ export const downloadTickets = sqliteTable(
     created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   },
   (table) => [
+    index('ticket_member_history').on(table.member_id, table.site_id, table.created_at),
     uniqueIndex('download_tickets_hash_idx').on(table.token_hash),
     index('download_tickets_expires_idx').on(table.expires_at),
     index('download_tickets_status_expires_idx').on(table.status, table.expires_at),

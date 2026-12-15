@@ -1,6 +1,6 @@
 import { cache } from 'react';
 import { and, asc, createDb, desc, eq, inArray, releaseAssets, releases } from '@cncopy/db';
-import { ReleaseStatus } from '@cncopy/shared';
+import { isDownloadableAsset, ReleaseStatus } from '@cncopy/shared';
 import { getPool } from './db';
 
 /**
@@ -15,6 +15,7 @@ export interface ReleaseListItem {
   tag: string;
   name: string | null;
   body?: string | null;
+  issueNote?: string | null;
   publishedAt: Date | null;
   prerelease: boolean;
 }
@@ -36,6 +37,7 @@ export const listPublicReleases = cache(
       .select({
         id: releases.id,
         tag: releases.tag,
+        issueNote: releases.issue_note,
         name: releases.name,
         ...(mode === 'changelog' ? { body: releases.body } : {}),
         publishedAt: releases.published_at,
@@ -107,3 +109,37 @@ export const getPublicReleaseByTag = cache(
     return { release, assets };
   },
 );
+
+export async function chooseDownload(projectId: number, rows: ReleaseListItem[], tag?: string) {
+  const preferred = rows.find((r) => !r.prerelease) ?? rows[0];
+  const explicit = rows.find((r) => r.tag === tag);
+  const requested = explicit ?? preferred;
+  const files = requested ? await listReleaseDownloads(projectId, requested.id) : [];
+  const missing = !files.some((a) => a.size > 0 && isDownloadableAsset(a.name));
+  if (!requested || (!missing && !requested.issueNote)) return { selected: requested, files };
+  const packages = await createDb(getPool())
+    .select({ id: releaseAssets.release_id, name: releaseAssets.name, size: releaseAssets.size })
+    .from(releaseAssets)
+    .innerJoin(releases, eq(releases.id, releaseAssets.release_id))
+    .where(
+      and(
+        visibleReleases(projectId),
+        eq(releaseAssets.project_id, projectId),
+        eq(releases.prerelease, false),
+      ),
+    );
+  const usable = new Set(
+    packages.filter((a) => a.size > 0 && isDownloadableAsset(a.name)).map((a) => a.id),
+  );
+  const alternative = rows.find(
+    (r) => !r.prerelease && !r.issueNote && r.id !== requested.id && usable.has(r.id),
+  );
+  const fallback = missing && !explicit && !requested.issueNote && alternative;
+  return {
+    selected: fallback || requested,
+    files: fallback ? await listReleaseDownloads(projectId, fallback.id) : files,
+    missing,
+    requested,
+    alternative,
+  };
+}

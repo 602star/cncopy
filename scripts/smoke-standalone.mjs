@@ -151,8 +151,15 @@ try {
   const pending = dashboard.todos.feedback[0];
   assert.equal(pending.reason, '下载异常');
   await request(bases.admin, '/api/download-feedback/' + pending.id, {
-    method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ reports: pending.reports }),
+    method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ reports: pending.reports, note: 'smoke' }),
   });
+  const operations = async (mode) => (await request(bases.admin,
+    '/api/operations?site=' + site.id + '&mode=' + mode, {headers: adminHeaders})).json();
+  assert.equal((await operations('feedback')).rows[0].history[0].data.note, 'smoke');
+  await request(bases.web, '/search', { headers: webHeaders });
+  await request(bases.web, '/api/search?q=smoketest', {headers:{...webHeaders, 'x-directory-match': '0'}});
+  assert.equal((await operations('search')).rows[0].term, 'smoketest');
+  assert.equal((await operations('mail')).rows.length, 0);
   const httpSmoke = spawnSync(process.execPath, [path.join(root, 'scripts/smoke-docker-http.mjs')], {
     env: { ...env, CNCOPY_DATA_DIR: path.join(fixture, 'data'), CNCOPY_CONTENT_DIR: path.join(fixture, 'admin/content'),
       SMOKE_WEB_URL: bases.web, SMOKE_ADMIN_URL: bases.admin, SMOKE_ADMIN_PASSWORD: env.ADMIN_PASSWORD },

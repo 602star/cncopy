@@ -21,6 +21,7 @@ export const GET = defineIdApi({
   const codes = await db
     .select({
       id: redeemCodes.id,
+      member_id: redeemCodes.member_id,
       code_prefix: redeemCodes.code_prefix,
       max_uses: redeemCodes.max_uses,
       used_count: redeemCodes.used_count,

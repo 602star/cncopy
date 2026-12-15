@@ -22,6 +22,7 @@ interface DownloadClientProps {
   assets: AssetRow[];
   initialPlatform?: string;
   initialArch?: string;
+  directEnabled?:boolean;
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
   downloadOrigin: string;
@@ -84,6 +85,7 @@ export default function DownloadClient({
   assets,
   initialPlatform,
   initialArch,
+  directEnabled=true,
   githubVisibility,
   downloadOrigin,
   purchaseUrl,
@@ -343,7 +345,7 @@ export default function DownloadClient({
             </div>
             <AssetList
               assets={[recommended]}
-              githubVisibility={githubVisibility}
+              directEnabled={directEnabled} githubVisibility={githubVisibility}
               downloadOrigin={downloadOrigin}
               purchaseUrl={purchaseUrl}
               freeDirect={freeDirect}
@@ -368,7 +370,7 @@ export default function DownloadClient({
                 <div className="border-t border-[var(--color-border)] p-4">
                   <AssetList
                     assets={others}
-                    githubVisibility={githubVisibility}
+                    directEnabled={directEnabled} githubVisibility={githubVisibility}
                     downloadOrigin={downloadOrigin}
                     purchaseUrl={purchaseUrl}
                     freeDirect={freeDirect}
@@ -382,7 +384,7 @@ export default function DownloadClient({
       ) : (
         <AssetList
           assets={filtered}
-          githubVisibility={githubVisibility}
+          directEnabled={directEnabled} githubVisibility={githubVisibility}
           downloadOrigin={downloadOrigin}
           purchaseUrl={purchaseUrl}
           freeDirect={freeDirect}

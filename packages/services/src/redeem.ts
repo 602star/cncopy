@@ -149,6 +149,7 @@ function redeemCodeOnce(input: RedeemInput): RedeemOutcome {
     const inserted = tx
       .insert(downloadTickets)
       .values({
+        member_id: input.memberId ?? null,
         token_hash: hashTicketToken(ticketSecret, token),
         conversion_visit_id: validConversionVisitId(tx, siteId, input.conversionVisitId),
         code_id: code.id,

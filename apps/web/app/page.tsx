@@ -137,6 +137,7 @@ export default async function Home() {
                 <DownloadIcon className="h-4 w-4" />
                 立即下载
               </Link>
+              {latest?.issueNote&&<p role="status" className="border-l-4 border-amber-500 p-3">{latest.tag} 建议暂缓升级。{latest.issueNote}</p>}
               {latest && (
                 <div className="flex flex-col gap-1">
                   <span className="font-data text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--color-muted-foreground)]">

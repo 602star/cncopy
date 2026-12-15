@@ -1,5 +1,11 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { DistributionStatus, DistributionType, PanProvider, ReleaseSource, ReleaseStatus } from '@cncopy/shared';
+import type {
+  DistributionStatus,
+  DistributionType,
+  PanProvider,
+  ReleaseSource,
+  ReleaseStatus,
+} from '@cncopy/shared';
 import { projects } from './tenant';
 
 export const releases = sqliteTable(
@@ -9,6 +15,10 @@ export const releases = sqliteTable(
     project_id: integer('project_id', { mode: 'number' })
       .notNull()
       .references(() => projects.id),
+    scheduled_at: integer('scheduled_at', { mode: 'timestamp' }),
+    visible_since: integer('visible_since', { mode: 'timestamp' }),
+    issue_note: text('issue_note'),
+    upstream_missing: integer('upstream_missing', { mode: 'boolean' }).notNull().default(false),
     github_release_id: integer('github_release_id', { mode: 'number' }),
     tag: text('tag').notNull(),
     name: text('name'),
@@ -18,10 +28,15 @@ export const releases = sqliteTable(
     draft: integer('draft', { mode: 'boolean' }).notNull().default(false),
     status: text('status').$type<ReleaseStatus>().notNull().default('ACTIVE'),
     source: text('source').$type<ReleaseSource>().notNull().default('GITHUB'),
-    created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
-    updated_at: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+    created_at: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updated_at: integer('updated_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (table) => [
+    index('releases_scheduled_idx').on(table.scheduled_at),
     uniqueIndex('releases_project_release_idx').on(table.project_id, table.github_release_id),
     index('releases_project_published_idx').on(table.project_id, table.published_at),
   ],
@@ -43,8 +58,12 @@ export const releaseAssets = sqliteTable(
     content_type: text('content_type'),
     digest: text('digest'),
     browser_download_url: text('browser_download_url').notNull(),
-    created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
-    updated_at: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+    created_at: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updated_at: integer('updated_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (table) => [
     uniqueIndex('release_assets_project_asset_idx').on(table.project_id, table.github_asset_id),
@@ -69,8 +88,12 @@ export const assetDistributions = sqliteTable(
     // 巡检结果与人工状态分离，自动恢复不能重新启用人工禁用的链接。
     pan_health: text('pan_health').$type<'healthy' | 'dead' | 'unknown'>(),
     verified_at: integer('verified_at', { mode: 'timestamp' }),
-    created_at: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
-    updated_at: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+    created_at: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updated_at: integer('updated_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (table) => [
     index('asset_distributions_asset_idx').on(table.asset_id, table.type, table.provider),

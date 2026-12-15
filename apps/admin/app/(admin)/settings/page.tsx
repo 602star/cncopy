@@ -19,6 +19,8 @@ const K = {
   ALERT_WEBHOOK_TYPE: 'alert.webhook_type',
   ALERT_WEBHOOK_URL: 'alert.webhook_url',
   ALERT_WEBHOOK_MIN_SEVERITY: 'alert.webhook_min_severity',
+  MEMBER_UPDATES: 'member.updates',
+  DAILY_HOUR:'report.daily_hour',
   MEMBER_MAIL: 'member.mail',
   DIRECTORY_DOMAINS: 'directory.domains',
   ALERT_EMAIL_ENABLED: 'alert.email_enabled',
@@ -132,10 +134,14 @@ export default function SettingsPage() {
     failed: string[];
   } | null>(null);
 
+  const [bindingCount, setBindingCount] = useState(0);
+  const [loginEnabled, setLoginEnabled] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await apiGet<{ settings: Record<string, string> }>('/api/settings', { toast: false });
+      const data = await apiGet<{ bound: number; settings: Record<string, string> }>('/api/settings', { toast: false });
+      setBindingCount(data.bound);
+      setLoginEnabled(data.settings[K.MEMBER_MAIL] === 'true');
       setForm(data.settings ?? {});
     } catch {
       // 错误已 toast。
@@ -167,6 +173,10 @@ export default function SettingsPage() {
   }
 
   async function saveSettings(): Promise<void> {
+    const disablingLogin = form[K.MEMBER_MAIL] !== 'true' ||
+      !form[K.ALERT_EMAIL_SMTP_HOST]?.trim() || !form[K.ALERT_EMAIL_FROM]?.trim();
+    if (loginEnabled && bindingCount > 0 && disablingLogin &&
+      !confirm(`当前有 ${bindingCount} 个绑码账号，关闭邮箱登录后将无法重新登录并使用已绑定的码。确认关闭？`)) return;
     setSaving(true);
     try {
       await apiPut('/api/settings', { settings: form });
@@ -381,10 +391,16 @@ export default function SettingsPage() {
         <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">前台与告警共用下方 SMTP，开关独立。启用前请配置发件人、TLS 和 Web 的 TICKET_SIGNING_SECRET。各站账号独立，搜索目录只列出指定的公开站点。</p>
         <div className="grid gap-4 sm:grid-cols-3">
           <Select
-            label="前台邮箱登录与版本提醒"
+            label="前台邮箱登录"
             options={BOOL_OPTIONS}
             value={form[K.MEMBER_MAIL] ?? 'false'}
             onChange={(e) => setField(K.MEMBER_MAIL, e.target.value)}
+          />
+          <Select
+            label="版本提醒"
+            options={[{ label: '跟随邮箱登录', value: 'follow' }, ...BOOL_OPTIONS]}
+            value={form[K.MEMBER_UPDATES] ?? 'follow'}
+            onChange={(e) => setField(K.MEMBER_UPDATES, e.target.value)}
           />
           <Input label="搜索总览收录的主域名（逗号分隔）" placeholder="留空仅展示本站" value={form[K.DIRECTORY_DOMAINS] ?? ''} onChange={e => setField(K.DIRECTORY_DOMAINS, e.target.value)} />
           <Select
@@ -393,6 +409,7 @@ export default function SettingsPage() {
             value={form[K.ALERT_EMAIL_ENABLED] ?? 'false'}
             onChange={(e) => setField(K.ALERT_EMAIL_ENABLED, e.target.value)}
           />
+          <Select label="运营日报（北京时间，发至管理员告警邮箱）" options={[{label:'关闭',value:'off'},...Array.from({length:24},(_,i)=>({label:i+' 时后发送昨日汇总',value:String(i)}))]} value={form[K.DAILY_HOUR]??'off'} onChange={e=>setField(K.DAILY_HOUR,e.target.value)}/>
           <Input
             label="SMTP 服务器"
             type="text"

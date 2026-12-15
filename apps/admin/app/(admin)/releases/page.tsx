@@ -3,7 +3,7 @@
 import { ResourceSelect } from '@/components/ResourceSelect';
 import { projectOptions } from '@/lib/use-site-directory';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -24,6 +24,7 @@ import type { ProjectSummary } from '@/lib/project-classification';
 import { useDataTable } from '@/lib/use-data-table';
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
+import {PublicationControls,PublicationRule} from './Publication'
 import ReleaseSummaryEditor from '@/components/ReleaseSummaryEditor';
 import { ErrorState } from '../_components/ErrorState';
 
@@ -38,6 +39,8 @@ interface ReleaseRow {
   prerelease: boolean;
   draft: boolean;
   status: string;
+  issue_note:string|null;
+  scheduled_at:string|null;
   source: string;
   asset_count: number;
 }
@@ -53,14 +56,14 @@ interface AssetRow {
 }
 
 interface ReleaseDetail {
-  release: { id: number; project_id: number; tag: string; name: string | null; body: string | null; status: string; source: string };
+  release: { id: number; project_id: number; tag: string; name: string | null; body: string | null; status: string; scheduled_at:string|null;issue_note:string|null;upstream_missing:boolean;source: string };
   assets: AssetRow[];
 }
 
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: '正常',
   PRERELEASE: '预发布',
-  DRAFT: '草稿',
+  DRAFT: '待审 / 定时',
   SUSPECTED_REMOVED: '疑似移除',
   REMOVED: '已移除',
   ARCHIVED: '已归档',
@@ -147,6 +150,7 @@ export default function ReleasesPage() {
 
   // 新建版本
   const [createOpen, setCreateOpen] = useState(false);
+  const [review,setReview]=useState(false)
   const [createForm, setCreateForm] = useState({ project_id: '', tag: '', name: '', body: '', prerelease: false });
   const [creating, setCreating] = useState(false);
 
@@ -159,7 +163,16 @@ export default function ReleasesPage() {
   const [deleteAssetTarget, setDeleteAssetTarget] = useState<{ releaseId: number; assetId: number; name: string } | null>(null);
   const [deletingAsset, setDeletingAsset] = useState(false);
 
-  async function viewDetail(r: ReleaseRow) {
+  const [focusAsset, setFocusAsset] = useState(0);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = Number(params.get('release'));
+    if (id > 0) {
+      setFocusAsset(Number(params.get('asset')));
+      void viewDetail({ id });
+    }
+  }, []);
+  async function viewDetail(r: { id: number }) {
     setDetailLoading(true);
     setDetail(null);
     try {
@@ -180,7 +193,7 @@ export default function ReleasesPage() {
     setArchiving(true);
     try {
       const nextStatus = archiveTarget.status === 'ARCHIVED' ? 'ACTIVE' : 'ARCHIVED';
-      await apiPatch(`/api/releases/${archiveTarget.id}`, { status: nextStatus });
+      await apiPatch(`/api/releases/${archiveTarget.id}`, { status: nextStatus,expected:archiveTarget.status });
       showToast(nextStatus === 'ARCHIVED' ? '已归档' : '已恢复', 'success');
       setArchiveTarget(null);
       void reload();
@@ -203,11 +216,11 @@ export default function ReleasesPage() {
         tag: createForm.tag.trim(),
         name: createForm.name.trim() || null,
         body: createForm.body.trim() || null,
-        prerelease: createForm.prerelease,
+        prerelease: createForm.prerelease,review,
       });
       showToast('已创建手动版本', 'success');
       setCreateOpen(false);
-      setCreateForm({ project_id: '', tag: '', name: '', body: '', prerelease: false });
+      setReview(false);setCreateForm({ project_id: '', tag: '', name: '', body: '', prerelease: false });
       void reload();
     } catch {
       // 错误已 toast。
@@ -264,7 +277,7 @@ export default function ReleasesPage() {
     { key: 'project_name', header: '项目', sortable: true, render: (r) => <div>{r.project_name}<ProjectLabels project={byProject.get(r.project_id)} /></div> },
     { key: 'source', header: '来源', render: (r) => <Badge variant={sourceVariant(r.source)}>{SOURCE_LABEL[r.source] ?? r.source}</Badge> },
     { key: 'published_at', header: '发布时间', sortable: true, render: (r) => <span className="text-xs text-[var(--color-muted-foreground)]">{r.published_at ? new Date(r.published_at).toLocaleDateString('zh-CN') : '—'}</span> },
-    { key: 'status', header: '状态', sortable: true, render: (r) => <Badge variant={statusVariant(r.status)}>{STATUS_LABEL[r.status] ?? r.status}</Badge> },
+    { key: 'status', header: '状态', sortable: true, render: (r) => <div className="space-y-1"><Badge variant={statusVariant(r.status)}>{r.status==='DRAFT'?(r.scheduled_at?'定时发布':'待审核'):STATUS_LABEL[r.status] ?? r.status}</Badge>{r.scheduled_at&&<p className="text-xs">{new Date(r.scheduled_at).toLocaleString()}</p>}{r.issue_note&&<Badge variant="warning">有问题公告</Badge>}</div> },
     { key: 'asset_count', header: '资产数', render: (r) => <span className="text-[var(--color-muted-foreground)]">{r.asset_count}</span> },
     {
       key: 'actions',
@@ -302,6 +315,7 @@ export default function ReleasesPage() {
           onChange={(e) => { setStatusFilter(e.target.value); table.setPage(1); }}
           options={[
             { value: '', label: '全部状态' },
+            {value:'DRAFT',label:'待审 / 定时'},
             { value: 'ACTIVE', label: '正常' },
             { value: 'PRERELEASE', label: '预发布' },
             { value: 'ARCHIVED', label: '已归档' },
@@ -316,6 +330,7 @@ export default function ReleasesPage() {
         )}
       </div>
 
+      {projectId?<PublicationRule key={projectId} id={Number(projectId)}/>:<p className="mb-3 text-sm">选择项目后可设置新版本发布方式</p>}
       {loading ? (
         <Table columns={columns} data={[]} loading />
       ) : loadError ? (
@@ -364,6 +379,7 @@ export default function ReleasesPage() {
               className="rounded-md border border-[var(--color-border)] px-3 py-2 text-sm focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
             />
           </div>
+          <label className="block text-sm"><input type="checkbox" checked={review} onChange={e=>setReview(e.target.checked)}/> 先保存为待审版本，上传完成后再发布</label>
           <label className="flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
             <input
               type="checkbox"
@@ -400,6 +416,7 @@ export default function ReleasesPage() {
                 )}
               </div>
             </div>
+            <PublicationControls row={detail.release} key={detail.release.id+':'+detail.release.issue_note} refresh={async()=>{await refreshDetail(detail.release.id);await reload()}}/>
             <ReleaseSummaryEditor project={byProject.get(detail.release.project_id)} key={detail.release.id} releaseId={detail.release.id} releaseTag={detail.release.tag} />
             <div className="max-h-96 overflow-y-auto">
               {detail.assets.length === 0 ? (
@@ -415,8 +432,8 @@ export default function ReleasesPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.assets.map((a) => (
-                      <tr key={a.id} className="border-b border-[var(--color-border)] last:border-0">
+                    {detail.assets.slice().sort((a, b) => Number(b.id === focusAsset) - Number(a.id === focusAsset)).map((a) => (
+                      <tr key={a.id} style={a.id === focusAsset ? { background: 'var(--color-warning-soft)' } : undefined} className="border-b border-[var(--color-border)] last:border-0">
                         <td className="py-2 pr-4"><span className="font-mono text-xs text-[var(--color-foreground)]">{a.name}</span></td>
                         <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{formatBytes(a.size)}</td>
                         <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{a.content_type ?? '—'}</td>

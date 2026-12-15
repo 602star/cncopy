@@ -1,11 +1,9 @@
-import { availablePanLinks, listPanDistributionsForProject } from '@cncopy/services';
+import { probeReleaseLinks,downloadHealth,gatewaySnapshot,availablePanLinks, listPanDistributionsForProject } from '@cncopy/services';
 import {
   adPlacements,
-  assetDistributions,
   eq,
   projects,
-  releaseAssets,
-  siteHosts,
+  siteRules,siteHosts,
   sites,
 } from '@cncopy/db';
 import type { ApiDb } from './api';
@@ -46,14 +44,9 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   const site = siteRows[0];
   if (!site) return null;
 
-  const [projectRows, hosts, dists, pans, placementRows] = await Promise.all([
+  const [projectRows, hosts, projectPans, placementRows] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, site.project_id)).limit(1),
     db.select().from(siteHosts).where(eq(siteHosts.site_id, siteId)),
-    db
-      .select({ type: assetDistributions.type, status: assetDistributions.status })
-      .from(assetDistributions)
-      .innerJoin(releaseAssets, eq(assetDistributions.asset_id, releaseAssets.id))
-      .where(eq(releaseAssets.project_id, site.project_id)),
     listPanDistributionsForProject(db, site.project_id),
     db.select({ id: adPlacements.id }).from(adPlacements).where(eq(adPlacements.site_id, siteId)),
   ]);
@@ -254,10 +247,16 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   }
 
   // ── 8. Downloads ──
-  const hasGithubDist = dists.some((d) => d.type === 'GITHUB' && d.status === 'READY');
+  const rules=db.select().from(siteRules).where(eq(siteRules.site_id,site.id)).get()
+  const pans=rules?.pan===false?[]:projectPans
+  const links = new Set<string>();
+  const ready = gatewaySnapshot(db).some((n) => n.health === 'ready');
+  const check = () => downloadHealth(db, site.project_id, rules?.github===false?'DISABLED':project?.github_visibility ?? 'DISABLED', rules?.direct!==false&&ready, links);
+  let current = check();
+  if (await probeReleaseLinks(links)) current = check();
   const hasPanDist = availablePanLinks(pans).length > 0;
   const pendingPanDists = pans.filter((d) => d.status === 'PENDING').length;
-  const downloadIssues: string[] = [hasGithubDist ? 'GitHub 渠道正常' : '无 GitHub 渠道'];
+  const downloadIssues: string[] = [current.detail];
   const dead = pans.filter(d => d.status === 'INVALID' || d.health === 'dead').length;
   if (dead) downloadIssues.push(`${dead} 个网盘失效`);
   if (hasPanDist) downloadIssues.push('网盘渠道正常');
@@ -266,7 +265,7 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   results.push({
     check: 'downloads',
     label: 'Downloads',
-    status: hasGithubDist || hasPanDist ? (pendingPanDists + dead > 0 ? 'warn' : 'pass') : 'warn',
+    status: !current.ok ? 'fail' : pendingPanDists + dead > 0 ? 'warn' : 'pass',
     detail: downloadIssues.join('; ') || '无下载渠道',
   });
 
@@ -285,8 +284,8 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   results.push({
     check: 'ads',
     label: 'Ads',
-    status: site.status === 'ACTIVE' ? (hasAdSlots ? 'pass' : 'warn') : 'skip',
-    detail: hasAdSlots ? '已配置广告位' : site.status === 'ACTIVE' ? '未配置广告投放' : '站点未上线',
+    status: rules?.ads===false?'skip':site.status === 'ACTIVE' ? (hasAdSlots ? 'pass' : 'warn') : 'skip',
+    detail: rules?.ads===false?'本站已关闭广告':hasAdSlots ? '已配置广告位' : site.status === 'ACTIVE' ? '未配置广告投放' : '站点未上线',
   });
 
   const passCount = results.filter((r) => r.status === 'pass').length;

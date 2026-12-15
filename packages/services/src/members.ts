@@ -2,6 +2,13 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import {
   and,
   eq,
+  desc,
+  inArray,
+  downloadTickets as tickets,
+  downloadSessions as sessions,
+  sites,
+  releaseAssets as assets,
+  releases,
   gt,
   isNull,
   lt,
@@ -112,10 +119,14 @@ export function logoutMember(db: Db, session: string) {
     .run();
 }
 
-export function subscribeMember(db: Db, id: number) {
+export function subscribeMember(db: Db, id: number, platforms?: string[]) {
   db.update(members)
-    .set({ subscribed_at: new Date(), unsubscribe_key: token() })
-    .where(and(eq(members.id, id), isNull(members.subscribed_at)))
+    .set({
+      platforms,
+      subscribed_at: sql`coalesce(${members.subscribed_at},unixepoch())`,
+      unsubscribe_key: sql`coalesce(${members.unsubscribe_key},${token()})`,
+    })
+    .where(eq(members.id, id))
     .run();
 }
 
@@ -162,6 +173,8 @@ export function memberProfile(db: Db, member: typeof members.$inferSelect) {
     .select({
       id: codes.id,
       prefix: codes.code_prefix,
+      tag: releases.tag,
+      file: sql<string | null>`case when ${releases.id} is not null then ${assets.name} end`,
       scope: codes.scope_type,
       target: codes.scope_id,
       used: codes.used_count,
@@ -170,7 +183,67 @@ export function memberProfile(db: Db, member: typeof members.$inferSelect) {
       enabled: codes.enabled,
     })
     .from(codes)
+    .innerJoin(sites, eq(sites.id, codes.site_id))
+    .leftJoin(
+      assets,
+      and(
+        eq(codes.scope_type, 'asset'),
+        eq(assets.id, codes.scope_id),
+        eq(assets.project_id, sites.project_id),
+      ),
+    )
+    .leftJoin(
+      releases,
+      and(
+        eq(releases.project_id, sites.project_id),
+        eq(releases.draft, false),
+        inArray(releases.status, ['ACTIVE', 'PRERELEASE']),
+        or(
+          and(eq(codes.scope_type, 'release'), eq(releases.id, codes.scope_id)),
+          eq(releases.id, assets.release_id),
+        ),
+      ),
+    )
     .where(and(eq(codes.member_id, member.id), eq(codes.site_id, member.site_id)))
     .all();
-  return { email: member.email, subscribed: !!member.subscribed_at, codes: bound };
+  // 以领取时的账号为准，不能按兑换码当前归属回推历史。
+  const history = db
+    .select({
+      id: tickets.id,
+      asset: assets.id,
+      file: assets.name,
+      tag: releases.tag,
+      at: tickets.created_at,
+      free: isNull(tickets.code_id).mapWith(Boolean),
+      outcome: sql<
+        string | null
+      >`(select ${sessions.outcome} from ${sessions} where ${sessions.ticket_id}=${tickets.id} and ${sessions.site_id}=${tickets.site_id} order by ${sessions.id} desc limit 1)`,
+    })
+    .from(tickets)
+    .innerJoin(sites, eq(sites.id, tickets.site_id))
+    .innerJoin(
+      assets,
+      and(eq(assets.id, tickets.asset_id), eq(assets.project_id, sites.project_id)),
+    )
+    .innerJoin(
+      releases,
+      and(
+        eq(releases.id, assets.release_id),
+        eq(releases.project_id, sites.project_id),
+        eq(releases.draft, false),
+        inArray(releases.status, ['ACTIVE', 'PRERELEASE']),
+      ),
+    )
+    .where(and(eq(tickets.site_id, member.site_id), eq(tickets.member_id, member.id)))
+    .orderBy(desc(tickets.created_at), desc(tickets.id))
+    .limit(20)
+    .all();
+  return {
+    email: member.email,
+    subscribed: !!member.subscribed_at,
+    platforms: member.platforms,
+    bounced: !!member.bounced_at,
+    codes: bound,
+    history,
+  };
 }

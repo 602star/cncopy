@@ -1,5 +1,7 @@
 import {
   and,
+  sql,
+  initialPublication,
   assetDistributions,
   DEFAULT_SETTINGS,
   eq,
@@ -136,6 +138,7 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
         prerelease: releases.prerelease,
         draft: releases.draft,
         status: releases.status,
+        upstream_missing: releases.upstream_missing,
       })
       .from(releases)
       .where(and(eq(releases.project_id, project.id), isNotNull(releases.github_release_id)));
@@ -197,6 +200,28 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
     const plan = planSync(stableExisting, stableReleases);
 
     let writes = 0;
+    const incoming = new Set(stableReleases.map((r) => r.github_release_id));
+    // 本地归档或待审不覆盖，但上游缺失期间不允许定时发布。
+    for (const row of existingReleases) {
+      if (
+        row.prerelease ||
+        row.github_release_id === null ||
+        incoming.has(row.github_release_id) ||
+        row.upstream_missing
+      )
+        continue;
+      db.update(releases).set({ upstream_missing: true }).where(eq(releases.id, row.id)).run();
+    }
+    const initial = initialPublication(db, project.id);
+    // 上游删除并重建同名 tag 时，新的 GitHub ID 也需尊重本地归档。
+    const archivedTags = new Set(
+      db
+        .select({ tag: releases.tag })
+        .from(releases)
+        .where(and(eq(releases.project_id, project.id), eq(releases.status, 'ARCHIVED')))
+        .all()
+        .map((row) => row.tag),
+    );
 
     // 1) upsert releases + assets + GITHUB distribution（内存 diff，只写变化项）。
     for (const r of stableReleases) {
@@ -216,7 +241,7 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
             published_at: r.published_at,
             prerelease: r.prerelease,
             draft: r.draft,
-            status,
+            ...(archivedTags.has(r.tag) ? { status: 'ARCHIVED' as const } : initial),
           })
           .returning({ id: releases.id });
         releaseId = inserted[0]?.id;
@@ -230,7 +255,9 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
           publishedSec(existingRelease.published_at) !== publishedSec(r.published_at) ||
           existingRelease.prerelease !== r.prerelease ||
           existingRelease.draft !== r.draft ||
-          existingRelease.status !== status;
+          existingRelease.upstream_missing ||
+          (!['ARCHIVED', 'DRAFT'].includes(existingRelease.status) &&
+            existingRelease.status !== status);
         if (changed) {
           await db
             .update(releases)
@@ -241,7 +268,8 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
               published_at: r.published_at,
               prerelease: r.prerelease,
               draft: r.draft,
-              status,
+              upstream_missing: false,
+              status: sql`case when ${releases.status} in ('ARCHIVED','DRAFT') then ${releases.status} else ${status} end`,
               updated_at: new Date(),
             })
             .where(eq(releases.id, existingRelease.id));
@@ -282,7 +310,9 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
             existingAsset.browser_download_url === a.browser_download_url;
           const digest = a.digest ?? (sameFile ? existingAsset.digest : null);
           const changed =
-            !sameFile || existingAsset.content_type !== a.content_type || existingAsset.digest !== digest;
+            !sameFile ||
+            existingAsset.content_type !== a.content_type ||
+            existingAsset.digest !== digest;
           if (changed) {
             await db
               .update(releaseAssets)
@@ -333,13 +363,25 @@ export async function syncProject(db: Db, project: ProjectRow): Promise<SyncProj
       await db
         .update(releases)
         .set({ status: 'SUSPECTED_REMOVED', updated_at: new Date() })
-        .where(and(eq(releases.project_id, project.id), inArray(releases.github_release_id, plan.suspectIds)));
+        .where(
+          and(
+            eq(releases.project_id, project.id),
+            eq(releases.status, 'ACTIVE'),
+            inArray(releases.github_release_id, plan.suspectIds),
+          ),
+        );
     }
     if (plan.removeIds.length > 0) {
       await db
         .update(releases)
         .set({ status: 'REMOVED', updated_at: new Date() })
-        .where(and(eq(releases.project_id, project.id), inArray(releases.github_release_id, plan.removeIds)));
+        .where(
+          and(
+            eq(releases.project_id, project.id),
+            eq(releases.status, 'SUSPECTED_REMOVED'),
+            inArray(releases.github_release_id, plan.removeIds),
+          ),
+        );
     }
 
     // 3) 更新 sync state。

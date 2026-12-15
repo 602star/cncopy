@@ -1,3 +1,4 @@
+import { classifyAsset, isDownloadableAsset } from '@cncopy/shared';
 import nodemailer from 'nodemailer';
 import {
   and,
@@ -13,17 +14,20 @@ import {
   type Db,
   desc,
   memberChallenges,
+  mailEvents,
+  searchVisits,
   members as m,
   memberSessions,
   projects,
   releases,
+  releaseAssets,
   sites,
   siteHosts,
   settings,
   SETTINGS_KEYS as K,
 } from '@cncopy/db';
 
-export function memberMailConfig(db: Db) {
+export function memberMailConfig(db: Db, purpose: 'login' | 'updates' = 'login') {
   const values = new Map(
     db
       .select()
@@ -31,6 +35,7 @@ export function memberMailConfig(db: Db) {
       .where(
         inArray(settings.key, [
           K.MEMBER_MAIL,
+          K.MEMBER_UPDATES,
           K.ALERT_EMAIL_SMTP_HOST,
           K.ALERT_EMAIL_SMTP_PORT,
           K.ALERT_EMAIL_SMTP_SECURE,
@@ -44,7 +49,10 @@ export function memberMailConfig(db: Db) {
   );
   const host = values.get(K.ALERT_EMAIL_SMTP_HOST)?.trim();
   const from = values.get(K.ALERT_EMAIL_FROM)?.trim();
-  if (values.get(K.MEMBER_MAIL) !== 'true' || !host || !from) return null;
+  const updates = values.get(K.MEMBER_UPDATES);
+  const enabled =
+    purpose === 'updates' && updates && updates !== 'follow' ? updates : values.get(K.MEMBER_MAIL);
+  if (enabled !== 'true' || !host || !from) return null;
   const user = values.get(K.ALERT_EMAIL_USER);
   return {
     host,
@@ -78,7 +86,7 @@ export async function sendMemberMail(
 }
 
 // 每个订阅只保留最新稳定版。事务只负责抢占一个投递名额，网络 I/O 在提交后执行。
-function claim(db: Db, site: number, release: number, published: Date) {
+function claim(db: Db, site: number, release: number, published: Date, platforms: string[]) {
   return db.transaction(
     (tx) => {
       const now = new Date();
@@ -89,7 +97,10 @@ function claim(db: Db, site: number, release: number, published: Date) {
           and(
             eq(m.site_id, site),
             lt(m.subscribed_at, published),
+            sql`(json_array_length(${m.platforms})=0 or exists (select 1 from json_each(${m.platforms}) where value in (select value from json_each(${JSON.stringify(platforms)}))))`,
+            sql`exists(select 1 from releases where id=${release} and status='ACTIVE' and issue_note is null and draft=0)`,
             isNotNull(m.unsubscribe_key),
+            isNull(m.bounced_at),
             or(isNull(m.notified_at), lt(m.notified_at, published)),
             or(isNull(m.notified_release), ne(m.notified_release, release)),
             or(isNull(m.retry_at), lte(m.retry_at, now)),
@@ -116,7 +127,16 @@ export async function deliverUpdates(db: Db, send = sendMemberMail) {
   db.delete(memberChallenges).where(lte(memberChallenges.expires_at, new Date())).run();
   db.delete(memberSessions).where(lte(memberSessions.expires_at, new Date())).run();
   const stats = { sent: 0, failed: 0 };
-  const config = memberMailConfig(db);
+  const cutoff = new Date(Date.now() - 30 * 86400000);
+  for (const table of [mailEvents, searchVisits]) {
+    db.delete(table)
+      .where(
+        sql`rowid in (select rowid from ${table} where ${table.created_at}<${Math.floor(+cutoff / 1000)}
+      ${table === mailEvents ? sql`and not (status='bounced' and exists (select 1 from members where members.id=mail_events.member_id and bounced_at is not null))` : sql``} limit 5000)`,
+      )
+      .run();
+  }
+  const config = memberMailConfig(db, 'updates');
   if (!config) return stats;
   const active = db
     .select({ id: sites.id, domain: sites.domain, name: projects.name, project: sites.project_id })
@@ -138,7 +158,13 @@ export async function deliverUpdates(db: Db, send = sendMemberMail) {
     .all();
   for (const site of active) {
     const latest = db
-      .select({ id: releases.id, tag: releases.tag, published: releases.published_at })
+      .select({
+        id: releases.id,
+        tag: releases.tag,
+        visible: releases.visible_since,
+        issue: releases.issue_note,
+        published: releases.published_at,
+      })
       .from(releases)
       .where(
         and(
@@ -152,9 +178,22 @@ export async function deliverUpdates(db: Db, send = sendMemberMail) {
       .orderBy(desc(releases.published_at), desc(releases.id))
       .limit(1)
       .get();
-    if (!latest?.published) continue;
+    if (!latest?.published || latest.issue) continue;
+    const published =
+      latest.visible && latest.visible > latest.published ? latest.visible : latest.published;
+    const platforms = [
+      ...new Set(
+        db
+          .select({ name: releaseAssets.name, size: releaseAssets.size })
+          .from(releaseAssets)
+          .where(eq(releaseAssets.release_id, latest.id))
+          .all()
+          .filter((a) => a.size > 0 && isDownloadableAsset(a.name))
+          .map((a) => classifyAsset(a.name).platform),
+      ),
+    ];
     while (stats.sent + stats.failed < 50 && Date.now() - started < 30000) {
-      const member = claim(db, site.id, latest.id, latest.published);
+      const member = claim(db, site.id, latest.id, published, platforms);
       if (!member) break;
       const where = and(
         eq(m.id, member.id),
@@ -177,28 +216,63 @@ export async function deliverUpdates(db: Db, send = sendMemberMail) {
         '你订阅了本站的稳定版提醒。退订请访问',
         base + '/account#unsubscribe=' + member.unsubscribe_key,
       ].join('\n');
+      let failure: ReturnType<typeof mailFailure> | undefined;
       try {
         await send(config, member.email, subject, content);
-      } catch {
-        stats.failed++;
-        db.update(m)
-          .set({ retry_at: new Date(Date.now() + 300000 * 2 ** (member.attempts - 1)) })
+      } catch (error) {
+        failure = mailFailure(error);
+      }
+      if (failure) stats.failed++;
+      else stats.sent++;
+      db.transaction((tx) => {
+        const status = failure?.permanent ? 'bounced' : failure ? 'failed' : 'accepted';
+        tx.insert(mailEvents)
+          .values({
+            site_id: site.id,
+            member_id: member.id,
+            release_id: latest.id,
+            status,
+            reason: failure?.reason,
+          })
+          .run();
+        tx.update(m)
+          .set(
+            failure
+              ? {
+                  retry_at: new Date(
+                    Date.now() + (member.attempts >= 4 ? 0 : 300000 * 2 ** (member.attempts - 1)),
+                  ),
+                  ...(failure.permanent ? { bounced_at: new Date() } : {}),
+                }
+              : {
+                  notified_at: published,
+                  notified_release: latest.id,
+                  attempts: 0,
+                  pending_release: null,
+                  retry_at: null,
+                },
+          )
           .where(where)
           .run();
-        continue;
-      }
-      db.update(m)
-        .set({
-          notified_at: latest.published,
-          notified_release: latest.id,
-          attempts: 0,
-          pending_release: null,
-          retry_at: null,
-        })
-        .where(where)
-        .run();
-      stats.sent++;
+      });
     }
   }
   return stats;
+}
+
+// 仅存通用分类和状态码，SMTP 原文可能包含邮箱、验证码或其他敏感信息。
+export function mailFailure(error: unknown) {
+  const e = error as { responseCode?: number; response?: string; code?: string } | null;
+  const code = Number(e?.responseCode);
+  const permanent = code >= 500 && code < 600 && /\b5\.1\.[12]\b/.test(e?.response ?? '');
+  return {
+    permanent,
+    reason: permanent
+      ? '收件地址不存在'
+      : Number.isInteger(code) && code >= 400 && code < 600
+        ? 'SMTP ' + code
+        : e?.code === 'ETIMEDOUT'
+          ? '连接超时'
+          : '发送失败',
+  };
 }

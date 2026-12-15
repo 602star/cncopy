@@ -92,6 +92,7 @@ export default async function SiteShell({
   const umami = !account && umamiConfigFor(site);
   const isPreview = await isPreviewRequest();
   const signedIn = !isPreview && (await cookies()).has(MEMBER_COOKIE);
+  const updates = !isPreview && !!memberMailConfig(createDb(getPool()), 'updates');
   const active = !isPreview && !!(memberMailConfig(createDb(getPool())) && process.env.TICKET_SIGNING_SECRET);
 
   // 主题色 CSS 变量:品牌色常驻,表面色随亮/暗切换。
@@ -179,7 +180,7 @@ export default async function SiteShell({
 
       {/* Main:双栏边界 - 主内容 + 右侧装订线刻度 */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6">
-        <MemberProvider active={active} signedIn={signedIn && (account || path === '/download' || !!path?.startsWith('/releases/'))}>
+        <MemberProvider updates={updates} active={active} signedIn={signedIn && (account || path === '/download' || !!path?.startsWith('/releases/'))}>
           <div className="animate-fade-in">{children}</div>
         </MemberProvider>
       </main>

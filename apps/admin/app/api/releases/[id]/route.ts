@@ -1,8 +1,9 @@
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import { asc, assetDistributions, eq, releaseAssets, releases } from '@cncopy/db';
-import { DistributionType, ReleaseSource, RELEASE_STATUS_VALUES } from '@cncopy/shared';
-import { writeAudit } from '@/lib/audit';
+import { DistributionType, ReleaseSource } from '@cncopy/shared';
+import { z } from 'zod';
+import { writeAuditInTransaction, writeAudit } from '@/lib/audit';
 import { LocalDiskBlobStore, UploadTooLargeError } from '@/lib/blob-store';
 import { created, defineIdApi, err, notFound, ok } from '@/lib/api';
 
@@ -33,40 +34,67 @@ export const GET = defineIdApi({
   },
 });
 
-/** PATCH — 变更 Release 状态(如归档 ARCHIVED / 恢复 ACTIVE)。 */
 export const PATCH = defineIdApi({
   positive: true,
-  handler: async ({ db, request, ip }, id) => {
-    const body = await request.json().catch(() => null);
-    const status = (body as { status?: unknown } | null)?.status;
-    if (typeof status !== 'string' || !(RELEASE_STATUS_VALUES as string[]).includes(status)) {
-      return err('validation_failed', 400, { message: 'status 不合法' });
-    }
-
-    const existing = await db.select().from(releases).where(eq(releases.id, id)).limit(1);
-    const before = existing[0];
-    if (!before) return notFound();
-
-    const updated = await db
-      .update(releases)
-      .set({ status: status as typeof before.status, updated_at: new Date() })
-      .where(eq(releases.id, id))
-      .returning();
-
-    const after = updated[0];
-    if (!after) return notFound();
-
-    await writeAudit({
-      action: 'release.update_status',
-      entity_type: 'release',
-      entity_id: id,
-      before: { status: before.status },
-      after: { status: after.status },
-      ip,
-    });
-
-    return ok(after);
-  },
+  body: z.union([
+    z
+      .object({
+        status: z.enum(['ACTIVE', 'ARCHIVED', 'DRAFT']),
+        scheduled_at: z.string().datetime({ offset: true }).optional(),
+        expected: z.string().optional(),
+      })
+      .strict(),
+    z.object({ issue_note: z.string().trim().max(500) }).strict(),
+  ]),
+  handler: ({ db, ip }, id, body) =>
+    db.transaction(
+      (tx) => {
+        const row = tx.select().from(releases).where(eq(releases.id, id)).get();
+        if (!row) return notFound();
+        const now = new Date();
+        let patch: Partial<typeof releases.$inferInsert>;
+        if ('issue_note' in body) patch = { issue_note: body.issue_note || null };
+        else {
+          if (body.expected && body.expected !== row.status)
+            return err('changed', 409, { message: '版本状态已变化，请刷新' });
+          if (
+            body.status !== 'ARCHIVED' &&
+            (row.upstream_missing ||
+              row.draft ||
+              ['REMOVED', 'SUSPECTED_REMOVED'].includes(row.status))
+          )
+            return err('missing', 409, { message: '上游版本不可用' });
+          const scheduled_at = body.scheduled_at ? new Date(body.scheduled_at) : null;
+          if (scheduled_at && (body.status !== 'DRAFT' || +scheduled_at <= +now))
+            return err('invalid_time', 400, { message: '请选择未来的发布时间' });
+          patch = {
+            status: body.status === 'ACTIVE' && row.prerelease ? 'PRERELEASE' : body.status,
+            scheduled_at,
+            ...(body.status === 'ACTIVE' && row.status === 'DRAFT' ? { visible_since: now } : {}),
+          };
+        }
+        const after = tx
+          .update(releases)
+          .set({ ...patch, updated_at: now })
+          .where(eq(releases.id, id))
+          .returning()
+          .get();
+        writeAuditInTransaction(tx, {
+          action: 'issue_note' in body ? 'release.issue' : 'release.update_status',
+          entity_type: 'release',
+          entity_id: id,
+          before: {
+            status: row.status,
+            scheduled_at: row.scheduled_at,
+            issue_note: row.issue_note,
+          },
+          after: patch,
+          ip,
+        });
+        return ok(after);
+      },
+      { behavior: 'immediate' },
+    ),
 });
 
 /**

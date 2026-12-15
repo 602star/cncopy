@@ -23,6 +23,7 @@
     "@cncopy/site-resolver": "workspace:*",
     "@cncopy/ui": "workspace:*",
     "@fingerprintjs/fingerprintjs": "^5.3.0",
+    "@noble/hashes": "1.8.0",
     "@sentry/nextjs": "^10.71.0",
     "next": "^16.3.5",
     "react": "^19.2.8",
