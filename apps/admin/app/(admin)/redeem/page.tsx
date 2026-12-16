@@ -1,5 +1,6 @@
 'use client';
 
+import { copyText } from '@/lib/clipboard';
 import { ResourceSelect } from '@/components/ResourceSelect';
 import { projectOptions, useSiteDirectory } from '@/lib/use-site-directory';
 
@@ -49,31 +50,6 @@ const SCOPE_ID_LABEL: Record<string, string> = {
 
 /** 结果面板默认只渲染前 N 条,避免大批量(最多 5000)一次性渲染卡顿。 */
 const CODE_PREVIEW = 200;
-
-/** 复制文本到剪贴板,含非安全上下文回退(textarea + execCommand)。 */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // 落到下方回退。
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export default function RedeemPage() {
   const router = useRouter();

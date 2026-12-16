@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./asset-classifier": "./src/asset-classifier.ts",
     "./enums": "./src/enums.ts",
+    "./redirect": "./src/redirect.ts",
     "./preview": "./src/preview.ts"
   },
   "scripts": {

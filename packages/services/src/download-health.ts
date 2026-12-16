@@ -7,6 +7,7 @@ import {
   desc,
   eq,
   inArray,
+  type projects,
   releases,
   releaseAssets as assets,
   assetDistributions as channels,
@@ -23,7 +24,7 @@ type Verdict = 'ok' | 'dead' | 'unknown';
 const checks = new Map<string, { status: Verdict; until: number }>();
 
 // 只访问公开 GitHub Release 地址，不携带凭据、不跟随重定向、不获取文件内容。
-function officialAsset(url: string) {
+export function officialAsset(url: string) {
   try {
     const u = new URL(url);
     return (
@@ -80,15 +81,9 @@ function localFileAvailable(project: number, file: string, size: number) {
 }
 
 // 与下载页一致，稳定版优先，没有稳定版时使用最新预发布版。项目网盘无法证明具体版本有包。
-export function downloadHealth(
-  db: Db,
-  project: number,
-  visibility: string,
-  gateway: boolean,
-  queue?: Set<string>,
-) {
-  const release = db
-    .select({ id: releases.id, tag: releases.tag })
+export function preferredReleaseId(db: Db, project: number | typeof projects.id) {
+  return db
+    .select({ id: releases.id })
     .from(releases)
     .where(
       and(
@@ -98,8 +93,25 @@ export function downloadHealth(
       ),
     )
     .orderBy(asc(releases.prerelease), desc(releases.published_at), desc(releases.id))
-    .limit(1)
+    .limit(1);
+}
+
+export function preferredDownloadRelease(db: Db, project: number) {
+  return db
+    .select({ id: releases.id, tag: releases.tag, prerelease: releases.prerelease })
+    .from(releases)
+    .where(eq(releases.id, preferredReleaseId(db, project)))
     .get();
+}
+
+export function downloadHealth(
+  db: Db,
+  project: number,
+  visibility: string,
+  gateway: boolean,
+  queue?: Set<string>,
+) {
+  const release = preferredDownloadRelease(db, project);
   if (!release) return { ok: false, detail: '暂无公开版本' };
   const rows = db
     .select({

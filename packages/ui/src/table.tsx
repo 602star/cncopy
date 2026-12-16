@@ -5,7 +5,7 @@ import { Skeleton } from './skeleton';
 
 export interface Column<T> {
   key: string;
-  header: string;
+  header: ReactNode;
   /** 可选：自定义渲染单元格 */
   render?: (row: T, index: number) => ReactNode;
   /** 可选：是否可排序 */
@@ -19,6 +19,7 @@ interface TableProps<T> {
   data: T[];
   /** 可选：行 key 提取函数 */
   rowKey?: (row: T, index: number) => string;
+  rowClassName?: (row: T) => string;
   /** 可选：当前排序 key */
   sortKey?: string;
   /** 可选：排序方向 */
@@ -40,6 +41,7 @@ export function Table<T>({
   columns,
   data,
   rowKey = (_row, i) => String(i),
+  rowClassName,
   sortKey,
   sortDir,
   onSort,
@@ -101,7 +103,7 @@ export function Table<T>({
           {data.map((row, i) => (
             <tr
               key={rowKey(row, i)}
-              className={`transition-colors ${onRowClick ? 'cursor-pointer hover:bg-[var(--color-border)]' : ''}`}
+              className={`transition-colors ${rowClassName?.(row) ?? ''} ${onRowClick ? 'cursor-pointer hover:bg-[var(--color-border)]' : ''}`}
               onClick={() => onRowClick?.(row, i)}
             >
               {columns.map((col) => (

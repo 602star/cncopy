@@ -59,7 +59,7 @@ interface ServiceUsage {
 interface DashboardData {
   overview: { projects: number; sites: number; releases: number; disabled_sites: number };
   site_health: SiteHealth[];
-  todos: { feedback: { id: number; domain: string; target: string; reason: string; reports: number; updated_at: string }[]; pending_pan: number; sync_errors: SyncError[]; disabled_sites: number };
+  todos: { feedback: { id: number; domain: string; target: string; reason: string; reports: number; updated_at: string }[]; pending_pan: number; outdated_pan: number; sync_errors: SyncError[]; disabled_sites: number };
   today: { redirects: number; free_grants: number; downloads: { total: number; completed: number; full_transfers: number; by_channel: ChannelStat[]; by_site: SiteDownloadStat[]; total_bytes: number }; redeems: { total: number; success: number; failed: number; active_batches: number }; ads: { impressions: number; clicks: number; viewable: number; ctr: string } };
   nodes: NodeStatus[];
   services: ServiceUsage[];
@@ -169,7 +169,7 @@ export function DashboardClient() {
   if (!data) return null;
 
   const { overview, site_health, todos, today, nodes, services } = data;
-  const todoCount = todos.feedback.length + todos.pending_pan + todos.sync_errors.length + todos.disabled_sites;
+  const todoCount = todos.feedback.length + todos.pending_pan + todos.outdated_pan + todos.sync_errors.length + todos.disabled_sites;
   const activeSites = site_health.filter((s) => s.status === 'ACTIVE').length;
   const draftSites = site_health.filter((s) => s.status === 'DRAFT').length;
   const healthyNodes = nodes.filter((n) => n.healthy === true).length;
@@ -406,7 +406,28 @@ export function DashboardClient() {
               </Card>
             ))}
             {todos.pending_pan > 0 && (
-              <Card><div className="flex items-start gap-3"><span className="mt-0.5 text-[var(--color-warning)]"><HardDriveIcon className="h-4 w-4" /></span><div className="flex-1"><p className="font-medium text-[var(--color-foreground)]">待上传网盘文件</p><p className="text-sm text-[var(--color-muted-foreground)]">有 {todos.pending_pan} 个 PAN Distribution 处于 PENDING 状态</p></div><Badge variant="warning">{todos.pending_pan}</Badge></div></Card>
+              <Card>
+                <a href="/pan?tab=pending" className="flex items-center gap-3 hover:text-[var(--color-primary)]">
+                  <HardDriveIcon className="h-4 w-4 text-[var(--color-warning)]" />
+                  <div className="flex-1">
+                    <p className="font-medium">网盘待上传</p>
+                    <p className="text-sm text-[var(--color-muted-foreground)]">还有 {todos.pending_pan} 个渠道待处理</p>
+                  </div>
+                  <span className="text-sm text-[var(--color-primary)]">去处理 →</span>
+                </a>
+              </Card>
+            )}
+            {todos.outdated_pan > 0 && (
+              <Card>
+                <a href="/pan?tab=updates" className="flex items-center gap-3 hover:text-[var(--color-primary)]">
+                  <RefreshIcon className="h-4 w-4 text-[var(--color-warning)]" />
+                  <div className="flex-1">
+                    <p className="font-medium">网盘版本待更新</p>
+                    <p className="text-sm text-[var(--color-muted-foreground)]">{todos.outdated_pan} 个渠道尚未确认最新公开版本，原有链接保持可用</p>
+                  </div>
+                  <span className="text-sm text-[var(--color-primary)]">核对版本 →</span>
+                </a>
+              </Card>
             )}
             {todos.sync_errors.map((err) => (
               <Card key={err.id}><div className="flex items-start gap-3"><span className="mt-0.5 text-[var(--color-danger)]"><AlertIcon className="h-4 w-4" /></span><div className="flex-1"><p className="font-medium text-[var(--color-foreground)]">GitHub 同步异常 — {err.name}</p><p className="text-sm text-[var(--color-muted-foreground)]">{err.github_owner}/{err.github_repo}{err.last_error && ` · ${err.last_error}`}</p><p className="mt-0.5 font-data text-xs text-[var(--color-muted-foreground)]">连续失败 {err.consecutive_failures} 次 · 最后同步 {formatTime(err.last_sync_at)}</p></div><Badge variant="danger">错误</Badge></div></Card>

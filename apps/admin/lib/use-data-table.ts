@@ -24,6 +24,7 @@ export interface DataTableOptions<T> {
 
 export interface DataTableResult<T> {
   rows: T[];
+  filtered: T[];
   total: number;
   page: number;
   pageSize: number;
@@ -108,6 +109,7 @@ export function useDataTable<T>({
 
   return {
     rows,
+    filtered,
     total,
     page: safePage,
     pageSize,

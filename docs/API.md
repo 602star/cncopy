@@ -83,8 +83,16 @@
 | GET / PUT | `/api/releases/[id]/summary` | 按目标站点读取、保存或发布中文摘要 |
 | POST | `/api/releases/[id]/summary-draft` | 生成摘要编辑稿，包含原文指纹 |
 | GET / POST | `/api/pan-distributions` | 网盘分发列表 / 新建 |
+| POST | `/api/pan-distributions/batch` | 同一项目批量登记网盘分享和待上传任务 |
+| GET | `/api/pan-distributions/files?project_id=N` | 上传参考，返回项目首选公开版本 `release` 和可下载文件 `files`。仅就绪、公开的标准 GitHub 下载地址返回 `github_url`，其他来源返回 `null` |
 | POST | `/api/pan-distributions/check` | 管理员手动巡检指定网盘链接，单次最多 50 条 |
 | PATCH / DELETE | `/api/pan-distributions/[id]` | 网盘分发更新 / 删除 |
+
+新建和修改网盘渠道时，`url` 只接收单条 HTTP(S) 链接，分享文案由后台页面在浏览器中解析。同项目同一网盘类型重复时返回 `409 duplicate_pan`。新建时优先复用同步生成的空白待办，返回 `201` 和该记录的 ID。修改链接会清除旧巡检结果，未传 `access_code` 时同时清除旧提取码。
+
+列表中项目和渠道的 `release` 表示当前首选公开版本。每个渠道另有上次确认的版本 `uploaded`、时间 `confirmed_at` 和修订号 `revision`。单条 PATCH 可带 `revision` 防止覆盖并发修改。单条及批量写入可传 `release_id` 确认该版本，仅适用于填写了分享的就绪或需授权渠道。版本或修订号已变化时返回 `409 pan_changed`。更换链接、网盘类型或改回待上传时，未重新确认的旧记录会清除。
+
+批量请求体为 `{project_id, release_id?, items: [{provider, url, access_code?, id?, revision?}]}`。每批 1 至 9 个不同网盘。新渠道可传 `url: null` 创建待办。修改已有渠道必须传列表中的 `id` 和 `revision` 以及非空链接，保留原优先级及需授权状态。沿用原链接且省略提取码会保留原码。禁止批量覆盖已禁用、手动失效的渠道或沿用已检测失效的链接。整批校验后在同一事务中保存，成功返回 `201 {ok, ids, checkable}`，其中 `checkable` 为可选的后续巡检 ID 列表。
 
 ### GitHub 同步
 

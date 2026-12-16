@@ -1,3 +1,4 @@
+import { panReminderCount } from './pan-directory';
 import { gatewaySnapshot } from '@cncopy/services';
 import { and, count, eq, gte, gt, or, sql, lt, inArray } from '@cncopy/db';
 import {
@@ -225,6 +226,7 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
         .from(feedback).innerJoin(sites, eq(sites.id, feedback.site_id))
         .where(isNull(feedback.resolved_at)).orderBy(desc(feedback.updated_at)).all(),
       pending_pan: pendingPan,
+      outdated_pan: panReminderCount(db),
       sync_errors: syncErrors,
       disabled_sites: disabledSites,
     },

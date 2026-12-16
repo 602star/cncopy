@@ -100,3 +100,14 @@ export const assetDistributions = sqliteTable(
     index('asset_distributions_project_idx').on(table.project_id, table.type, table.provider),
   ],
 );
+
+// 项目级分享独立于版本发布。只记录管理员最后一次确认的版本，不改变渠道可用性。
+export const panUploads = sqliteTable('pan_uploads', {
+  distribution_id: integer('distribution_id')
+    .primaryKey()
+    .references(() => assetDistributions.id, { onDelete: 'cascade' }),
+  release_id: integer('release_id')
+    .notNull()
+    .references(() => releases.id, { onDelete: 'cascade' }),
+  confirmed_at: integer('confirmed_at', { mode: 'timestamp' }).notNull(),
+});
