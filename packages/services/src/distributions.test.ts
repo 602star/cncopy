@@ -194,7 +194,15 @@ test('automatic alternatives require public GitHub or a checked public pan and a
   );
   assert.deepEqual(await downloadAlternatives(db, 2, 1), []);
   assert.equal(await findGithubRedirectUrl(db, 1, 1), github);
+  db.insert(panUploads)
+    .values({ distribution_id: 1, release_id: 1, confirmed_at: new Date() })
+    .run();
+  set(1, { status: 'INVALID' });
+  const fallback = await findPanRedirect(db, 1, 1);
+  assert.equal(fallback?.provider, 'QUARK');
+  assert.equal(fallback?.confirmId, null);
   set(2, { access_code: 'abc' });
+  assert.equal((await findPanRedirect(db, 1, 1))?.confirmId, 2);
   db.update(projects).set({ github_visibility: 'AUTH_REQUIRED' }).run();
   assert.ok((await choices()).every((c) => !c.automatic));
   db.update(projects).set({ github_visibility: 'DISABLED' }).run();

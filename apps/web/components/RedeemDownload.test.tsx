@@ -90,7 +90,7 @@ it('恢复遇到网络错误时可以重试，失效票据不自动重新扣次'
 });
 
 it('免费领取耗尽时提供网盘，领取成功展示本周期剩余数', async () => {
-  render(<RedeemDownload {...props} freeDirect={free} purchaseUrl="https://store.test" />);
+  render(<RedeemDownload {...props} hasPan freeDirect={free} purchaseUrl="https://store.test" />);
   click('高速直链下载');
   reply(
     { error: 'FREE_DIRECT_QUOTA_EXCEEDED', window_days: 7, limit: 2, next_available_at: expires },

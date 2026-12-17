@@ -11,6 +11,8 @@ import TurnstileWidget from './TurnstileWidget';
 import { CheckCircleIcon } from './icons';
 
 interface RedeemDownloadProps {
+  hasPan?: boolean;
+  hasOfficial?: boolean;
   releaseId?: number;
   assetId: number;
   sourceRef?: string;
@@ -34,7 +36,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   INVALID_ARGUMENT: '提交内容不合法',
   FREE_DIRECT_DISABLED: '免费高速直链暂未开启',
   FREE_DIRECT_QUOTA_EXCEEDED: '本周期免费高速直链次数已用完',
-  FREE_DIRECT_FILE_TOO_LARGE: '该文件超过免费高速直链体积限制，请使用兑换码或官方/网盘渠道',
+  FREE_DIRECT_FILE_TOO_LARGE: '该文件超过免费高速直链体积限制，请使用兑换码',
   ISSUANCE_EXPIRED: '上次领取的链接已过期，请点击重新获取；新领取可能消耗次数',
   IDEMPOTENCY_CONFLICT: '领取信息已变化，请重新获取链接',
   TURNSTILE_FAILED: '人机验证未通过，请重试',
@@ -83,6 +85,8 @@ async function copyText(text: string): Promise<void> {
  * - 同时支持输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
  */
 export default function RedeemDownload({
+  hasPan = false,
+  hasOfficial = false,
   releaseId,
   assetId,
   sourceRef,
@@ -390,7 +394,7 @@ export default function RedeemDownload({
           );
         } else if (errCode === 'FREE_DIRECT_FILE_TOO_LARGE' && typeof data?.max_file_mb === 'number') {
           setFreeExhaustedNext('仅限小文件免费试用');
-          setError(`该文件超过免费直链限制（最大 ${data.max_file_mb} MB），请使用兑换码或官方/网盘渠道`);
+          setError(`该文件超过免费直链限制（最大 ${data.max_file_mb} MB），请使用兑换码`);
         } else {
           setError(ERROR_MESSAGES[errCode] ?? '领取失败,请稍后再试');
         }
@@ -419,14 +423,17 @@ export default function RedeemDownload({
       const res = await fetch('/api/redeem/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: trimmed }),
+        body: JSON.stringify({ code: trimmed, asset_id: assetId }),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data) {
         const remain =
           data.remaining_uses === null ? '不限次' : `剩余 ${data.remaining_uses}/${data.max_uses} 次`;
         const exp = data.expires_at ? ` · 有效期至 ${String(data.expires_at).slice(0, 10)}` : ' · 永久有效';
-        const statusText = !data.enabled ? '（已禁用）' : !data.in_window ? '（不在有效期内）' : '（可用）';
+        const statusText = !data.enabled ? '（已禁用）' : !data.in_window ? '（不在有效期内）'
+          : data.remaining_uses === 0 ? '（次数已用完）'
+          : data.applicable === false ? '（不适用于此文件）'
+          : data.applicable === true ? '（适用于此文件）' : '';
         setInspectInfo(`兑换码 ${data.code_prefix}…：${remain}${exp} ${statusText}`);
       } else if (res.status === 404) {
         setError('未找到该兑换码，请检查输入是否正确');
@@ -577,8 +584,10 @@ export default function RedeemDownload({
           <DownloadFallback key={transfer.attempt_id} transfer={transfer} sourceRef={sourceRef} />
         )}
         <p className="mt-2.5 text-xs text-[var(--color-muted-foreground)]">
-          重试此链接不会重新领取额度，下载请求仍计入链接的可用次数。重新获取可能消耗一次领取额度。也可使用此文件提供的官方渠道或页面中的网盘渠道。
+          重试此链接不会重新领取额度，下载请求仍计入链接的可用次数。重新获取可能消耗一次领取额度。
         </p>
+        {transfer?.state === 'ended' && !transfer.is_range &&
+          <a className="mt-2 inline-block text-sm underline" href="/install">查看安装指南 →</a>}
         <FollowLink />
       </div>
     );
@@ -593,6 +602,7 @@ export default function RedeemDownload({
         className="btn-hard inline-flex items-center whitespace-nowrap bg-[var(--color-primary)] px-5 py-2 text-sm font-semibold text-[var(--color-primary-foreground)] no-underline"
       >
         {restoring ? '正在恢复下载链接…' : '高速直链下载'}
+        {!restoring && !freeEnabled && <span aria-hidden="true" className="ml-2 text-xs">需兑换码</span>}
       </button>
     );
   }
@@ -636,13 +646,14 @@ export default function RedeemDownload({
         busy={loading || freeLoading || inspectLoading || retryLeft != null}
         claim={id => void submitRedeem(undefined, id)} />
       <form onSubmit={e => void submitRedeem(e)} className="flex flex-col gap-2">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <input
+            disabled={inspectLoading || loading}
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => { setCode(e.target.value); setInspectInfo(null); setError(null); }}
             placeholder={freeEnabled ? '或输入兑换码' : '输入兑换码'}
             autoFocus={!freeEnabled}
-            className="w-40 border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
+            className="min-w-0 w-full sm:w-40 border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] focus:outline-none"
           />
           <button
             type="submit"
@@ -684,7 +695,7 @@ export default function RedeemDownload({
               免费高速体验已达上限（{freeExhaustedNext}）
             </p>
             <p className="mt-1 text-[var(--color-muted-foreground)]">
-              你可以切换下方的网盘免费下载，或获取兑换码继续高速直链下载：
+              可使用兑换码继续下载。
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               {purchaseUrl ? (
@@ -697,13 +708,7 @@ export default function RedeemDownload({
                   购买兑换码继续高速 →
                 </a>
               ) : null}
-              <a
-                href="#pan-downloads"
-                onClick={() => setOpen(false)}
-                className="inline-flex items-center border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1 font-medium text-[var(--color-foreground)] no-underline hover:border-[var(--color-foreground)]"
-              >
-                去网盘免费下载 ↓
-              </a>
+              {hasPan && <a href="#pan-downloads" className="underline">去网盘查看</a>}
             </div>
           </div>
         ) : null}
@@ -731,7 +736,12 @@ export default function RedeemDownload({
               </a>
             </>
           ) : (
-            <span>没有兑换码？请使用上方「GitHub 官方下载」或网盘渠道。</span>
+            <>
+              {hasOfficial && <span>无需兑换码可选择本文件的 GitHub 官方下载。</span>}
+              {hasPan && !freeExhaustedNext && <a className="underline" href="#pan-downloads">查看网盘渠道和版本</a>}
+              {!hasOfficial && !hasPan && (!freeEnabled || freeExhaustedNext) &&
+                <a className="underline" href="/contact">没有兑换码？联系站点了解获取方式</a>}
+            </>
           )}
         </div>
       </form>
@@ -744,7 +754,7 @@ function downloadFailureMessage(outcome: string | null): string {
   switch (outcome) {
     case 'CLIENT_ABORT': return '传输已中断，可重试现有链接或使用下载器续传';
     case 'UPSTREAM_ERROR': return '文件来源暂时不可用，可稍后重试或切换备用渠道';
-    case 'DIGEST_FAIL': return '文件完整性校验未通过，请切换官方渠道或反馈问题';
+    case 'DIGEST_FAIL': return '文件完整性校验未通过，请反馈下载异常';
     case 'WAITER_TIMEOUT': return '准备文件超时，可重试现有链接';
     case 'DRAINING': case 'TOO_MANY_REQUESTS': return '下载服务繁忙，请稍后重试现有链接';
     default: return '本次下载请求失败，可重试现有链接或使用备用渠道';

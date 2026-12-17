@@ -1,6 +1,17 @@
 import { cache } from 'react';
-import { and, asc, createDb, desc, eq, inArray, releaseAssets, releases } from '@cncopy/db';
-import { isDownloadableAsset, ReleaseStatus } from '@cncopy/shared';
+import {
+  assetDistributions,
+  and,
+  asc,
+  createDb,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  releaseAssets,
+  releases,
+} from '@cncopy/db';
+import { classifyAsset, isPortableAsset, isDownloadableAsset, ReleaseStatus } from '@cncopy/shared';
 import { getPool } from './db';
 
 /**
@@ -56,7 +67,13 @@ export const listPublicAssetNames = cache(async (projectId: number) => {
     .select({ name: releaseAssets.name })
     .from(releaseAssets)
     .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
-    .where(and(visibleReleases(projectId), eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, projectId)));
+    .where(
+      and(
+        visibleReleases(projectId),
+        eq(releaseAssets.withdrawn, false),
+        eq(releaseAssets.project_id, projectId),
+      ),
+    );
   return rows.map((row) => row.name);
 });
 
@@ -75,7 +92,8 @@ export const listReleaseDownloads = cache(async (projectId: number, releaseId: n
     .where(
       and(
         visibleReleases(projectId),
-        eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, projectId),
+        eq(releaseAssets.withdrawn, false),
+        eq(releaseAssets.project_id, projectId),
         eq(releaseAssets.release_id, releaseId),
       ),
     )
@@ -103,16 +121,60 @@ export const getPublicReleaseByTag = cache(
     const assets = await db
       .select()
       .from(releaseAssets)
-      .where(and(eq(releaseAssets.withdrawn,false),eq(releaseAssets.release_id, release.id)))
+      .where(and(eq(releaseAssets.withdrawn, false), eq(releaseAssets.release_id, release.id)))
       .orderBy(asc(releaseAssets.name));
 
     return { release, assets };
   },
 );
 
+// 只在旧链接失效或筛选没有命中时查询，避免向浏览器传送其他版本的文件列表。
+export function matchingStableTag(
+  projectId: number,
+  rules: { direct: boolean; github: boolean },
+  platform = 'all',
+  arch = 'all',
+  exclude?: string,
+) {
+  if (!rules.direct && !rules.github) return null;
+  const query = createDb(getPool())
+    .select({ tag: releases.tag, name: releaseAssets.name, size: releaseAssets.size })
+    .from(releases)
+    .innerJoin(releaseAssets, eq(releaseAssets.release_id, releases.id))
+    .innerJoin(assetDistributions, eq(assetDistributions.asset_id, releaseAssets.id))
+    .where(
+      and(
+        visibleReleases(projectId),
+        eq(releases.prerelease, false),
+        eq(releaseAssets.project_id, projectId),
+        eq(releaseAssets.withdrawn, false),
+        inArray(assetDistributions.status, ['READY', 'AUTH_REQUIRED']),
+        rules.direct
+          ? inArray(assetDistributions.type, ['GITHUB', 'UPLOAD'])
+          : eq(assetDistributions.type, 'GITHUB'),
+        isNull(releases.issue_note),
+      ),
+    )
+    .orderBy(desc(releases.published_at), desc(releases.id))
+    .toSQL();
+  const candidates = getPool()
+    .prepare<unknown[], { tag: string; name: string; size: number }>(query.sql)
+    .iterate(...query.params);
+  for (const file of candidates) {
+    if (file.tag === exclude || !file.size || !isDownloadableAsset(file.name)) continue;
+    if (platform === 'all' && arch === 'all') return file.tag;
+    if (isPortableAsset(file.name)) continue;
+    const c = classifyAsset(file.name);
+    if ((platform === 'all' || c.platform === platform) && (arch === 'all' || c.arch === arch))
+      return file.tag;
+  }
+  return null;
+}
+
 export async function chooseDownload(projectId: number, rows: ReleaseListItem[], tag?: string) {
   const preferred = rows.find((r) => !r.prerelease) ?? rows[0];
   const explicit = rows.find((r) => r.tag === tag);
+  if (tag && !explicit) return { unavailable: true, selected: undefined, files: [] };
   const requested = explicit ?? preferred;
   const files = requested ? await listReleaseDownloads(projectId, requested.id) : [];
   const missing = !files.some((a) => a.size > 0 && isDownloadableAsset(a.name));
@@ -124,7 +186,8 @@ export async function chooseDownload(projectId: number, rows: ReleaseListItem[],
     .where(
       and(
         visibleReleases(projectId),
-        eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, projectId),
+        eq(releaseAssets.withdrawn, false),
+        eq(releaseAssets.project_id, projectId),
         eq(releases.prerelease, false),
       ),
     );

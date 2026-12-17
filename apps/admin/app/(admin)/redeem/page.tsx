@@ -2,7 +2,7 @@
 
 import { copyText } from '@/lib/clipboard';
 import { ResourceSelect } from '@/components/ResourceSelect';
-import { projectOptions, useSiteDirectory } from '@/lib/use-site-directory';
+import { useSiteDirectory } from '@/lib/use-site-directory';
 
 import CodeLookup from './CodeLookup';
 import { useMemo, useState } from 'react';
@@ -25,6 +25,9 @@ interface RedeemBatch {
   note: string | null;
   created_at: string;
   used_count: number;
+  used_codes: number;
+  invalid_codes: number;
+  total_uses: number | null;
   enabled_count: number;
 }
 
@@ -36,16 +39,10 @@ interface GeneratedResult {
   site_label: string;
 }
 
-interface Option {
-  value: string;
-  label: string;
-}
-
 /** scope_type → scope_id 字段的中文标签(用于必填校验提示)。 */
 const SCOPE_ID_LABEL: Record<string, string> = {
   release: 'Release',
   asset: '资产',
-  product: '项目',
 };
 
 /** 结果面板默认只渲染前 N 条,避免大批量(最多 5000)一次性渲染卡顿。 */
@@ -71,7 +68,6 @@ export default function RedeemPage() {
   const directory = useSiteDirectory();
   const sites = directory.options;
   const projects = directory.data?.projects;
-  const [assets, setAssets] = useState<Option[]>([]);
 
   const [form, setForm] = useState({
     site_id: '',
@@ -85,7 +81,15 @@ export default function RedeemPage() {
   });
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const [versionProject,chooseProject]=useState('');
+  const site = directory.data?.sites.find(s => String(s.id) === form.site_id);
+  const versionProject = site ? String(site.project_id) : '';
+  const selectedRelease = form.asset_release_id;
+  const files = useApi<{ release: { id: number }; assets: { id: number; name: string }[] }>(
+    () => selectedRelease ? apiGet('/api/releases/' + selectedRelease) : Promise.resolve({ release: { id: 0 }, assets: [] }),
+    [selectedRelease],
+  );
+  const assets = String(files.data?.release.id) === selectedRelease
+    ? files.data!.assets.map(a => ({ value: String(a.id), label: a.name })) : [];
   const [versionQuery,findVersion]=useState('');
   const needsVersions = showForm && (form.scope_type === 'release' || form.scope_type === 'asset');
   const versions = useApi<{ releases: { id: number; tag: string; name: string | null; project_id: number; project_name: string }[] }>(
@@ -107,36 +111,20 @@ export default function RedeemPage() {
     sortValue: (b, key) => {
       if (key === 'id') return b.id;
       if (key === 'name') return b.name;
-      if (key === 'used_count') return b.used_count;
+      if (key === 'used_codes') return b.used_codes;
       if (key === 'created_at') return b.created_at ? new Date(b.created_at).getTime() : 0;
       return null;
     },
     initialSort: { key: 'id', dir: 'asc' },
   });
 
-  async function loadAssets(releaseId: string): Promise<void> {
-    if (!releaseId) {
-      setAssets([]);
-      return;
-    }
-    try {
-      const d = await apiGet<{ assets: { id: number; name: string }[] }>(`/api/releases/${releaseId}`, {
-        toast: false,
-      });
-      setAssets(d.assets.map((a) => ({ value: String(a.id), label: a.name })));
-    } catch {
-      setAssets([]);
-    }
-  }
-
   function changeScopeType(scopeType: string) {
-    setAssets([]);
+    findVersion('');
     setForm((f) => ({ ...f, scope_type: scopeType, scope_id: '', asset_release_id: '' }));
   }
 
   function changeAssetRelease(releaseId: string) {
     setForm((f) => ({ ...f, asset_release_id: releaseId, scope_id: '' }));
-    void loadAssets(releaseId);
   }
 
   async function createBatch(e: React.FormEvent) {
@@ -155,9 +143,9 @@ export default function RedeemPage() {
       int('max_uses', '每码可用次数'),
       positive('max_uses', '每码可用次数'),
     ];
-    // scope_id 条件必填:site 可留空(整个站点),其余范围必须指定目标。
+    // 站点码和项目码均从选中的站点推导范围。
     if (form.scope_type === 'asset') validators.push(req('asset_release_id', '所属 Release'));
-    if (form.scope_type !== 'site') {
+    if (form.scope_type === 'release' || form.scope_type === 'asset') {
       validators.push(req('scope_id', SCOPE_ID_LABEL[form.scope_type] ?? 'Scope 目标'));
     }
 
@@ -176,7 +164,7 @@ export default function RedeemPage() {
         quantity: Number(form.code_count),
         max_uses: Number(form.max_uses),
         scope_type: form.scope_type,
-        scope_id: form.scope_id ? Number(form.scope_id) : null,
+        scope_id: form.scope_type === 'product' ? site?.project_id : form.scope_id ? Number(form.scope_id) : null,
         code_prefix: form.code_prefix.trim() || null,
       });
       const siteLabel = sites.find((s) => s.value === form.site_id)?.label ?? `#${form.site_id}`;
@@ -237,7 +225,7 @@ export default function RedeemPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="兑换码管理"
-        description="管理兑换码批次 — 点击批次名称查看 scope 详情"
+        description="管理兑换码批次 — 点击批次名称查看适用范围"
         actions={
           <>
             <SearchInput value={table.query} onChange={table.setQuery} placeholder="搜索批次名称 / 渠道" />
@@ -302,7 +290,10 @@ export default function RedeemPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <ResourceSelect kind="站点" label="站点" placeholder="请选择站点" options={sites}
                 value={form.site_id} error={errors.site_id}
-                onChange={(value) => setForm({ ...form, site_id: value })} />
+                onChange={(value) => {
+                  findVersion('');
+                  setForm({ ...form, site_id: value, scope_id: '', asset_release_id: '' });
+                }} />
               <Input
                 label="批次名称"
                 value={form.batch_name}
@@ -335,7 +326,7 @@ export default function RedeemPage() {
                 placeholder="1"
               />
               <Select
-                label="Scope 类型"
+                label="适用范围"
                 value={form.scope_type}
                 onChange={(e) => changeScopeType(e.target.value)}
                 options={[
@@ -345,13 +336,7 @@ export default function RedeemPage() {
                   { value: 'product', label: '产品（项目级，跨站点）' },
                 ]}
               />
-              {form.scope_type === 'site' && (
-                <ResourceSelect kind="站点" label="站点范围（可选）" placeholder="不限（整个站点）" options={sites}
-                  value={form.scope_id}
-                  onChange={(value) => setForm({ ...form, scope_id: value })} />
-              )}
               {needsVersions&&<>
-                <ResourceSelect kind="项目" label="版本所属项目" placeholder="先选择项目" options={projectOptions(projects??[])} value={versionProject} onChange={id=>{chooseProject(id);findVersion('');changeAssetRelease('')}}/>
                 <Input label="版本搜索（最多显示 30 条）" value={versionQuery} onChange={e=>{findVersion(e.target.value);changeAssetRelease('')}}/>
               </>}
               {form.scope_type === 'release' && (
@@ -373,14 +358,16 @@ export default function RedeemPage() {
                   />
                 </>
               )}
-              {form.scope_type === 'product' && (
-                <ResourceSelect kind="项目" label="项目" placeholder="请选择项目" options={projectOptions(projects ?? [])}
-                  value={form.scope_id} error={errors.scope_id}
-                  onChange={(value) => setForm({ ...form, scope_id: value })} />
-              )}
+              {files.error && selectedRelease && <p role="alert">{files.error}</p>}
             </div>
             <Input label="过期时间（可选，本地时间）" type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />自动发卡 API 专用批次（不显示或导出明文）</label>
+            {site && <p className="text-sm" role="status">
+              {form.scope_type === 'product' ? '同一项目的所有站点 · ' + projects?.find(p => p.id === site.project_id)?.name
+                : site.domain + ' · ' + (form.scope_type === 'site' ? '全站文件'
+                  : (form.scope_type === 'asset' ? assets : releases).find(o => o.value === form.scope_id)?.label ?? '请选择范围')}
+              {' · '}{form.code_count} 张，每张 {form.max_uses} 次
+            </p>}
             <div className="space-y-2">
               <Button type="submit" loading={submitting} disabled={submitting}>
                 {submitting
@@ -442,16 +429,18 @@ function batchColumns(router: ReturnType<typeof useRouter>): Column<RedeemBatch>
       ),
     },
     {
-      key: 'used_count',
-      header: '已用 / 总量',
+      key: 'used_codes',
+      header: '已用码 / 总张数',
       sortable: true,
       render: (b) => (
         <span className="font-data text-xs text-[var(--color-muted-foreground)]">
-          {b.used_count}
-          <span className="text-[var(--color-muted-foreground)]">/{b.quantity}</span>
+          {b.used_codes}/{b.quantity} 张
+          {b.invalid_codes > 0 && <strong className="block text-orange-700">请核对 {b.invalid_codes} 张站点范围冲突的码</strong>}
         </span>
       ),
     },
+    { key: 'total_uses', header: '已兑换 / 总次数',
+      render: b => <span>{b.used_count}/{b.total_uses ?? '不限'} 次</span> },
     { key: 'sales_channel', header: '销售渠道', render: (b) => <span className="text-[var(--color-muted-foreground)]">{b.sales_channel ?? '—'}</span> },
     {
       key: 'created_at',
@@ -468,7 +457,7 @@ function batchColumns(router: ReturnType<typeof useRouter>): Column<RedeemBatch>
       header: '操作',
       render: (b) => (
         <Button onClick={() => router.push(`/redeem/${b.id}`)} className="text-xs">
-          Scope 详情
+          适用范围详情
         </Button>
       ),
     },

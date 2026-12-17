@@ -14,7 +14,7 @@ import { readTrafficStats } from './traffic-stats';
 import { parseStatsRange } from './stats-range';
 import type { ApiDb } from './api';
 
-const STALE_SYNC_MS = 48 * 3600 * 1000;
+import { syncHealth } from './sync-health';
 const AUTH_WARN_MS = 30 * 86400 * 1000;
 
 /**
@@ -53,6 +53,9 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
       project_id: projects.id,
       project_name: projects.name,
       project_status: projects.status,
+      github_owner: projects.github_owner,
+      github_repo: projects.github_repo,
+      next_sync_at: projects.next_sync_at,
       last_sync_at: projects.last_sync_at,
       sync_status: projects.sync_status,
       consecutive_failures: projects.consecutive_failures,
@@ -96,14 +99,13 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
 
   const nowMs = now.getTime();
   const siteHealth = siteRows.map((r) => {
-    const sync_ok = r.sync_status !== 'error' && (r.consecutive_failures ?? 0) === 0;
+    const sync_label = syncHealth(r, nowMs);
+    const sync_ok = sync_label === '同步正常';
     const has_releases = (r.release_count ?? 0) > 0;
     const issues: Array<{ label: string; href: string }> = [];
 
-    if (!sync_ok) {
-      issues.push({ label: '同步异常', href: '/sync' });
-    } else if (r.last_sync_at && nowMs - r.last_sync_at.getTime() > STALE_SYNC_MS) {
-      issues.push({ label: '超 48h 未同步', href: '/sync' });
+    if (!sync_ok && sync_label !== '未配置仓库') {
+      issues.push({ label: sync_label, href: '/sync' });
     }
     if (!has_releases) {
       issues.push({ label: '暂无发布', href: '/releases' });
@@ -126,8 +128,9 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
     return {
       ...r,
       sync_ok,
+      sync_label,
       has_releases,
-      issues,
+      issues: issues.map(issue => ({ ...issue, href: r.project_id ? issue.href + '?project_id=' + r.project_id : issue.href })),
     };
   });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { syncHealth } from '@/lib/sync-health';
 import { useEffect,useState } from 'react';
 import { Badge, Button, Card, Table, Pagination, ConfirmDialog, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
@@ -27,10 +28,8 @@ function formatTime(ts: string | null): string {
 }
 
 function syncBadge(p: Project) {
-  if (!p.github_owner || !p.github_repo) return <span className="text-xs text-[var(--color-muted-foreground)]">未配置仓库</span>;
-  if (p.sync_status === 'error') return <Badge variant="danger">异常</Badge>;
-  if (p.sync_status === 'ok') return <Badge variant="success">正常</Badge>;
-  return <Badge variant="default">未同步</Badge>;
+  const status = syncHealth(p);
+  return <Badge variant={status === '同步正常' ? 'success' : status === '同步失败' ? 'danger' : 'default'}>{status}</Badge>;
 }
 
 export default function SyncPage() {

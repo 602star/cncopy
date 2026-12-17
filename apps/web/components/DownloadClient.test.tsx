@@ -36,7 +36,7 @@ it('Windows 上保留明确的 Linux ARM64 筛选，用户可覆盖并分享', (
   fireEvent.click(screen.getByRole('button', { name: '全部' }));
   fireEvent.click(screen.getByRole('button', { name: '全部架构' }));
   expect(screen.getByText('app-windows-x64.exe')).toBeVisible();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'v2' } });
+  fireEvent.change(screen.getByRole('combobox', {name: '版本'}), { target: { value: 'v2' } });
   expect(replace).toHaveBeenCalledWith('/download?ref=guide&platform=all&arch=all&tag=v2#files', {
     scroll: false,
   });
@@ -56,7 +56,10 @@ it('没有匹配文件时回退显示全部，明确筛选则显示空态', () =
   render(<DownloadClient {...props} assets={props.assets.slice(1)} />);
   expect(screen.getByText(/已回退显示全部/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Windows' }));
-  expect(screen.getByText('暂无下载文件')).toBeVisible();
+  expect(screen.getByText(/没有符合筛选条件/)).toBeVisible();
+  expect(screen.queryByText('暂无下载文件')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '清空筛选' }));
+  expect(screen.getByText('app-linux-arm64.deb')).toBeVisible();
 });
 
 it('同平台多文件优先展示安装包，可以展开和收起其他格式', () => {

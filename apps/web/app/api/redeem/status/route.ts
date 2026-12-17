@@ -45,7 +45,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const body = (await request.json().catch(() => null)) as { code?: unknown } | null;
+    const body = (await request.json().catch(() => null)) as { code?: unknown; asset_id?: number } | null;
+    if (body?.asset_id !== undefined && (!Number.isSafeInteger(body.asset_id) || body.asset_id <= 0)) {
+      return NextResponse.json({ error: 'invalid_asset' }, { status: 400, headers: NOINDEX });
+    }
     const rawCode = typeof body?.code === 'string' ? body.code : '';
     const normalized = normalizeCode(rawCode);
     if (!normalized || normalized.length < 4 || normalized.length > 64) {
@@ -56,6 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const outcome = inspectRedeemCode({
       db,
       siteId: site.id,
+      assetId: body?.asset_id,
       normalizedCode: normalized,
       codePepper: readPepper(),
     });
@@ -67,6 +71,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json(
       {
         code_prefix: outcome.codePrefix,
+        applicable: outcome.applicable,
         enabled: outcome.enabled,
         in_window: outcome.inWindow,
         valid_from: outcome.validFrom?.toISOString() ?? null,

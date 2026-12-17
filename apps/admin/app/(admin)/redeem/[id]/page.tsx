@@ -148,7 +148,7 @@ export default function RedeemBatchDetail() {
   })();
 
   const totalUsed = codes.reduce((s, c) => s + c.used_count, 0);
-  const totalMax = codes.reduce((s, c) => s + (c.max_uses ?? 0), 0);
+  const totalMax = codes.some(c => c.max_uses === null) ? null : codes.reduce((s, c) => s + (c.max_uses ?? 0), 0);
   const activeCount = codes.filter((c) => c.enabled).length;
   const exhaustedCount = codes.filter(
     (c) => c.max_uses !== null && c.used_count >= c.max_uses,
@@ -158,7 +158,7 @@ export default function RedeemBatchDetail() {
     <div className="animate-fade-in">
       <PageHeader
         title={batch?.name ?? '批次详情'}
-        description={`批次 #${batchId} · 兑换码 scope 详情`}
+        description={`批次 #${batchId} · 兑换码适用范围`}
         back={
           <Button
             variant="secondary"
@@ -188,15 +188,15 @@ export default function RedeemBatchDetail() {
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-[var(--color-muted-foreground)]">已使用</p>
+              <p className="text-sm text-[var(--color-muted-foreground)]">已兑换次数</p>
               <p className="mt-1 text-2xl font-bold text-[var(--color-primary)]">
                 {totalUsed}
               </p>
             </Card>
             <Card>
-              <p className="text-sm text-[var(--color-muted-foreground)]">可用总量</p>
+              <p className="text-sm text-[var(--color-muted-foreground)]">总兑换次数</p>
               <p className="mt-1 text-2xl font-bold text-[var(--color-foreground)]">
-                {totalMax || '∞'}
+                {totalMax ?? '不限'}
               </p>
             </Card>
             <Card>
@@ -213,11 +213,11 @@ export default function RedeemBatchDetail() {
             </Card>
           </div>
 
-          {/* Scope 分布 */}
+          {/* 适用范围分布 */}
           {scopeStats.length > 0 && (
             <Card className="mb-6">
               <h3 className="mb-3 text-sm font-semibold text-[var(--color-muted-foreground)]">
-                Scope 分布
+                适用范围分布
               </h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {scopeStats.map(([name, stat]) => (
@@ -232,7 +232,7 @@ export default function RedeemBatchDetail() {
                       </span>
                     </div>
                     <span className="text-sm text-[var(--color-muted-foreground)]">
-                      {stat.count} 码 · 已用 {stat.used}
+                      {stat.count} 张 · 已兑换 {stat.used} 次
                     </span>
                   </div>
                 ))}
@@ -296,10 +296,10 @@ export default function RedeemBatchDetail() {
                         使用
                       </th>
                       <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
-                        Scope 类型
+                        范围类型
                       </th>
                       <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
-                        Scope 目标
+                        适用对象
                       </th>
                       <th className="pb-2 pr-3 font-medium text-[var(--color-muted-foreground)]">
                         有效期

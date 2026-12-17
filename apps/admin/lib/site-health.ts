@@ -1,3 +1,4 @@
+import { syncHealth } from './sync-health';
 import { probeReleaseLinks,downloadHealth,gatewaySnapshot,availablePanLinks, listPanDistributionsForProject } from '@cncopy/services';
 import {
   adPlacements,
@@ -233,14 +234,14 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
 
   // ── 7. GitHub ──
   if (project && project.github_owner && project.github_repo) {
-    const githubOk = project.sync_status !== 'error' && (project.consecutive_failures ?? 0) === 0;
+    const state = syncHealth(project);
+    const last = project.last_sync_at ? ' · 最近尝试 ' + project.last_sync_at.toLocaleString('zh-CN') : '';
     results.push({
       check: 'github',
       label: 'GitHub',
-      status: githubOk ? 'pass' : 'fail',
-      detail: githubOk
-        ? `${project.github_owner}/${project.github_repo} 同步正常${project.last_sync_at ? ` (${new Date(project.last_sync_at).toLocaleString('zh-CN')})` : ''}`
-        : `同步异常: ${project.last_error ?? `连续失败 ${project.consecutive_failures} 次`}`,
+      status: state === '同步正常' ? 'pass' : state === '同步失败' ? 'fail' : 'warn',
+      detail: project.github_owner + '/' + project.github_repo + ' · ' + state + last +
+        (state === '同步失败' && project.last_error ? ' · ' + project.last_error : ''),
     });
   } else {
     results.push({ check: 'github', label: 'GitHub', status: 'skip', detail: '项目未配置 GitHub 仓库' });

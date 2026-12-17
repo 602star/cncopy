@@ -57,7 +57,7 @@ interface AssetRow {
 }
 
 interface ReleaseDetail {
-  release: { id: number; project_id: number; tag: string; name: string | null; body: string | null; status: string; scheduled_at:string|null;issue_note:string|null;upstream_missing:boolean;source: string };
+  release: { id: number; project_id: number; tag: string; name: string | null; body: string | null; status: string; awaiting_assets: boolean; scheduled_at:string|null;issue_note:string|null;upstream_missing:boolean;source: string };
   assets: AssetRow[];
 }
 
@@ -139,7 +139,13 @@ export default function ReleasesPage() {
 
   // 新建版本
   const [createOpen, setCreateOpen] = useState(false);
-  const [review,setReview]=useState(false)
+  const [review,setReview]=useState(true)
+  const [uploads, setUploads] = useState<string[]>([]);
+  const [position, setPosition] = useState('');
+  const {data: affected} = useApi<{sites: {domain: string; project_id: number; status: string}[]}>(
+    () => detail ? apiGet('/api/sites?project_id=' + detail.release.project_id) : Promise.resolve({sites: []}),
+    [detail?.release.project_id],
+  );
   const [createForm, setCreateForm] = useState({ project_id: '', tag: '', name: '', body: '', prerelease: false });
   const [creating, setCreating] = useState(false);
 
@@ -163,6 +169,7 @@ export default function ReleasesPage() {
     }
   }, []);
   async function viewDetail(r: { id: number }) {
+    setUploads([]);
     setDetailLoading(true);
     setDetail(null);
     try {
@@ -201,7 +208,7 @@ export default function ReleasesPage() {
     }
     setCreating(true);
     try {
-      await apiPost('/api/releases', {
+      const created = await apiPost<{id: number}>('/api/releases', {
         project_id: Number(createForm.project_id),
         tag: createForm.tag.trim(),
         name: createForm.name.trim() || null,
@@ -210,7 +217,8 @@ export default function ReleasesPage() {
       });
       showToast('已创建手动版本', 'success');
       setCreateOpen(false);
-      setReview(false);setCreateForm({ project_id: '', tag: '', name: '', body: '', prerelease: false });
+      void viewDetail(created);
+      setReview(true);setCreateForm({ project_id: '', tag: '', name: '', body: '', prerelease: false });
       void reload();
     } catch {
       // 错误已 toast。
@@ -224,21 +232,37 @@ export default function ReleasesPage() {
   }
 
   async function onFileChosen(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file || !detail) return;
+    if (!files.length || !detail || uploading) return;
     setUploading(true);
-    setUploadProgress(0);
+    setUploads([]);
     try {
-      await uploadAsset(detail.release.id, file, (p) => setUploadProgress(p));
-      showToast('上传成功', 'success');
+      for (const [i, file] of files.entries()) {
+        setPosition((i + 1) + '/' + files.length);
+        setUploadProgress(0);
+        let outcome: string;
+        try {
+          const old = detail.assets.find(a => a.name === file.name);
+          // 大包大小已变化时直接在本地确认，不先传一遍才询问是否覆盖。
+          if (old && old.size !== file.size) {
+            outcome = confirmReplacement(file, old.size, old.digest)
+              ? await uploadAsset(detail.release.id, file, setUploadProgress, old.id + ':' + old.digest)
+              : '已跳过，保留原文件';
+          } else {
+            outcome = await uploadAsset(detail.release.id, file, setUploadProgress);
+          }
+        } catch (error) {
+          outcome = '失败 · ' + (error instanceof Error ? error.message : '请重试');
+        }
+        setUploads(previous => [...previous, file.name + ' · ' + outcome]);
+      }
       await refreshDetail(detail.release.id);
-      void reload();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '上传失败', 'error');
+    } catch {
+      showToast('未能刷新文件列表，请重新打开详情核对', 'error');
     } finally {
       setUploading(false);
-      setUploadProgress(0);
+      void reload();
     }
   }
 
@@ -292,7 +316,10 @@ export default function ReleasesPage() {
       <PageHeader
         title="发布管理"
         description="查看与管理各项目的 Release 与资产（支持 GitHub 同步与手动上传）"
-        actions={<Button onClick={() => setCreateOpen(true)}>新建版本</Button>}
+        actions={<Button onClick={() => {
+          setCreateForm(f => ({ ...f, project_id: projectId || f.project_id }));
+          setCreateOpen(true);
+        }}>新建版本</Button>}
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -370,6 +397,7 @@ export default function ReleasesPage() {
             />
           </div>
           <label className="block text-sm"><input type="checkbox" checked={review} onChange={e=>setReview(e.target.checked)}/> 先保存为待审版本，上传完成后再发布</label>
+          <p className="text-xs">{review ? '创建后可一次选择多个文件，核对齐全后手动发布。' : '沿用项目策略。自动发布时，首个满足平台要求的文件上传完成后即可公开。'}</p>
           <label className="flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
             <input
               type="checkbox"
@@ -382,7 +410,7 @@ export default function ReleasesPage() {
       </Modal>
 
       {/* 详情弹窗 */}
-      <Modal open={!!detail || detailLoading} onClose={() => setDetail(null)} title={`Release 详情 — ${detail?.release.tag ?? ''}`} size="xl">
+      <Modal open={!!detail || detailLoading} onClose={() => { if (!uploading) setDetail(null); }} title={`Release 详情 — ${detail?.release.tag ?? ''}`} size="xl">
         {detailLoading ? (
           <div className="space-y-2 py-4" aria-busy="true">{Array.from({ length: 5 }).map((_, i) => (<Skeleton key={i} variant="rect" height="2.5rem" />))}</div>
         ) : detail ? (
@@ -398,15 +426,29 @@ export default function ReleasesPage() {
               <div className="flex items-center gap-2">
                 {detail.release.source === 'MANUAL' && (
                   <>
-                    <input ref={fileInputRef} type="file" className="hidden" onChange={(e) => void onFileChosen(e)} />
+                    <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => void onFileChosen(e)} />
                     <Button size="sm" loading={uploading} onClick={pickFile}>
-                      {uploading ? `上传中 ${uploadProgress}%` : '上传文件'}
+                      {uploading ? `上传中 ${position} · ${uploadProgress}%` : '上传文件'}
                     </Button>
                   </>
                 )}
               </div>
             </div>
+            {detail.release.source === 'MANUAL' && (
+              <div className="mb-3 space-y-1 break-words text-sm">
+                <p>{detail.release.awaiting_assets ? '补齐必需安装包后自动公开'
+                  : detail.release.status === 'DRAFT' ? detail.release.scheduled_at ? '按计划发布' : '待审核，上传不会自动公开'
+                  : ['ACTIVE', 'PRERELEASE'].includes(detail.release.status) ? '已公开，新增和替换的文件立即生效' : '当前版本未公开'}
+                  {' · 已有 '}{detail.assets.length} 个文件 · 支持多选上传</p>
+                <p>项目下启用的站点 · {affected?.sites.filter(s => s.project_id === detail.release.project_id && s.status === 'ACTIVE').map(s => s.domain).join('、') || '暂无'}</p>
+                <ul aria-live="polite" className="max-h-32 overflow-auto text-xs">{uploads.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                {!uploading && ['ACTIVE','PRERELEASE'].includes(detail.release.status) &&
+                  <a className="underline" href={'/pan?project_id=' + detail.release.project_id}>核对网盘文件与版本 →</a>}
+              </div>
+            )}
+            <fieldset disabled={uploading}>
             <PublicationControls row={detail.release} key={detail.release.id+':'+detail.release.issue_note} refresh={async()=>{await refreshDetail(detail.release.id);await reload()}}/>
+            </fieldset>
             <ReleaseSummaryEditor project={byProject.get(detail.release.project_id)} key={detail.release.id} releaseId={detail.release.id} releaseTag={detail.release.tag} />
             <div className="max-h-96 overflow-y-auto">
               {detail.assets.length === 0 ? (
@@ -429,7 +471,7 @@ export default function ReleasesPage() {
                         <td className="py-2 pr-4 text-[var(--color-muted-foreground)]">{a.content_type ?? '—'}</td>
                         <td className="py-2">
                           {a.github_asset_id === null ? (
-                            <Button size="sm" variant="outline" onClick={() => setDeleteAssetTarget({ releaseId: detail.release.id, assetId: a.id, name: a.name })}>
+                            <Button size="sm" variant="outline" disabled={uploading} onClick={() => setDeleteAssetTarget({ releaseId: detail.release.id, assetId: a.id, name: a.name })}>
                               删除
                             </Button>
                           ) : (
@@ -477,11 +519,23 @@ export default function ReleasesPage() {
   );
 }
 
+function confirmReplacement(file: File, size: number, previous: string | null, incoming?: string) {
+  return window.confirm([
+    file.name + ' 与已有文件同名，是否替换？',
+    '原文件 ' + formatBytes(size) + ' · SHA-256 ' + (previous?.slice(0, 16) ?? '未知'),
+    '新文件 ' + formatBytes(file.size) + (incoming ? ' · SHA-256 ' + incoming.slice(0, 16) : ''),
+    '替换后保留原文件码，已签发的链接将指向新内容。网盘需要重新核对。',
+    '取消可保留原文件，改名后再上传。',
+  ].join('\n'));
+}
+
 /** 流式上传资产（fetch 无上传进度，故用 XMLHttpRequest），返回 Promise。 */
-function uploadAsset(releaseId: number, file: File, onProgress: (p: number) => void): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
+function uploadAsset(releaseId: number, file: File, onProgress: (p: number) => void, expected?: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/releases/${releaseId}`);
+    xhr.responseType = 'json';
+    if (expected) xhr.setRequestHeader('X-Replace-Asset', expected);
     xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
     xhr.upload.onprogress = (e) => {
@@ -489,11 +543,18 @@ function uploadAsset(releaseId: number, file: File, onProgress: (p: number) => v
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
+        const result = xhr.response;
+        resolve(result?.reused ? '内容相同，已复用' : result?.replaced ? '已替换' : '上传成功');
       } else {
         let msg = `上传失败 (HTTP ${xhr.status})`;
         try {
-          const b = JSON.parse(xhr.responseText) as { message?: string; error?: string };
+          const b = xhr.response;
+          if (b?.error === 'asset_exists' && b.details && !expected) {
+            const { size, previous, incoming, expected: token } = b.details;
+            const approved = confirmReplacement(file, size, previous, incoming);
+            if (!approved) return resolve('已跳过，保留原文件');
+            return resolve(uploadAsset(releaseId, file, onProgress, token));
+          }
           if (b?.message) msg = b.message;
           else if (b?.error) msg = b.error;
         } catch {

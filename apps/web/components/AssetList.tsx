@@ -212,6 +212,7 @@ function OfficialLink({
 
 export default function AssetList({
   assets,
+  hasPan=false,
   directEnabled=true,
   githubVisibility,
   downloadOrigin,
@@ -220,6 +221,7 @@ export default function AssetList({
   sourceRef,
 }: {
   assets: AssetRow[];
+  hasPan?: boolean;
   directEnabled?:boolean;
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
@@ -237,7 +239,7 @@ export default function AssetList({
     return (
       <EmptyState
         title="暂无下载文件"
-        description="该版本暂无可下载的二进制文件，可切换其他版本或平台筛选，或前往 GitHub 官方查看发布。"
+        description="该版本暂未提供安装包，请查看其他版本。"
       />
     );
   }
@@ -303,14 +305,19 @@ export default function AssetList({
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+                {!directEnabled && !(showOfficial && hasGithub) &&
+                  (hasPan ? <a className="underline" href="#pan-downloads">查看网盘渠道</a>
+                    : <a className="underline" href="/contact">暂无下载渠道，联系站点</a>)}
                 {directEnabled&&<RedeemDownload
+                  hasPan={hasPan}
+                  hasOfficial={showOfficial && !!hasGithub}
                   releaseId={asset.release_id}
                   sourceRef={sourceRef}
                   assetId={asset.id}
                   downloadOrigin={downloadOrigin}
                   purchaseUrl={purchaseUrl}
-                  freeDirect={freeDirect}
+                  freeDirect={freeDirect?.maxFileMb && asset.size > freeDirect.maxFileMb * 1024 * 1024 ? undefined : freeDirect}
                 />}
                 {showOfficial && hasGithub ? (
                   <OfficialLink

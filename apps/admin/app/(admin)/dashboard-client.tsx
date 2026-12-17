@@ -17,7 +17,7 @@ interface SiteHealth {
   id: number; domain: string; name_zh: string | null; brand_name: string | null;
   status: string; project_name: string | null; project_status: string | null;
   last_sync_at: string | null; sync_status: string | null; consecutive_failures: number;
-  last_error: string | null; release_count: number; sync_ok: boolean; has_releases: boolean;
+  last_error: string | null; release_count: number; sync_ok: boolean; sync_label: string; has_releases: boolean;
   issues?: Array<{ label: string; href: string }>;
 }
 
@@ -180,7 +180,10 @@ export function DashboardClient() {
     { key: 'domain', header: '站点', render: (s) => (<><p className="font-medium text-[var(--color-foreground)]">{s.name_zh ?? s.domain}</p><p className="font-data text-xs text-[var(--color-muted-foreground)]">{s.domain}</p></>) },
     { key: 'project_name', header: '项目', render: (s) => <span className="text-[var(--color-foreground)]">{s.project_name ?? '—'}</span> },
     { key: 'release_count', header: 'Release', render: (s) => <Badge variant={s.has_releases ? 'success' : 'default'}>{s.has_releases ? String(s.release_count) : '无'}</Badge> },
-    { key: 'sync', header: '同步', render: (s) => <Badge dot variant={s.sync_ok ? 'success' : 'danger'}>{s.sync_status === 'error' ? '异常' : s.last_sync_at ? formatTime(s.last_sync_at) : '未同步'}</Badge> },
+    { key: 'sync', header: '同步', render: (s) => <div>
+      <Badge dot variant={s.sync_ok ? 'success' : s.sync_label === '同步失败' ? 'danger' : 'default'}>{s.sync_label}</Badge>
+      {s.last_sync_at && <p className="text-xs">最近尝试 {formatTime(s.last_sync_at)}</p>}
+    </div> },
     { key: 'status', header: '状态', render: (s) => <Badge variant={s.status === 'ACTIVE' ? 'success' : s.status === 'DRAFT' ? 'warning' : 'danger'}>{s.status}</Badge> },
     {
       key: 'health',

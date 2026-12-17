@@ -1,3 +1,4 @@
+import { syncHealth } from './sync-health';
 import {
   and,
   eq,
@@ -40,12 +41,15 @@ export function refreshWork(db: Db) {
     missing: string | null;
     review: string | null;
     license: number | null;
-    repo: string | null;
-    last: number | null;
-    due: number | null;
-    error: string | null;
+    github_repo: string | null;
+    github_owner: string | null;
+    sync_status: string | null;
+    consecutive_failures: number;
+    last_sync_at: number | null;
+    next_sync_at: number | null;
+    last_error: string | null;
   }>(sql`
- select p.id,p.github_repo repo,p.last_sync_at last,p.next_sync_at due,case when sync_status='error' then coalesce(last_error,'同步失败') end error,
+ select p.id,p.github_repo,p.github_owner,p.last_sync_at,p.next_sync_at,p.sync_status,p.consecutive_failures,p.last_error,
  authorization_expires_at license,
  (select tag from releases r where r.project_id=p.id and r.status='DRAFT' and r.draft=0 and r.awaiting_assets=0 and r.scheduled_at is null and upstream_missing=0 order by r.published_at desc,r.id desc limit 1) review,(select tag from releases r where r.project_id=p.id and r.awaiting_assets=1 and upstream_missing=0 order by r.published_at desc,r.id desc limit 1) missing
  from projects p where p.status='ACTIVE'`)) {
@@ -58,8 +62,13 @@ export function refreshWork(db: Db) {
         (p.license <= now ? '已过期 ' : '即将到期 ') +
           new Date(p.license * 1000).toISOString().slice(0, 10),
       );
-    if (p.repo && (p.error || !p.last || (p.due && p.due < now - 1800)))
-      add(p.id, 'sync', p.error || (!p.last ? '尚未同步' : '已超过下次同步时间 30 分钟'));
+    const state = syncHealth({
+      ...p,
+      last_sync_at: p.last_sync_at ? new Date(p.last_sync_at * 1000) : null,
+      next_sync_at: p.next_sync_at ? new Date(p.next_sync_at * 1000) : null,
+    }, now * 1000);
+    if (state !== '同步正常' && state !== '未配置仓库')
+      add(p.id, 'sync', state === '同步失败' && p.last_error ? state + ' · ' + p.last_error : state);
   }
   for (const s of db.all<{
     id: number;

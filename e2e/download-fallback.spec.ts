@@ -42,11 +42,19 @@ test('网盘失效切换同项目渠道，有提取码时先回下载页，人�
     await patch(primary, { status: 'INVALID' });
     const res = await redirect();
     expect(res.status()).toBe(302);
-    expect(res.headers().location).toBe('https://example.test/QUARK');
+    // 未核对版本和健康状态时，即使没有提取码，也必须先回本站确认。
+    const review = '/download?pan=' + backup + '&ref=guide#pan-downloads';
+    expect(res.headers().location).toBe(review);
+    await page.goto(WEB_BASE_URL + review);
+    await expect(page.locator('#pan-downloads [role=status]')).toContainText('原网盘链接已失效');
+    const external = await request.get(WEB_BASE_URL + '/go/pan/' + backup, { maxRedirects: 0 });
+    expect(external.status()).toBe(302);
+    expect(external.headers().location).toBe('https://example.test/QUARK');
     await patch(backup, { access_code: 'q123' });
     const confirm = (await redirect()).headers().location!;
     expect(confirm).toBe('/download?pan=' + backup + '&ref=guide#pan-downloads');
-    await page.goto(WEB_BASE_URL + confirm);
+    // 相同的 hash 导航不会请求新的 SSR 页面，重新读取更新后的提取码。
+    await page.reload();
     await expect(page.locator('#pan-downloads [role=status]')).toContainText('提取码 q123');
     await expect(page.locator('#pan-downloads a').filter({ hasText: 'q123' })).toHaveAttribute(
       'href',

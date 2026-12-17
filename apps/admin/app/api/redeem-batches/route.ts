@@ -1,5 +1,5 @@
 import { cardInventory, eq, redeemBatches, redeemCodes, sql } from '@cncopy/db';
-import { createRedeemBatch } from '@cncopy/services';
+import { createRedeemBatch, InvalidRedeemScope } from '@cncopy/services';
 import { writeAudit } from '@/lib/audit';
 import { redeemBatchCreateSchema } from '@/lib/validation';
 import { created, defineApi, err, ok } from '@/lib/api';
@@ -19,6 +19,11 @@ export const GET = defineApi({
         created_at: redeemBatches.created_at,
         api_count: sql<number>`count(${cardInventory.code_id})`,
         issued_count: sql<number>`count(${cardInventory.issued_at})`,
+        used_codes: sql<number>`COUNT(CASE WHEN ${redeemCodes.used_count} > 0 THEN 1 END)`,
+        invalid_codes: sql<number>`COUNT(CASE WHEN ${redeemCodes.scope_type} = 'site' AND ${redeemCodes.scope_id} <> ${redeemCodes.site_id} THEN 1 END)`,
+        total_uses: sql<
+          number | null
+        >`CASE WHEN COUNT(${redeemCodes.max_uses}) = COUNT(${redeemCodes.id}) THEN SUM(${redeemCodes.max_uses}) END`,
         used_count: sql<number>`COALESCE(SUM(${redeemCodes.used_count}), 0)`,
         enabled_count: sql<number>`COALESCE(SUM(CASE WHEN ${redeemCodes.enabled} = 1 THEN 1 ELSE 0 END), 0)`,
       })
@@ -37,29 +42,40 @@ export const POST = defineApi({
     const pepper = process.env.REDEEM_CODE_PEPPER;
     if (!pepper) return err('redeem_pepper_unconfigured', 503);
 
-    if (d.expires_at && Date.parse(d.expires_at) <= Math.max(Date.now(), d.valid_from ? Date.parse(d.valid_from) : 0)) {
+    if (
+      d.expires_at &&
+      Date.parse(d.expires_at) <= Math.max(Date.now(), d.valid_from ? Date.parse(d.valid_from) : 0)
+    ) {
       return err('invalid_expiry', 400, { message: '过期时间必须晚于当前时间及生效时间' });
     }
     const cardSecret = d.auto_issue ? process.env.CARD_DERIVATION_SECRET : undefined;
     if (d.auto_issue && (!cardSecret || cardSecret.length < 32)) {
       return err('card_secret_unconfigured', 503, { message: '请先配置自动发卡派生密钥' });
     }
-    const result = createRedeemBatch({
-      db, cardSecret,
-      name: d.name,
-      quantity: d.quantity,
-      siteId: d.site_id,
-      maxUses: d.max_uses ?? null,
-      validFrom: d.valid_from ? new Date(d.valid_from) : null,
-      expiresAt: d.expires_at ? new Date(d.expires_at) : null,
-      scopeType: d.scope_type,
-      scopeId: d.scope_id ?? null,
-      codePrefix: d.code_prefix ?? null,
-      salesChannel: d.sales_channel ?? null,
-      note: d.note ?? null,
-      createdBy: 'admin',
-      codePepper: pepper,
-    });
+    let result;
+    try {
+      result = createRedeemBatch({
+        db,
+        cardSecret,
+        name: d.name,
+        quantity: d.quantity,
+        siteId: d.site_id,
+        maxUses: d.max_uses ?? null,
+        validFrom: d.valid_from ? new Date(d.valid_from) : null,
+        expiresAt: d.expires_at ? new Date(d.expires_at) : null,
+        scopeType: d.scope_type,
+        scopeId: d.scope_id ?? null,
+        codePrefix: d.code_prefix ?? null,
+        salesChannel: d.sales_channel ?? null,
+        note: d.note ?? null,
+        createdBy: 'admin',
+        codePepper: pepper,
+      });
+    } catch (error) {
+      if (error instanceof InvalidRedeemScope)
+        return err('invalid_scope', 400, { message: error.message });
+      throw error;
+    }
 
     await writeAudit({
       action: 'redeem_batch.create',

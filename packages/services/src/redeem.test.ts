@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { normalizeCode } from '@cncopy/shared';
 import * as schema from '@cncopy/db/schema';
-import { createRedeemBatch, redeemCode } from './redeem';
+import { createRedeemBatch, redeemCode, inspectRedeemCode, InvalidRedeemScope } from './redeem';
 
 /** db 包的 migrations 目录（本包测试依赖 @cncopy/db 的全量 migration）。 */
 const MIGRATIONS_FOLDER = path.join(
@@ -253,5 +253,33 @@ test('签名绑定站点、批次、时间戳、幂等键和原始请求体', as
   assert.ok(!verifyCardRequest(args, now + 300001));
   for (const patch of [{ siteId: 2 }, { batchId: 3 }, { key: 'abd' }, { body: '{ }' }, { signature: '0' }]) {
     assert.ok(!verifyCardRequest({ ...args, ...patch }, now));
+  }
+});
+
+test('发码在创建批次前验证站点、项目、版本与文件归属，余量查询匹配当前文件', () => {
+  const db = makeDb();
+  seedTenant(db);
+  db.insert(schema.projects).values({ key: 'p2', name: 'Other' }).run();
+  db.insert(schema.sites).values({ project_id: 2, domain: 'c.example.com' }).run();
+  db.insert(schema.releases).values({ project_id: 1, tag: 'v2' }).run();
+  db.insert(schema.releaseAssets).values({ project_id: 1, release_id: 2, name: 'other.exe',
+    size: 50, browser_download_url: 'https://cdn.example.com/other.exe' }).run();
+  const base = { db, name: 'check', quantity: 1, siteId: 3, maxUses: 2, scopeId: 1,
+    validFrom: null, expiresAt: null, salesChannel: null, note: null, createdBy: null, codePepper: 'test' };
+  for (const scopeType of ['site','release','asset','product'] as const) {
+    assert.throws(() => createRedeemBatch({ ...base, scopeType }), InvalidRedeemScope);
+  }
+  assert.throws(() => createRedeemBatch({ ...base, siteId: 2, scopeType: 'site' }), InvalidRedeemScope);
+  assert.equal(db.select().from(schema.redeemBatches).all().length, 0);
+  for (const scopeType of ['asset', 'release'] as const) {
+    const { codes } = createRedeemBatch({ ...base, siteId: 1, scopeType });
+    for (const assetId of [1, 2]) {
+      const result = inspectRedeemCode({ ...base, siteId: 1, normalizedCode: normalizeCode(codes[0]), assetId });
+      assert.equal(result.kind, 'ok');
+      if (result.kind === 'ok') {
+        assert.equal(result.applicable, assetId === 1);
+        assert.equal(result.remainingUses, 2);
+      }
+    }
   }
 });

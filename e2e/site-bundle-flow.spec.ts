@@ -50,12 +50,19 @@ test.describe('站点定义包导入导出', () => {
     const bundle: BundleShape = {
       ...demo,
       project: { ...demo.project, key: slug, name: `E2E Bundle ${uniq}` },
-      site: { ...demo.site, domain, slug, brand_name: `打包站-${uniq}` },
-      hosts: demo.hosts.map((h, i) => ({
+      site: { ...demo.site, domain, slug, brand_name: '打包站-' + uniq,
+        www_domain: 'www.' + domain, download_domain: 'dl.' + domain },
+      // 开发库附加的 localhost 和 127.0.0.1 不是新站的公开域名。
+      hosts: demo.hosts.filter(h => h.host_type !== 'PRIMARY' || h.is_canonical).map(h => ({
         ...h,
-        hostname: `${i === 0 ? 'www' : `dl${i}`}-e2e-${uniq}.example.cn`,
+        hostname: h.host_type === 'PRIMARY' ? domain :
+          (h.host_type === 'DOWNLOAD' ? 'dl.' : 'www.') + domain,
       })),
     };
+    const invalid = await adminJson(request, 'POST', '/api/sites/import', cookie, {
+      bundle: { ...bundle, hosts: bundle.hosts.filter(h => h.host_type !== 'PRIMARY') },
+    });
+    expect(invalid.status).toBe(400);
 
     // --- 3. 导入即建站:201,同时新建 project 与 site ---
     const imported = await adminJson<{

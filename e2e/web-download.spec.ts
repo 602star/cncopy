@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
+  ADMIN_BASE_URL,
   WEB_BASE_URL,
   adminCookieHeader,
   adminJson,
@@ -28,13 +29,20 @@ test('分享筛选优先于设备检测，切换版本仅加载当前资产且�
   const demo = await getDemoSite(request, cookie);
   await ensureDemoAsset(request, cookie, demo);
   const tag = 'beta-' + Date.now();
-  const created = await adminJson(request, 'POST', '/api/releases', cookie, {
+  const created = await adminJson<{id:number}>(request, 'POST', '/api/releases', cookie, {
     project_id: demo.projectId,
     tag,
     prerelease: true,
     body: 'download-test-body-only',
   });
   expect(created.status).toBe(201);
+  await page.goto(WEB_BASE_URL + '/download?tag=' + tag);
+  await expect(page.getByText(/原链接的版本/)).toBeVisible();
+  const upload = await request.post(ADMIN_BASE_URL + '/api/releases/' + created.body.id, {
+    headers: { cookie, 'x-file-name': 'beta-linux-arm64.deb' },
+    data: Buffer.from('test package'),
+  });
+  expect(upload.status()).toBe(201);
   const response = await page.goto(
     `${WEB_BASE_URL}/download?tag=${tag}&platform=linux&arch=arm64&ref=guide`,
   );

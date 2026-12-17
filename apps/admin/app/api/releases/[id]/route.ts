@@ -1,6 +1,8 @@
+import { statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import {
+  panUploads,
   releaseReady,
   reconcilePublication,
   and,
@@ -12,7 +14,7 @@ import {
 } from '@cncopy/db';
 import { DistributionType, ReleaseSource } from '@cncopy/shared';
 import { z } from 'zod';
-import { writeAuditInTransaction, writeAudit } from '@/lib/audit';
+import { writeAuditInTransaction } from '@/lib/audit';
 import { LocalDiskBlobStore, UploadTooLargeError } from '@/lib/blob-store';
 import { created, defineIdApi, err, notFound, ok } from '@/lib/api';
 
@@ -157,37 +159,123 @@ export const POST = defineIdApi({
       throw err2;
     }
 
-    let asset;
-    try {
-      asset = db.transaction(
-        (tx) => {
-          const asset = tx
-            .insert(releaseAssets)
-            .values({
-              release_id: id,
-              project_id: release.project_id,
-              github_asset_id: null,
-              name: originalName,
-              size: blob.size,
-              content_type: blob.contentType,
-              digest: blob.digest,
-              browser_download_url: blob.localUrl,
-            })
-            .returning()
-            .get();
-          tx.insert(assetDistributions)
-            .values({
-              asset_id: asset.id,
-              type: DistributionType.UPLOAD,
-              provider: 'NONE',
-              url: blob.localUrl,
-              status: 'READY',
-              sort_order: 0,
-            })
-            .run();
+    if (!blob.size) {
+      await store.remove(blob.localUrl);
+      return err('empty_body', 400, { message: '文件内容为空' });
+    }
 
+    // 先流式落盘，拿到摘要后再持有写锁。确认令牌只对管理员看到的那一版生效。
+    const expected = request.headers.get('x-replace-asset');
+    let result;
+    try {
+      result = db.transaction(
+        (tx) => {
+          const existing = tx
+            .select()
+            .from(releaseAssets)
+            .where(
+              and(
+                eq(releaseAssets.release_id, id),
+                eq(releaseAssets.withdrawn, false),
+                eq(releaseAssets.name, originalName),
+              ),
+            )
+            .all();
+          const old = existing[0];
+          if (existing.length > 1 || (old && old.github_asset_id !== null)) {
+            return {
+              response: err('ambiguous_asset', 409, {
+                message: '存在多个同名文件，请先在版本详情核对并清理重复项',
+              }),
+            };
+          }
+          const previousPath = old && store.resolve(old.browser_download_url);
+          if (old && old.digest === blob.digest && old.size === blob.size && previousPath &&
+              statSync(previousPath, { throwIfNoEntry: false })?.size === blob.size) {
+            return { response: ok({ ...old, reused: true }) };
+          }
+          if (expected && (!old || expected !== old.id + ':' + old.digest)) {
+            return {
+              response: err('asset_changed', 409, {
+                message: '文件已被其他操作更改，请刷新后再试',
+              }),
+            };
+          }
+          if (old && !expected) {
+            return {
+              response: err('asset_exists', 409, {
+                message: '同名文件内容不同',
+                details: {
+                  expected: old.id + ':' + old.digest,
+                  size: old.size,
+                  previous: old.digest,
+                  incoming: blob.digest,
+                },
+              }),
+            };
+          }
+          const file = {
+            size: blob.size,
+            content_type: blob.contentType,
+            digest: blob.digest,
+            browser_download_url: blob.localUrl,
+          };
+          // 保留文件 ID 和已有文件码。网关会按新 URL 派生新的缓存键。
+          const asset = old
+            ? tx
+                .update(releaseAssets)
+                .set({ ...file, updated_at: new Date() })
+                .where(eq(releaseAssets.id, old.id))
+                .returning()
+                .get()
+            : tx
+                .insert(releaseAssets)
+                .values({
+                  ...file,
+                  release_id: id,
+                  project_id: release.project_id,
+                  name: originalName,
+                })
+                .returning()
+                .get();
+          const changed =
+            old &&
+            tx
+              .update(assetDistributions)
+              .set({ url: blob.localUrl, updated_at: new Date() })
+              .where(
+                and(
+                  eq(assetDistributions.asset_id, old.id),
+                  eq(assetDistributions.type, DistributionType.UPLOAD),
+                ),
+              )
+              .run().changes;
+          if (!changed)
+            tx.insert(assetDistributions)
+              .values({
+                asset_id: asset.id,
+                type: DistributionType.UPLOAD,
+                provider: 'NONE',
+                url: blob.localUrl,
+                status: 'READY',
+                sort_order: 0,
+              })
+              .run();
+          tx.delete(panUploads).where(eq(panUploads.release_id, id)).run();
           reconcilePublication(tx, id);
-          return asset;
+          writeAuditInTransaction(tx, {
+            action: old ? 'release.replace_asset' : 'release.upload_asset',
+            entity_type: 'release',
+            entity_id: id,
+            ip,
+            before: old ? { asset_id: old.id, size: old.size, digest: old.digest } : null,
+            after: { asset_id: asset.id, name: asset.name, size: asset.size, digest: asset.digest },
+          });
+          return {
+            response: old ? ok({ ...asset, replaced: true }) : created(asset),
+            stored: true,
+            previous: old?.browser_download_url,
+          };
         },
         { behavior: 'immediate' },
       );
@@ -195,15 +283,12 @@ export const POST = defineIdApi({
       await store.remove(blob.localUrl);
       throw error;
     }
-
-    await writeAudit({
-      action: 'release.upload_asset',
-      entity_type: 'release',
-      entity_id: id,
-      after: { asset_id: asset.id, name: asset.name, size: asset.size, digest: asset.digest },
-      ip,
-    });
-
-    return created(asset);
+    if (!result.stored) await store.remove(blob.localUrl);
+    else if (result.previous) {
+      await store
+        .remove(result.previous)
+        .catch(() => console.warn('旧上传文件清理失败', { release: id }));
+    }
+    return result.response;
   },
 });

@@ -1,4 +1,5 @@
 import { getDashboardOverview } from './dashboard';
+import { syncHealth } from './sync-health';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -427,4 +428,15 @@ test('当前账号按站点隔离，多个码按账号去重，CSV 无邮箱', (
   } finally {
     pool.close();
   }
+});
+
+test('同步巡检统一检查仓库、首同步、失败和调度超时', () => {
+  const project = { github_owner: 'demo', github_repo: 'repo', last_sync_at: null,
+    sync_status: null, next_sync_at: null, consecutive_failures: 0 };
+  assert.equal(syncHealth(project), '尚未同步');
+  assert.equal(syncHealth({ ...project, github_repo: null }), '未配置仓库');
+  assert.equal(syncHealth({ ...project, consecutive_failures: 1 }), '同步失败');
+  const synced = { ...project, last_sync_at: new Date(1000), next_sync_at: new Date(2000) };
+  assert.equal(syncHealth(synced, 2500), '同步正常');
+  assert.equal(syncHealth(synced, 2000000), '同步延迟');
 });

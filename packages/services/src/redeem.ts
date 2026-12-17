@@ -12,14 +12,22 @@ import {
   hashCode,
   hashTicketToken,
   isCodeInValidityWindow,
-  normalizeCode, normalizePrefix,
+  normalizeCode,
+  normalizePrefix,
   ReleaseStatus,
   scopeMatches,
   TICKET_TTL_MS,
   ticketExpiresAt,
   type RedeemScopeType,
 } from '@cncopy/shared';
-import { downloadTickets, redeemBatches, redeemCodes, releaseAssets, releases } from '@cncopy/db';
+import {
+  sites,
+  downloadTickets,
+  redeemBatches,
+  redeemCodes,
+  releaseAssets,
+  releases,
+} from '@cncopy/db';
 
 /**
  * 兑换码 → Download Ticket 的事务编排(依据 V1_IMPLEMENTATION_PLAN.md §8.3 / §21.4)。
@@ -197,6 +205,12 @@ export interface CreateBatchInput {
   codePepper: string;
 }
 
+export class InvalidRedeemScope extends Error {
+  constructor() {
+    super('授权范围与站点不匹配，请重新选择站点、版本或文件');
+  }
+}
+
 export interface CreateBatchResult {
   batchId: number;
   /** 人工批次的明文只返回一次，自动发卡批次返回空数组。 */
@@ -210,6 +224,42 @@ export interface CreateBatchResult {
 export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
   const { db, codePepper, ...rest } = input;
   return db.transaction((tx) => {
+    const site = tx
+      .select({ project: sites.project_id })
+      .from(sites)
+      .where(eq(sites.id, rest.siteId))
+      .get();
+    const target = rest.scopeId;
+    if (!site) throw new InvalidRedeemScope();
+    // 同一事务内校验完整归属链，避免生成不能兑换的库存。
+    const valid =
+      rest.scopeType === 'site'
+        ? target === null || target === rest.siteId
+        : !target
+          ? false
+          : rest.scopeType === 'product'
+            ? target === site.project
+            : rest.scopeType === 'release'
+              ? tx
+                  .select({ id: releases.id })
+                  .from(releases)
+                  .where(and(eq(releases.id, target), eq(releases.project_id, site.project)))
+                  .get()
+              : rest.scopeType === 'asset' &&
+                tx
+                  .select({ id: releaseAssets.id })
+                  .from(releaseAssets)
+                  .innerJoin(releases, eq(releases.id, releaseAssets.release_id))
+                  .where(
+                    and(
+                      eq(releaseAssets.id, target),
+                      eq(releaseAssets.withdrawn, false),
+                      eq(releaseAssets.project_id, site.project),
+                      eq(releases.project_id, site.project),
+                    ),
+                  )
+                  .get();
+    if (!valid) throw new InvalidRedeemScope();
     const inserted = tx
       .insert(redeemBatches)
       .values({
@@ -270,6 +320,7 @@ export function createRedeemBatch(input: CreateBatchInput): CreateBatchResult {
 }
 
 export interface InspectRedeemInput {
+  assetId?: number;
   db: Db;
   siteId: number;
   normalizedCode: string;
@@ -281,6 +332,7 @@ export type InspectRedeemOutcome =
   | {
       kind: 'ok';
       replayed?: boolean;
+      applicable: boolean | null;
       codePrefix: string;
       enabled: boolean;
       inWindow: boolean;
@@ -312,20 +364,50 @@ export function inspectRedeemCode(input: InspectRedeemInput): InspectRedeemOutco
       used_count: redeemCodes.used_count,
       max_uses: redeemCodes.max_uses,
       scope_type: redeemCodes.scope_type,
+      scope_id: redeemCodes.scope_id,
     })
     .from(redeemCodes)
-    .where(and(eq(redeemCodes.code_hash, codeHash), eq(redeemCodes.site_id, siteId), isNull(redeemCodes.member_id)))
+    .where(
+      and(
+        eq(redeemCodes.code_hash, codeHash),
+        eq(redeemCodes.site_id, siteId),
+        isNull(redeemCodes.member_id),
+      ),
+    )
     .limit(1)
     .get();
 
   if (!row) return { kind: 'not_found' };
 
+  const asset =
+    input.assetId === undefined
+      ? null
+      : db
+          .select({ releaseId: releases.id, projectId: releases.project_id })
+          .from(releaseAssets)
+          .innerJoin(releases, eq(releases.id, releaseAssets.release_id))
+          .innerJoin(sites, eq(sites.project_id, releases.project_id))
+          .where(
+            and(
+              eq(sites.id, siteId),
+              eq(releaseAssets.id, input.assetId),
+              eq(releaseAssets.project_id, releases.project_id),
+              eq(releaseAssets.withdrawn, false),
+              eq(releases.draft, false),
+              inArray(releases.status, ['ACTIVE', 'PRERELEASE']),
+            ),
+          )
+          .get();
+  const applicable =
+    input.assetId === undefined
+      ? null
+      : !!asset && scopeMatches(row, { ...asset, siteId, assetId: input.assetId });
   const inWindow = isCodeInValidityWindow(row, now);
-  const remainingUses =
-    row.max_uses === null ? null : Math.max(0, row.max_uses - row.used_count);
+  const remainingUses = row.max_uses === null ? null : Math.max(0, row.max_uses - row.used_count);
 
   return {
     kind: 'ok',
+    applicable,
     codePrefix: row.code_prefix,
     enabled: row.enabled,
     inWindow,
@@ -337,8 +419,6 @@ export function inspectRedeemCode(input: InspectRedeemInput): InspectRedeemOutco
     scopeType: row.scope_type,
   };
 }
-
-
 
 export function redeemCode(input: RedeemInput): RedeemOutcome {
   const identity = input.boundCodeId != null ? 'bound:' + input.boundCodeId : input.normalizedCode;

@@ -1,4 +1,4 @@
-import { reconcilePublication, and, assetDistributions, eq, releaseAssets } from '@cncopy/db';
+import { panUploads, reconcilePublication, and, assetDistributions, eq, releaseAssets } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { badRequest, defineParamApi, err, notFound, ok } from '@/lib/api';
 import { LocalDiskBlobStore } from '@/lib/blob-store';
@@ -41,6 +41,7 @@ export const DELETE = defineParamApi<{ id: string; assetId: string }>({
       (tx) => {
         tx.delete(assetDistributions).where(eq(assetDistributions.asset_id, assetIdNum)).run();
         tx.delete(releaseAssets).where(eq(releaseAssets.id, assetIdNum)).run();
+        tx.delete(panUploads).where(eq(panUploads.release_id, releaseId)).run();
         reconcilePublication(tx, releaseId);
       },
       { behavior: 'immediate' },

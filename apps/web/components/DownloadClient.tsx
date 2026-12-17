@@ -22,6 +22,7 @@ interface DownloadClientProps {
   assets: AssetRow[];
   initialPlatform?: string;
   initialArch?: string;
+  hasPan?: boolean;
   directEnabled?:boolean;
   githubVisibility: ProjectVisibility;
   /** 兑换码下载直链 origin(含协议),本地开发指向本地 gateway。 */
@@ -85,6 +86,7 @@ export default function DownloadClient({
   assets,
   initialPlatform,
   initialArch,
+  hasPan=false,
   directEnabled=true,
   githubVisibility,
   downloadOrigin,
@@ -113,18 +115,25 @@ export default function DownloadClient({
   function chooseFilters(nextPlatform: PlatformFilter, nextArch: ArchFilter) {
     detection.current++;
     setAutoApplied(false);
+    setSuggestion(null);
     setPlatform(nextPlatform);
     setArch(nextArch);
     const url = new URL(window.location.href);
+    if (url.hash.startsWith('#file-')) url.hash = '';
     // 用户手动选择的“全部”也需要持久化，否则刷新时会再次自动筛选。
     url.searchParams.set('platform', nextPlatform);
     url.searchParams.set('arch', nextArch);
     history.replaceState(null, '', url);
   }
 
-  function switchVersion(nextTag: string) {
+  function switchVersion(nextTag: string, match?: {platform: string; arch: string}) {
     const url = new URL(window.location.href);
     url.searchParams.set('tag', nextTag);
+    if (url.hash.startsWith('#file-')) url.hash = '';
+    if (match) {
+      url.searchParams.set('platform', match.platform);
+      url.searchParams.set('arch', match.arch);
+    }
     startTransition(() => router.replace(url.pathname + url.search + url.hash, { scroll: false }));
   }
 
@@ -138,6 +147,30 @@ export default function DownloadClient({
       return true;
     });
   }, [assets, platform, arch]);
+
+  const manualMiss = (platform !== 'all' || arch !== 'all') &&
+    !filtered.some(file => !isPortableAsset(file.name));
+  const autoMiss = autoApplied && detectFallback && detected && detected !== 'all';
+  const wantedPlatform = autoMiss && detected ? detected : platform;
+  const wantedArch = autoMiss ? detectedArch ?? 'all' : arch;
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  useEffect(() => {
+    setSuggestion(null);
+    if ((!manualMiss && !autoMiss) || releases.length < 2) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({platform: wantedPlatform, arch: wantedArch, exclude: tag});
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch('/api/download/alternative?' + query, {signal: controller.signal});
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted) setSuggestion(data.tag);
+      } catch {
+        // 网络不可用时保留手动切换版本和清空筛选。
+      }
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [manualMiss, autoMiss, releases.length, wantedPlatform, wantedArch, tag]);
 
   // 基于平台/架构与安装包格式优先级选出 1 个「最适合你电脑」的主推安装包
   const [showOtherAssets, setShowOtherAssets] = useState(false);
@@ -225,10 +258,10 @@ export default function DownloadClient({
   return (
     <div>
       {/* 版本选择 */}
-      <div className="mb-5 flex flex-wrap items-center gap-3">
+      <div className="mb-3 flex items-center gap-3 sm:mb-5 sm:flex-wrap">
         <label
           htmlFor="release-select"
-          className="font-data text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]"
+          className="font-data shrink-0 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]"
         >
           版本
         </label>
@@ -237,7 +270,7 @@ export default function DownloadClient({
           value={tag}
           disabled={switching}
           onChange={(e) => switchVersion(e.target.value)}
-          className="min-w-0 max-w-full border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] focus:outline-none"
+          className="min-w-0 max-w-full flex-1 sm:flex-none border-2 border-[var(--color-foreground)] bg-[var(--color-background)] px-3 py-2 font-data text-sm text-[var(--color-foreground)] focus:outline-none"
         >
           {releases.map((r) => (
             <option key={r.tag} value={r.tag}>
@@ -250,8 +283,22 @@ export default function DownloadClient({
         {switching && <span role="status" className="text-sm">正在加载版本…</span>}
       </div>
 
-      {/* 平台 + 架构筛选 + 系统检测 */}
-      <div role="group" aria-label="平台筛选" className="mb-5 flex items-center gap-2">
+      {/* 小屏用原生选择框，避免架构和平台选项被横向裁切。 */}
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:hidden">
+        <label className="flex min-w-0 items-center gap-2 text-xs">平台
+          <select className="min-w-0 flex-1 border bg-[var(--color-background)] p-2 text-sm"
+            disabled={switching} value={platform} onChange={e => chooseFilters(e.target.value as PlatformFilter, arch)}>
+            {PLATFORM_TABS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </select>
+        </label>
+        <label className="flex min-w-0 items-center gap-2 text-xs">架构
+          <select className="min-w-0 flex-1 border bg-[var(--color-background)] p-2 text-sm"
+            disabled={switching} value={arch} onChange={e => chooseFilters(platform, e.target.value as ArchFilter)}>
+            {ARCH_TABS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </select>
+        </label>
+      </div>
+      <div role="group" aria-label="平台筛选" className="mb-5 hidden items-center gap-2 sm:flex">
         <span className="font-data shrink-0 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">平台</span>
         <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {PLATFORM_TABS.map((t) => (
@@ -273,7 +320,7 @@ export default function DownloadClient({
         </div>
       </div>
 
-      <div role="group" aria-label="架构筛选" className="mb-6 flex items-center gap-2">
+      <div role="group" aria-label="架构筛选" className="mb-6 hidden items-center gap-2 sm:flex">
         <span className="font-data shrink-0 text-xs font-semibold uppercase tracking-widest text-[var(--color-muted-foreground)]">架构</span>
         <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {ARCH_TABS.map((t) => (
@@ -305,7 +352,7 @@ export default function DownloadClient({
           history.replaceState(null, '', url);
           autoDetect();
         }}
-        className="mb-6 inline-flex items-center border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
+        className="mb-3 sm:mb-6 inline-flex items-center border-2 border-[var(--color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--color-primary)] transition-colors hover:bg-[var(--color-primary)]/10"
       >
         检测当前系统
       </button>
@@ -332,6 +379,18 @@ export default function DownloadClient({
         </p>
       )}
 
+      {(manualMiss || autoMiss) && (
+        <div role="status" className="mb-4 space-y-2 border-l-2 border-[var(--color-primary)] p-3 text-sm">
+          {manualMiss && assets.length > 0 && <p>当前版本没有符合筛选条件的安装包。{filtered.length > 0 && '下方仍可查看通用归档和源码。'}</p>}
+          <div className="flex flex-wrap gap-3">
+            {manualMiss && <button type="button" className="underline" disabled={switching} onClick={() => chooseFilters('all','all')}>清空筛选</button>}
+            {suggestion && <button type="button" className="font-semibold text-[var(--color-primary)] underline" disabled={switching}
+              onClick={() => switchVersion(suggestion, { platform: wantedPlatform, arch: wantedArch })}>
+              查看{wantedPlatform === 'all' ? '' : ' ' + PLATFORM_TABS.find(t => t.key === wantedPlatform)?.label} 匹配版本 {suggestion}
+            </button>}
+          </div>
+        </div>
+      )}
       {recommended ? (
         <div className="space-y-4">
           <div className="border-2 border-[var(--color-primary)] bg-[var(--color-primary)]/5 p-4 sm:p-5">
@@ -345,7 +404,7 @@ export default function DownloadClient({
             </div>
             <AssetList
               assets={[recommended]}
-              directEnabled={directEnabled} githubVisibility={githubVisibility}
+              hasPan={hasPan} directEnabled={directEnabled} githubVisibility={githubVisibility}
               downloadOrigin={downloadOrigin}
               purchaseUrl={purchaseUrl}
               freeDirect={freeDirect}
@@ -370,7 +429,7 @@ export default function DownloadClient({
                 <div className="border-t border-[var(--color-border)] p-4">
                   <AssetList
                     assets={others}
-                    directEnabled={directEnabled} githubVisibility={githubVisibility}
+                    hasPan={hasPan} directEnabled={directEnabled} githubVisibility={githubVisibility}
                     downloadOrigin={downloadOrigin}
                     purchaseUrl={purchaseUrl}
                     freeDirect={freeDirect}
@@ -381,10 +440,10 @@ export default function DownloadClient({
             </div>
           ) : null}
         </div>
-      ) : (
+      ) : filtered.length === 0 && assets.length > 0 ? null : (
         <AssetList
           assets={filtered}
-          directEnabled={directEnabled} githubVisibility={githubVisibility}
+          hasPan={hasPan} directEnabled={directEnabled} githubVisibility={githubVisibility}
           downloadOrigin={downloadOrigin}
           purchaseUrl={purchaseUrl}
           freeDirect={freeDirect}

@@ -132,7 +132,7 @@ export async function ensureDemoAsset(
     releaseId = create.body.id;
   }
 
-  // 幂等:重复上传同名资产会落库两条(上传接口无唯一约束),先查详情按名称反查。
+  // 先查详情复用已有文件，避免重复传输测试包。
   const detail = await adminJson<{ assets?: Array<{ id: number; name: string }> }>(
     request,
     'GET',

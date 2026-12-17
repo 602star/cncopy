@@ -21,6 +21,8 @@ import {
 } from '@/components/icons';
 import { formatDate } from '@/lib/format';
 import { buildSiteMetadata } from '@/lib/metadata';
+import { downloadRules } from '@/lib/site-rules';
+import { getPanDistributionsForProject } from '@/lib/distributions';
 import { listPublicReleases } from '@/lib/releases';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
@@ -88,6 +90,8 @@ export default async function Home() {
     listPublicReleases(site.projectId, 'latest'),
   ]);
   const latest = releases[0];
+  const hasPanOnly = !latest && downloadRules(site.id).pan &&
+    (await getPanDistributionsForProject(site.projectId)).length > 0;
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
   const heroTitle = content.home.heroTitle || `${brand} 官方中文站`;
   const heroSubtitle = content.home.heroSubtitle || '安全、稳定的软件下载与版本更新。';
@@ -130,13 +134,13 @@ export default async function Home() {
             </form>
             {/* 行动区 + 版本元数据 */}
             <div className="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-10 gap-y-6">
-              <Link
+              {latest || hasPanOnly ? <Link
                 href="/download"
                 className="btn-hard inline-flex items-center gap-2.5 bg-[var(--color-primary)] px-7 py-3.5 text-base font-semibold text-[var(--color-primary-foreground)] no-underline"
               >
                 <DownloadIcon className="h-4 w-4" />
-                立即下载
-              </Link>
+                {latest ? '立即下载' : '查看网盘下载'}
+              </Link> : <p role="status" className="font-semibold">安装包待发布</p>}
               {latest?.issueNote&&<p role="status" className="border-l-4 border-amber-500 p-3">{latest.tag} 建议暂缓升级。{latest.issueNote}</p>}
               {latest && (
                 <div className="flex flex-col gap-1">

@@ -12,11 +12,11 @@ import {
   projects,settings,SETTINGS_KEYS,siteHosts,searchVisits,downloadEvents,eq,
   sites,
   releases,
-  releaseAssets,
+  releaseAssets, assetDistributions,
   adCampaigns, downloadFeedback,
 } from '@cncopy/db';
 import {
-  chooseDownload,listPublicAssetNames,
+  matchingStableTag, chooseDownload,listPublicAssetNames,
   listPublicReleases,
   listReleaseDownloads,
   getPublicReleaseByTag,
@@ -338,4 +338,23 @@ it('目录翻页覆盖第 500 站，显式取消收录优先于旧域名清单',
   db.insert(settings).values({key:SETTINGS_KEYS.DIRECTORY_DOMAINS,value:'p500.test'}).run();
   pool.exec('update directory_sites set listed=0 where site_id=500');
   expect(query().total).toBe(0);
+});
+
+it('失效标签不替换文件，匹配仅限本站公开且无公告的可下载稳定版', async () => {
+  const db = createDb(pool);
+  const result = await chooseDownload(1, await listPublicReleases(1), 'hidden');
+  expect(result.unavailable).toBe(true);
+  expect(result.files).toEqual([]);
+  db.update(releaseAssets).set({ name: 'mac-arm64.dmg' }).run();
+  for (const id of [1, 2, 3, 4]) {
+    db.insert(assetDistributions).values({ asset_id: id, type: 'UPLOAD', status: 'READY' }).run();
+  }
+  const rules = { direct: true, github: true };
+  expect(matchingStableTag(1, rules, 'macos', 'x64')).toBeNull();
+  expect(matchingStableTag(1, rules, 'macos', 'arm64')).toBe('stable');
+  expect(matchingStableTag(1, { ...rules, direct: false })).toBeNull();
+  db.update(releases).set({ issue_note: '暂缓' }).where(eq(releases.id, 2)).run();
+  expect(matchingStableTag(1, rules)).toBe('old');
+  db.update(releaseAssets).set({ withdrawn: true }).where(eq(releaseAssets.id, 1)).run();
+  expect(matchingStableTag(1, rules)).toBeNull();
 });
