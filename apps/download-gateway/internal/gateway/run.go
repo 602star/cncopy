@@ -224,6 +224,8 @@ func Run() {
 			defer cancel()
 			if err := downloadSrv.Shutdown(ctx); err != nil {
 				slog.Error("download_shutdown_error", "error", err.Error())
+			} else {
+				gw.attempts.Wait()
 			}
 		}()
 		go func() {
@@ -249,7 +251,10 @@ func Run() {
 			IdleTimeout:       60 * time.Second,
 		}
 
+		// ListenAndServe 在关闭监听端口后立即返回，需要等活跃请求和异步结算退出。
+		shutdownDone := make(chan struct{})
 		go func() {
+			defer close(shutdownDone)
 			sig := <-sigCh
 			slog.Info("shutdown_signal", "signal", sig.String())
 
@@ -257,6 +262,8 @@ func Run() {
 			defer cancel()
 			if err := srv.Shutdown(ctx); err != nil {
 				slog.Error("shutdown_error", "error", err.Error())
+			} else {
+				gw.attempts.Wait()
 			}
 			stopMaintenance()
 		}()
@@ -266,5 +273,6 @@ func Run() {
 			slog.Error("server_error", "error", err.Error())
 			os.Exit(1)
 		}
+		<-shutdownDone
 	}
 }

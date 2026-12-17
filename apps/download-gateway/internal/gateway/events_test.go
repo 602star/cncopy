@@ -416,3 +416,41 @@ func TestQueueOutageStillChargesAndRecovers(t *testing.T) {
 		t.Fatal("queue did not recover")
 	}
 }
+
+func TestEventTransactionLocksBeforeReadingGeneration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "control.db")
+	db, err := openEventDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("CREATE TABLE fixture(n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var generation int
+	if err = tx.QueryRow("PRAGMA user_version").Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Exec("INSERT INTO fixture VALUES(1)"); err == nil {
+		t.Fatal("concurrent commit invalidated event snapshot")
+	}
+	if _, err = tx.Exec("INSERT INTO fixture VALUES(2)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Exec("INSERT INTO fixture VALUES(3)"); err != nil {
+		t.Fatal(err)
+	}
+}

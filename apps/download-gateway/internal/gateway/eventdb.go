@@ -24,7 +24,9 @@ func openSQLiteEventDB(databaseURL string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	dsn := repo.BuildDSN(path, repo.ModeReadWrite) + "&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
+	// 批量事件在同一事务中先读 user_version 再写入。预先取得写锁，
+	// 避免扣次并发提交导致读快照无法升级，绕过 busy_timeout 直接报 BUSY。
+	dsn := repo.BuildDSN(path, repo.ModeReadWrite) + "&_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

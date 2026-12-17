@@ -134,8 +134,15 @@ func (s *server) serveLocal(w http.ResponseWriter, r *http.Request, rd *resolved
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
 		return
 	}
-	if fi.IsDir() {
-		writeError(w, http.StatusGone, "LOCAL_FILE_MISSING", "local asset path is a directory")
+	if !fi.Mode().IsRegular() {
+		writeError(w, http.StatusGone, "LOCAL_FILE_MISSING", "local asset is not a regular file")
+		return
+	}
+
+	if rd.asset.Size > 0 && fi.Size() != rd.asset.Size {
+		s.metrics.digestErrors.Add(1)
+		setOutcome(r.Context(), "DIGEST_FAIL")
+		writeError(w, http.StatusBadGateway, "SIZE_MISMATCH", "unexpected local file size")
 		return
 	}
 

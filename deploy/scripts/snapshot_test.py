@@ -47,6 +47,19 @@ class SnapshotTest(unittest.TestCase):
         self.conn.close()
         return next(p for p in self.snapshots.iterdir() if p.is_dir())
 
+    def test_fts_must_match_content_even_when_sqlite_integrity_passes(self):
+        self.conn.executescript("""
+            CREATE TABLE release_checks(url TEXT);
+            CREATE TABLE releases(id INTEGER PRIMARY KEY, name TEXT);
+            INSERT INTO releases VALUES(1,'alpha');
+            CREATE VIRTUAL TABLE releases_fts USING fts5(name, content='releases', content_rowid='id');
+        """)
+        self.assertEqual(self.conn.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+        with self.assertRaises(sqlite3.DatabaseError):
+            snapshot.verify_fts(self.conn)
+        self.conn.execute("INSERT INTO releases_fts(releases_fts) VALUES('rebuild')")
+        snapshot.verify_fts(self.conn)
+
     def test_roundtrip_with_wal_and_images(self):
         snap = self.save()
         for path in (self.db, self.upload, self.image, self.content):
@@ -117,6 +130,36 @@ class SnapshotTest(unittest.TestCase):
         self.upload.unlink()
         self.script("backup", success=False)
         self.assertFalse([p for p in self.snapshots.iterdir() if p.is_dir()])
+
+    def test_foreign_key_damage_blocks_backup_and_restore(self):
+        self.conn.executescript("""
+            CREATE TABLE parent(id INTEGER PRIMARY KEY);
+            CREATE TABLE child(pid INTEGER REFERENCES parent(id));
+            INSERT INTO child VALUES(123);
+        """)
+        broken = self.db.parent / "orphan.db"
+        snapshot.online_backup(self.db, broken)
+        self.script("backup", success=False)
+        self.script("restore", broken, success=False)
+        self.assertFalse(list(self.db.parent.glob("*.pre-restore.*")))
+
+    def test_manual_backup_rejects_missing_site_mount(self):
+        self.env["CONTENT_SITES_DIR"] = str(self.db.parent / "missing")
+        self.script("backup", success=False)
+
+    def test_full_restore_drops_old_sessions_and_expires_inflight_charges(self):
+        self.control_fixture()
+        self.conn.executescript("""
+            INSERT INTO download_request_charges VALUES(1,unixepoch()+45);
+            INSERT INTO download_attempts VALUES('transferring','');
+        """)
+        snap = self.save()
+        self.script("restore", snap)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM admin_sessions").fetchone(), (0,))
+            self.assertEqual(db.execute("SELECT expires_at FROM download_request_charges").fetchone(), (0,))
+            self.assertEqual(db.execute("SELECT state,outcome FROM download_attempts").fetchone(),
+                             ("failed", "GATEWAY_INTERRUPTED"))
 
     def test_bad_archive_leaves_live_files_alone(self):
         snap = self.save()

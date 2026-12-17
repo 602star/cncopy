@@ -31,11 +31,12 @@ func TestStallRefundAndRetry(t *testing.T) {
 	}
 	s.httpClient = &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) { return fakeOriginResponse(200, originBody), nil })}
 	s.cfg.StrictIntegrity = true
+	normalDisk := s.disk.usage
 	s.disk.usage = func(string) (float64, uint64, uint64) { return .9, 900, 1000 }
 	if got := resumeRequest(t, s, "", ""); got.Code != 503 {
 		t.Fatal(got)
 	}
-	s.disk.usage = nil
+	s.disk.usage = normalDisk
 	if got := resumeRequest(t, s, "", ""); got.Code != 200 {
 		t.Fatal(got)
 	}
@@ -162,5 +163,26 @@ func TestRestoreCannotChargeReusedTicketID(t *testing.T) {
 	var left int
 	if err := s.ticketDB.QueryRow("SELECT max_requests FROM download_tickets WHERE id=1").Scan(&left); err != nil || left != 16 {
 		t.Fatal(left, err)
+	}
+}
+
+func TestCompletedResponseSurvivesImmediateDisconnect(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, status := range []int{http.StatusOK, http.StatusPartialContent} {
+		cw := &countingWriter{ResponseWriter: httptest.NewRecorder(), status: status, n: 3}
+		cw.Header().Set("Content-Length", "3")
+		if cw.clientAborted(ctx) {
+			t.Fatal("complete response counted as aborted", status)
+		}
+		cw.n--
+		if !cw.clientAborted(ctx) {
+			t.Fatal("short write counted as complete")
+		}
+		cw.n++
+		cw.err = io.ErrClosedPipe
+		if !cw.clientAborted(ctx) {
+			t.Fatal("missed write error")
+		}
 	}
 }

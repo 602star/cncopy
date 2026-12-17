@@ -24,12 +24,12 @@ func TestLocalRelativePath(t *testing.T) {
 		{"local://", ""},
 		{"local:///abc", ""},
 		{"local://abc", ""},
-		{"local://0/abc", ""},   // projectId=0 非法
-		{"local://-1/abc", ""},  // 负数非法
-		{"local://7x/abc", ""},  // 非数字
-		{"local://7/", ""},      // 空文件名
-		{"local://7/a/b", ""},   // 文件名含斜杠
-		{"local://7/..", ""},    // 穿越
+		{"local://0/abc", ""},  // projectId=0 非法
+		{"local://-1/abc", ""}, // 负数非法
+		{"local://7x/abc", ""}, // 非数字
+		{"local://7/", ""},     // 空文件名
+		{"local://7/a/b", ""},  // 文件名含斜杠
+		{"local://7/..", ""},   // 穿越
 		{"local://7/..\\..\\x", ""},
 	}
 	for _, c := range cases {
@@ -47,8 +47,8 @@ func TestPathWithinRoot(t *testing.T) {
 	}{
 		{"/tmp/uploads/7/a.zip", true},
 		{"/tmp/uploads/a.zip", true},
-		{"/tmp/uploads", false},              // root 自身
-		{"/tmp/other/a.zip", false},          // 越界
+		{"/tmp/uploads", false},               // root 自身
+		{"/tmp/other/a.zip", false},           // 越界
 		{"/tmp/uploads/../etc/passwd", false}, // 穿越
 	}
 	for _, c := range cases {
@@ -280,5 +280,25 @@ func TestDownloadManualLocalAsset(t *testing.T) {
 	}
 	if s.metrics.localHitsTotal.Load() != 1 {
 		t.Errorf("localHitsTotal = %d, want 1", s.metrics.localHitsTotal.Load())
+	}
+}
+
+func TestTruncatedUploadNotServedOrCharged(t *testing.T) {
+	s, _ := downloadServer(t, seedManualDB(t))
+	s.cfg.UploadRoot = t.TempDir()
+	dir := filepath.Join(s.cfg.UploadRoot, "100")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manual.zip"), []byte("short"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := resumeRequest(t, s, "bytes=1-", "")
+	if got.Code != 502 {
+		t.Fatal(got)
+	}
+	var left int
+	if err := s.ticketDB.QueryRow("select max_requests from download_tickets where id=1").Scan(&left); err != nil || left != 16 {
+		t.Fatal(left, err)
 	}
 }

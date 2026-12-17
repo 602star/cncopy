@@ -21,6 +21,7 @@
 
 ## 3. Download disk / cache 水位
 
+- 网关按 `CACHE_ROOT` 所在文件系统的可用空间预留缓存。默认高水位为 80%，预留不足时普通冷下载可能直接回源（`X-Cache: BYPASS`），要求先校验完整文件时可能返回 503 并退还预占。先检查 `df -h "$CACHE_ROOT"` 和网关指标。根盘长期超过高水位时，优先将缓存迁到空间充足的独立卷。
 - 现象:`CACHE_ROOT` 磁盘占用超 70/80/90%(M7 已接入 `/metrics` 的 `cache_disk_ratio`)。
 - 处理:缓存为可丢弃数据,可安全清理 `CACHE_ROOT` 下 partial/对象;服务按需回源重建。
 - 注意:不清理控制 DB(`DATABASE_URL`)。
@@ -157,6 +158,8 @@ bash deploy/scripts/backup.sh
 - 快照按顺序读取数据库和文件。大量发布或批量上传时建议暂停内容写入。归档内的本地下载文件会按数据库引用核对项目、大小及已有 SHA256，校验失败不发布快照。
 - 恢复前确认目标路径和可用空间。运行 `bash deploy/scripts/restore.sh "$BACKUP_DIR/实际时间戳"`。脚本在临时目录校验清单、SQLite 完整性和上传文件，随后停止所选 Compose 项目正在运行的写入服务，整体替换对应目录和数据库，最后只启动先前运行的服务。未设置 `COMPOSE_FILE` 时使用 `deploy/docker-compose/compose.yml`。
 - 非 Compose 部署先手动停掉所有写入者和网关，使用 `RESTORE_OFFLINE=1 bash deploy/scripts/restore.sh <快照目录>`，确认成功后再启动。恢复会保留同目录下的 `.pre-restore.*` 副本，替换失败会尝试回滚。检查站点、图片与本地下载后再清理副本。旧版目录及单独 `.db` 不覆盖现有上传目录，缺少被引用文件时拒绝恢复。
+- 手工和定时完整备份都要求站点内容目录存在。遇到目录缺失先核对挂载路径，避免用空目录覆盖真实内容。快照校验包含 SQLite 外键检查，带有新版发布索引的库还会校验 FTS。
+- 完整恢复后管理员需要重新登录。快照里的在途下载会标记为中断，未完成的额度预占会立即到期。启动后检查维护任务是否回收，必要时运行 `pnpm --filter @cncopy/maintenance quota-once`，避免手动重复返还。
 - 演练命令为 `python3 -B deploy/scripts/snapshot_test.py`，只使用临时文件和测试库。
 
 ## 13. 健康检查
@@ -205,6 +208,23 @@ bash deploy/scripts/backup.sh
 3. 在 Nginx 主机配置 `deploy/nginx/download-routed.conf.template` 和独立的 `gateway-upstream.conf`。确认 Python 3、curl 和 nginx 在执行路径中。每 30 秒运行一次 `bash deploy/scripts/router-update.sh http://web:3000/api/router /etc/nginx/conf.d/gateway-upstream.conf`，按实际部署替换地址和路径。默认单节点 `download.conf` 不会自动切换。模板仅连接 HTTP 节点，跳过 HTTPS 地址。
 4. 检查后台「节点」和 `GET /api/router`。节点健康以每个节点的最新上报为准。心跳或指标超过 60 秒、健康检查失败、排水期间或手动禁用时，节点不再进入下一轮配置。恢复后自动加入。切换适用于新请求和响应头发送前的失败，已传输的数据流无法迁移，需用原链接重试或续传。
 5. 网络错误、异常响应保留上一次配置，Nginx 校验或重载失败时恢复原文件。路由明确报告全离线时停止分配，Nginx 返回 502。用 `bash deploy/scripts/router-update.test.sh` 可离线验证配置生成和回滚。
+
+### Linux 下载压测、故障切换和恢复演练
+
+在专用测试机的仓库根目录执行。准备 Node.js 22、pnpm、Go 1.26.6 或更高版本、Python 3.10+（SQLite 需支持 FTS5）、util-linux、iproute2、OpenSSL 和 Nginx。最后一条命令需要创建网络和挂载命名空间的权限，可在测试机上用 root 执行。为 `TMPDIR` 预留至少 1 GiB，并为 512 MiB 的临时缓存盘及并发进程留出可用内存。
+
+```bash
+pnpm install --frozen-lockfile
+mkdir -p apps/download-gateway/bin
+(cd apps/download-gateway && CGO_ENABLED=0 go build -o bin/gateway ./cmd/gateway)
+SOAK_SECONDS=60 bash deploy/scripts/gateway-drill.sh apps/download-gateway/bin/gateway
+```
+
+可用 `NGINX_BIN` 指定 Nginx 可执行文件的绝对路径。脚本仅在独立网络内运行临时 HTTPS 源站、Nginx 和网关，使用新建的数据库、上传目录及缓存盘。演练会强制终止临时网关、填充临时缓存盘并破坏和恢复测试文件。临时目录在退出时清理，需留档时请保存标准输出和错误输出。
+
+默认执行冷、热下载、断点续传、主备切换、限流、排水、上游异常、高水位、额度回收和完整恢复。设置 `SOAK_SECONDS` 为 1 至 3600 会追加 128 和 256 并发的代理下载，再以 32 并发持续下载指定秒数。记录吞吐和 P95，同时核对扣次、结束记录、事件、成功会话四项均等于预期下载数。检查故障恢复后没有残留在途记录。演练会故意制造一次校验失败的恢复，最终以退出码 0 和 `DRILL PASS` 为准。
+
+若出现 `download_attempt_finish_failed`，检查控制库写锁等待和磁盘延迟。若出现连接重置，核对 Nginx 的 `worker_connections` 和进程文件描述符上限，代理请求会同时占用客户端和上游连接。
 
 ### 代理重试与带宽调度
 

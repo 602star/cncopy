@@ -3,11 +3,13 @@ package gateway
 import (
 	"database/sql"
 	"net/http"
+	"sync"
 	"sync/atomic"
 )
 
 // server 聚合下载网关的依赖,便于 handler 访问。
 type server struct {
+	attempts    sync.WaitGroup // 下载处理器退出后，等待异步状态写完再关闭控制库。
 	disk        diskBudget
 	cfg         *Config
 	repo        Repo

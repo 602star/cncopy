@@ -118,6 +118,8 @@ func downloadServer(t *testing.T, path string) (*server, Repo) {
 		t.Fatal(err)
 	}
 	return &server{
+		// 测试不依赖宿主盘水位。压力场景单独注入临界值。
+		disk:     diskBudget{usage: func(string) (float64, uint64, uint64) { return .1, 1 << 30, 10 << 30 }},
 		ticketDB: ticketDB,
 		cfg:      cfg,
 		repo:     repo,

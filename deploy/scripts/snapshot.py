@@ -96,6 +96,8 @@ def verify_database(db, uploads):
     with closing(sqlite3.connect(db.as_uri() + "?immutable=1", uri=True)) as conn:
         if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ValueError("SQLite integrity_check failed")
+        if conn.execute("PRAGMA foreign_key_check").fetchone():
+            raise ValueError("SQLite foreign_key_check failed")
         refs = conn.execute("""SELECT project_id, browser_download_url, size, digest
             FROM release_assets WHERE browser_download_url LIKE 'local://%'""")
         for project, url, size, digest in refs:
@@ -197,8 +199,6 @@ def backup(paths, interval_hours=None):
             if recently_verified(root, interval_hours):
                 print("[backup] not due")
                 return
-            if not paths[CONTENT].is_dir():
-                raise ValueError("Site content directory missing")
             required = paths[DB].stat().st_size
             for directory in (paths[CONTENT], paths[UPLOADS]):
                 for item in directory.rglob("*"):
@@ -226,6 +226,8 @@ def recently_verified(root, hours):
 
 
 def create_snapshot(paths, root, scheduled):
+    if not paths[CONTENT].is_dir():
+        raise ValueError("Site content directory missing")
     with TemporaryDirectory(dir=root, prefix=".pending-") as temp:
         stage = Path(temp)
         online_backup(paths[DB], stage / DB)
@@ -308,6 +310,18 @@ def install(staged, database=None, private_root=None):
         raise
 
 
+def reset_runtime(conn):
+    # Older backups may predate session tracking or the pending charge column.
+    tables = {row[0] for row in conn.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+    if "admin_sessions" in tables:
+        conn.execute("DELETE FROM main.admin_sessions")
+    if any(row[1] == "pending" for row in conn.execute("PRAGMA main.table_info(download_request_charges)")):
+        conn.execute("UPDATE main.download_request_charges SET expires_at=0 WHERE pending>0")
+    if "download_attempts" in tables:
+        conn.execute("""UPDATE main.download_attempts SET state='failed', outcome='GATEWAY_INTERRUPTED'
+                        WHERE state IN ('preparing','transferring')""")
+
+
 def restore(paths, source, rehearsal=False):
     folder = source.is_dir()
     full = folder and (source / MANIFEST).exists()
@@ -350,6 +364,10 @@ def restore(paths, source, rehearsal=False):
                         os.chown(item, owner.st_uid, owner.st_gid)
             staged[target] = stage
         verify_database(staged[paths[DB]], staged.get(paths[UPLOADS], paths[UPLOADS]))
+        # Only mutate the verified staging copy. Closing the last connection checkpoints WAL.
+        with closing(sqlite3.connect(staged[paths[DB]])) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            reset_runtime(db)
         if rehearsal:
             install(staged, paths[DB])
         else:
@@ -426,10 +444,7 @@ def restore_control(paths, source, ip_hash=None):
                     conn.execute(f"DELETE FROM main.{name}")
                     conn.execute(f"INSERT INTO main.{name} SELECT * FROM incoming.{name}")
                 # Never re-enable old login sessions or resume transfers from the snapshot.
-                conn.execute("DELETE FROM admin_sessions")
-                conn.execute("UPDATE download_request_charges SET expires_at=0 WHERE pending>0")
-                conn.execute("""UPDATE download_attempts SET state='failed', outcome='GATEWAY_INTERRUPTED'
-                                WHERE state IN ('preparing','transferring')""")
+                reset_runtime(conn)
                 # Queue writers check this generation inside their control DB transaction.
                 epoch = conn.execute("PRAGMA main.user_version").fetchone()[0] + 1
                 conn.execute(f"PRAGMA main.user_version={epoch}")

@@ -149,7 +149,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		res.bytesSent = cw.n
 		refunded := false
-		if (cw.err != nil || r.Context().Err() != nil) && res.outcome == "success" {
+		if res.outcome == "success" && cw.clientAborted(r.Context()) {
 			res.outcome = "CLIENT_ABORT"
 		}
 		if cw.status >= 400 && res.outcome == "success" {
@@ -226,6 +226,22 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	res.outcome = "success"
 	s.serveMiss(w, r, rd)
+}
+
+// 客户端读完 Content-Length 后立即关闭连接，可能早于延迟结算。
+// 仅完整写出且没有写错误的 200/206 可忽略这次取消，分段按响应长度判断。
+func (cw *countingWriter) clientAborted(ctx context.Context) bool {
+	if cw.err != nil {
+		return true
+	}
+	if ctx.Err() == nil {
+		return false
+	}
+	if cw.status != http.StatusOK && cw.status != http.StatusPartialContent {
+		return true
+	}
+	length, err := strconv.ParseInt(cw.Header().Get("Content-Length"), 10, 64)
+	return err != nil || length <= 0 || cw.n != length
 }
 
 // resolveDownload 执行完整校验链,返回下载上下文。

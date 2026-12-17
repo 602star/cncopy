@@ -295,6 +295,8 @@ for (const site of sites) {
   output += '        proxy_set_header X-Real-IP \$remote_addr;\n';
   output += '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n';
   output += '        proxy_set_header X-Forwarded-Proto \$forwarded_proto;\n';
+  output += '        proxy_buffer_size 32k;\n';
+  output += '        proxy_buffers 8 16k;\n';
   output += '        proxy_buffering off;\n';
   output += '        proxy_request_buffering off;\n';
   output += '        proxy_read_timeout 600s;\n';

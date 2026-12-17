@@ -3,7 +3,9 @@ package gateway
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -31,7 +33,7 @@ func (s *server) beginAttempt(r *http.Request, ticketID int64, charge string) *d
 		return nil
 	}
 	a := &downloadAttempt{id: newRequestID(), charge: charge, ticketID: ticketID, isRange: r.Header.Get("Range") != "", started: time.Now().Unix(), final: make(chan attemptFinal, 1), done: make(chan struct{})}
-	go a.loop(s.controlDB)
+	s.attempts.Go(func() { a.loop(s.controlDB) })
 	return a
 }
 func (a *downloadAttempt) setHeader(status int) {
@@ -47,12 +49,26 @@ func (a *downloadAttempt) finish(bytes int64, outcome string, refunded bool) {
 func (a *downloadAttempt) loop(db *sql.DB) {
 	defer close(a.done)
 	write := func(state, outcome string, bytes int64, refunded bool) {
-		ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		// 进度心跳可以跳过。结束状态只有一次，须覆盖控制库的写锁等待时间。
+		terminal := state == "ended" || state == "failed"
+		timeout := 250 * time.Millisecond
+		if terminal {
+			timeout = 6 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		_, _ = db.ExecContext(ctx, `INSERT INTO download_attempts
+		_, err := db.ExecContext(ctx, `INSERT INTO download_attempts
     (id,ticket_id,state,is_range,bytes_sent,outcome,started_at,updated_at,charge_hash,refunded) VALUES (?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET state=excluded.state, bytes_sent=excluded.bytes_sent,
       outcome=excluded.outcome, updated_at=excluded.updated_at,refunded=excluded.refunded WHERE download_attempts.refunded=0`, a.id, a.ticketID, state, a.isRange, bytes, outcome, a.started, time.Now().Unix(), a.charge, refunded)
+		if err != nil && terminal {
+			slog.Warn("download_attempt_finish_failed", "ticket_id", a.ticketID, "error", err)
+		}
+		// 代理切换网关后，同一预占的旧进程可能来不及结束记录。只关闭旧尝试，不再退款。
+		if err == nil && state == "ended" && a.charge != "" && !strings.HasPrefix(a.charge, "direct:") {
+			_, _ = db.ExecContext(ctx, `UPDATE download_attempts SET state='failed',outcome='GATEWAY_INTERRUPTED',updated_at=unixepoch()
+                WHERE ticket_id=? AND charge_hash=? AND id<>? AND state IN ('preparing','transferring')`, a.ticketID, a.charge, a.id)
+		}
 	}
 	write("preparing", "", 0, false)
 	ticker := time.NewTicker(5 * time.Second)
