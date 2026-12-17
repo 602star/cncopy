@@ -39,6 +39,8 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
   const hostList = await (await request.get(`${ADMIN_BASE_URL}/api/hosts`, { headers })).json();
   const previousHost = hostList.hosts.find((item: { hostname: string }) => item.hostname === host);
   expect(previousHost).toBeTruthy();
+  const resolvedId = async () => (await (await request.get(web + '/api/site')).json()).site_id;
+  expect(await resolvedId()).toBe(previousHost.site_id);
   const binding = await request.patch(`${ADMIN_BASE_URL}/api/hosts/${previousHost.id}`, {
     headers,
     data: { site_id: site.id },
@@ -46,6 +48,8 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
   expect(binding.status()).toBe(200);
   let panId: number | undefined;
   try {
+    // 不等待旧缓存超时，改绑后第一个请求就必须属于新站。
+    expect(await resolvedId()).toBe(site.id);
     const contentUrl = `${ADMIN_BASE_URL}/api/sites/${site.id}/content`;
     const initial = await (await request.get(`${contentUrl}?mode=editor`, { headers })).json();
     const slug = `guide-${stamp}`;
@@ -231,5 +235,6 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
         data: { site_id: previousHost.site_id },
       })
       .catch(() => {});
+    expect(await resolvedId()).toBe(previousHost.site_id);
   }
 });

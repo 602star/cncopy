@@ -194,12 +194,12 @@ function filesFor(db: Db, ids: number[]) {
     .all();
   return rows;
 }
-export function downloadMatrix(db: Db) {
+export function downloadMatrix(db: Db, projectId?: number) {
   const latest = db
     .select({ id: releases.id, tag: releases.tag, project: projects.id })
     .from(projects)
     .innerJoin(releases, eq(releases.id, preferredReleaseId(db, projects.id)))
-    .where(eq(projects.status, 'ACTIVE'))
+    .where(and(eq(projects.status, 'ACTIVE'), projectId === undefined ? undefined : eq(projects.id, projectId)))
     .all();
   const versions = new Map(latest.map((r) => [r.project, r]));
   const grouped = new Map<number, ReturnType<typeof filesFor>>();
@@ -217,7 +217,7 @@ export function downloadMatrix(db: Db) {
     const version = versions.get(project);
     return version
       ? evaluateDownload(project, visibility, gateway, version, grouped.get(project) ?? [], queue)
-      : { ok: false, detail: '暂无公开版本' };
+      : { ok: false, detail: '暂无公开版本', missingFiles:false, unpublished:true };
   };
 }
 function evaluateDownload(
@@ -277,6 +277,8 @@ function evaluateDownload(
   }
   const via = [official ? 'GitHub' : '', direct ? '高速直链' : ''].filter(Boolean).join('、');
   return {
+    missingFiles: !files.size,
+    unpublished: false,
     ok: problems.size === 0 && files.size > 0 && ready.size === files.size,
     unverified: pending.size,
     detail:

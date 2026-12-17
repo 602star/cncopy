@@ -3,7 +3,7 @@ import { createDb, downloadFeedback as feedback, sql } from '@cncopy/db';
 import { getPool } from '@/lib/db';
 import { clientIp } from '@/lib/client-ip';
 import { getPanDistributionsForProject } from '@/lib/distributions';
-import { reasons } from '@/lib/feedback';
+import { reasons, codeRequest } from '@/lib/feedback';
 import { getFreeDirectConfig, verifyTurnstileToken } from '@/lib/free-direct';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getPublicReleaseByTag } from '@/lib/releases';
@@ -30,6 +30,8 @@ export async function POST(request: Request) {
     return new Response(null, { status: 400 });
   }
   if (!reasons.includes(data?.reason)) return new Response(null, { status: 400 });
+  if (data.reason === codeRequest && (data.pan !== undefined || !Number.isSafeInteger(data.asset)))
+    return new Response(null, { status: 400 });
   const config = getFreeDirectConfig();
   if (config.turnstileEnabled && config.turnstileSiteKey && config.turnstileSecretKey) {
     if (

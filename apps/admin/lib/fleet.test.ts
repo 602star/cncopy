@@ -7,6 +7,7 @@ import {
   createDb,
   migrationsFolder,
   eq,
+  sql,
   projects,
   releases,
   contentState,
@@ -18,7 +19,8 @@ import {
 import { emptyContent, serializeSiteContent } from '@cncopy/site-bundle';
 import { syncProject } from '@cncopy/github-sync';
 import { preview, confirmBatch, drainIntake } from './intake';
-import { rollout, refreshWork } from './fleet';
+import { rollout, refreshWork, workRelease } from './fleet';
+import { readAlertCenter, resolveReleaseAlert, updateAlerts } from '@cncopy/services';
 import { panCounts } from './pan-directory';
 function setup(t: TestContext) {
   const pool = createConnection(':memory:');
@@ -185,4 +187,61 @@ test('首同步与历史分批、指定网盘、启用失败暂停及逐站回�
   );
   await rollout(db, batch, 1, 'rollback');
   assert.equal(db.select().from(sites).where(eq(sites.id, 1)).get()?.status, 'DRAFT');
+});
+
+test('同项目多站只记一次缺包，公开版和草稿分别定位，单项目复查不影响其他项目', (t) => {
+  const { db, pool } = setup(t);
+  db.insert(projects)
+    .values([1, 2].map((id) => ({ id, key: 'p' + id, name: 'P' + id })))
+    .run();
+  for (const id of [1, 2, 3]) {
+    db.insert(sites)
+      .values({ id, project_id: id === 3 ? 2 : 1, domain: id + '.test', status: 'ACTIVE' })
+      .run();
+  }
+  db.insert(releases)
+    .values([
+      { id: 1, project_id: 1, tag: 'public', status: 'ACTIVE' },
+      { id: 2, project_id: 1, tag: 'new', status: 'DRAFT', awaiting_assets: true },
+      { id: 3, project_id: 2, tag: 'other', status: 'DRAFT', awaiting_assets: true },
+    ])
+    .run();
+  const list = () =>
+    db.all(sql`select w.kind, ${workRelease} id from work_items w
+    where resolved is null and kind in ('files','missing','download') order by id`);
+  refreshWork(db);
+  assert.deepEqual(list(), [
+    { kind: 'missing', id: 1 },
+    { kind: 'files', id: 2 },
+    { kind: 'files', id: 3 },
+  ]);
+  pool.exec("update releases set status='ARCHIVED' where id=2");
+  refreshWork(db, 1);
+  assert.deepEqual(list(), [
+    { kind: 'missing', id: 1 },
+    { kind: 'files', id: 3 },
+  ]);
+});
+
+test('补包后只恢复该项目的下载告警，保留其他项目和同项目的其他告警', async (t) => {
+  const { db } = setup(t);
+  await updateAlerts(
+    db,
+    'platform',
+    ['release:1', 'release:2', 'sync:1'].map((key) => ({
+      key,
+      summary: key,
+      message: key,
+      severity: 'warning',
+    })),
+  );
+  await resolveReleaseAlert(db, 1);
+  const states = Object.fromEntries(
+    readAlertCenter(db).alerts.map((a) => [a.fingerprint, a.status]),
+  );
+  assert.deepEqual(states, {
+    'platform:release:1': 'resolved',
+    'platform:release:2': 'firing',
+    'platform:sync:1': 'firing',
+  });
 });

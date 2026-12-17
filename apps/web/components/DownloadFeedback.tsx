@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { reasons } from '@/lib/feedback';
+import { reasons, codeRequest } from '@/lib/feedback';
 import TurnstileWidget from './TurnstileWidget';
 
 export default function DownloadFeedback({
@@ -9,7 +9,9 @@ export default function DownloadFeedback({
   tag,
   siteKey,
   assets = [],
+  codeAsset,
 }: {
+  codeAsset?: { id: number; name: string };
   pan?: number;
   tag?: string;
   siteKey?: string;
@@ -33,8 +35,8 @@ export default function DownloadFeedback({
         body: JSON.stringify({
           pan,
           tag,
-          asset: Number(form.get('asset')) || undefined,
-          reason: form.get('reason'),
+          asset: codeAsset?.id ?? (Number(form.get('asset')) || undefined),
+          reason: codeAsset ? codeRequest : form.get('reason'),
           token,
         }),
       });
@@ -51,7 +53,9 @@ export default function DownloadFeedback({
   if (sent)
     return (
       <p role="status" className="py-2 text-sm">
-        已收到反馈，感谢告知。
+        {codeAsset
+          ? '已通知站点补充兑换码获取说明，请稍后回到此页查看。'
+          : '已收到反馈，感谢告知。'}
       </p>
     );
   return (
@@ -65,7 +69,13 @@ export default function DownloadFeedback({
           setToken('');
         }}
       >
-        {opened ? '收起反馈' : pan ? '反馈网盘异常' : '反馈下载异常'}
+        {opened
+          ? '收起反馈'
+          : codeAsset
+            ? '没有兑换码？向站点求助'
+            : pan
+              ? '反馈网盘异常'
+              : '反馈下载异常'}
       </button>
       {opened && (
         <form
@@ -82,13 +92,27 @@ export default function DownloadFeedback({
               ))}
             </select>
           )}
-          <select aria-label="异常类型" name="reason" defaultValue={pan ? reasons[0] : '下载异常'}>
-            {reasons
-              .filter((r) => pan || r !== '提取码错误')
-              .map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-          </select>
+          {codeAsset ? (
+            <div className="break-all">
+              <p>请站点管理员补充兑换码获取说明</p>
+              <p>
+                {tag} · {codeAsset.name}
+              </p>
+              <p>仅提交版本和文件信息，不会发送你的兑换码。</p>
+            </div>
+          ) : (
+            <select
+              aria-label="异常类型"
+              name="reason"
+              defaultValue={pan ? reasons[0] : '下载异常'}
+            >
+              {reasons
+                .filter((r) => r !== codeRequest && (pan || r !== '提取码错误'))
+                .map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+            </select>
+          )}
           {siteKey && (
             <TurnstileWidget
               siteKey={siteKey}
@@ -102,7 +126,7 @@ export default function DownloadFeedback({
             disabled={busy || (!!siteKey && !token)}
             className="bg-[var(--color-primary)] px-4 py-2 text-[var(--color-primary-foreground)] disabled:opacity-50"
           >
-            {busy ? '提交中…' : '提交反馈'}
+            {busy ? '提交中…' : codeAsset ? '提交求助' : '提交反馈'}
           </button>
         </form>
       )}

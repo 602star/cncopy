@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  redeemContact,
   isSafeHttpUrl,
   isShowablePan,
   resolveGithubRedirectUrl,
@@ -154,4 +155,11 @@ test('isShowablePan: matches READY / AUTH_REQUIRED only', () => {
     false,
   );
   assert.equal(isShowablePan({ type: DistributionType.GITHUB, status: DistributionStatus.READY }), false);
+});
+
+test('异常购买链接和邮箱回退到站内求助', () => {
+  assert.deepEqual(redeemContact('111111', 'a@b.cn?cc=x@y.cn'), {purchaseUrl: undefined, email: undefined});
+  assert.deepEqual(redeemContact(' https://shop.test ', ' help@site.cn '), {
+    purchaseUrl: 'https://shop.test', email: 'help@site.cn',
+  });
 });

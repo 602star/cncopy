@@ -1,4 +1,5 @@
-import {downloadRules} from '@/lib/site-rules'
+import { redeemContact } from '@cncopy/shared/redirect';
+import { downloadRules } from '@/lib/site-rules';
 import { FollowLink } from '@/components/MemberPanel';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
@@ -7,7 +8,8 @@ import SiteShell from '@/components/SiteShell';
 import AdSlot from '@/components/AdSlot';
 import { ReleaseBody } from '@/components/ReleaseBody';
 import { formatDate } from '@/lib/format';
-import { attachDistributions } from '@/lib/distributions';
+import Link from 'next/link';
+import { availableFiles } from '@/lib/releases';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { brandOf } from '@/lib/seo-config';
 import { getPublicReleaseByTag } from '@/lib/releases';
@@ -42,15 +44,15 @@ export async function generateMetadata({
   });
 }
 
-export default async function ReleaseDetailPage({
-  params,
-}: {
-  params: Promise<{ tag: string }>;
-}) {
+export default async function ReleaseDetailPage({ params }: { params: Promise<{ tag: string }> }) {
   const site = await requirePrimarySite();
-  const rules=downloadRules(site.id)
-  const host = (await headers()).get('host');
-  const downloadOrigin = resolveDownloadOrigin(site, host);
+  const rules = downloadRules(site.id);
+  const requestHeaders = await headers();
+  const downloadOrigin = resolveDownloadOrigin(
+    site,
+    requestHeaders.get('host'),
+    requestHeaders.get('x-forwarded-proto'),
+  );
   const freeDirect = getPublicFreeDirectConfig();
   const content = await loadSiteContent({ id: site.id, slug: site.slug });
   const { tag } = await params;
@@ -60,9 +62,13 @@ export default async function ReleaseDetailPage({
     notFound();
   }
 
-  const { release, assets } = detail;
+  const { release } = detail;
   const summaryZh = content.releaseSummaries.find((s) => s.tag === tag)?.summary;
-  const assetsWithChannels = await attachDistributions(assets);
+  const assetsWithChannels = await availableFiles(site.projectId, release.id, {
+    direct: rules.direct,
+    github: rules.github && site.githubVisibility !== 'DISABLED',
+  });
+  const { purchaseUrl, email } = redeemContact(content.download.purchaseUrl, content.contact.email);
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [
     { name: '首页', url: canonical },
@@ -75,9 +81,15 @@ export default async function ReleaseDetailPage({
       <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--color-foreground)]">
         {release.name ?? release.tag}
       </h1>
-      {release.issue_note&&<p role="status" className="my-4 border-l-4 border-amber-500 p-4">建议暂缓升级。{release.issue_note}</p>}
+      {release.issue_note && (
+        <p role="status" className="my-4 border-l-4 border-amber-500 p-4">
+          建议暂缓升级。{release.issue_note}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2.5 text-sm text-[var(--color-muted-foreground)]">
-        <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-0.5 text-xs">{release.tag}</code>
+        <code className="font-data border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-0.5 text-xs">
+          {release.tag}
+        </code>
         {release.published_at ? (
           <span className="font-data text-xs">{formatDate(release.published_at)}</span>
         ) : null}
@@ -93,24 +105,57 @@ export default async function ReleaseDetailPage({
 
       {release.body ? (
         <section className="my-8 border-l-2 border-[var(--color-accent)] bg-[var(--color-card-background)] p-6 sm:p-8">
-          <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">更新说明</h2>
+          <h2 className="font-display mb-4 text-xl font-bold text-[var(--color-foreground)]">
+            更新说明
+          </h2>
           <ReleaseBody body={release.body} />
         </section>
       ) : null}
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_260px] lg:items-start lg:gap-8">
         <div className="min-w-0">
-          <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_AFTER_INFO} path={`/releases/${encodeURIComponent(tag)}`} />
+          <AdSlot
+            siteId={site.id}
+            slotKey={AdSlotKey.RELEASE_AFTER_INFO}
+            path={`/releases/${encodeURIComponent(tag)}`}
+          />
 
           <section className="mt-8">
-            <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">下载文件</h2>
-            <AssetList assets={assetsWithChannels} directEnabled={rules.direct} githubVisibility={rules.github?site.githubVisibility:'DISABLED'} downloadOrigin={downloadOrigin} purchaseUrl={content.download.purchaseUrl} freeDirect={freeDirect} />
+            <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">
+              下载文件
+            </h2>
+            {assetsWithChannels.length ? (
+              <AssetList
+                support={{
+                  tag,
+                  email,
+                  siteKey: freeDirect.turnstileEnabled ? freeDirect.turnstileSiteKey : undefined,
+                }}
+                assets={assetsWithChannels}
+                directEnabled={rules.direct}
+                githubVisibility={rules.github ? site.githubVisibility : 'DISABLED'}
+                downloadOrigin={downloadOrigin}
+                purchaseUrl={purchaseUrl}
+                freeDirect={freeDirect}
+              />
+            ) : (
+              <p>
+                该版本暂无可用安装包。
+                <Link className="underline" href="/download">
+                  查看其他渠道或反馈 →
+                </Link>
+              </p>
+            )}
           </section>
         </div>
 
         {/* 侧栏广告(仅桌面) */}
         <aside className="hidden lg:block">
-          <AdSlot siteId={site.id} slotKey={AdSlotKey.RELEASE_SIDEBAR} path={`/releases/${encodeURIComponent(tag)}`} />
+          <AdSlot
+            siteId={site.id}
+            slotKey={AdSlotKey.RELEASE_SIDEBAR}
+            path={`/releases/${encodeURIComponent(tag)}`}
+          />
         </aside>
       </div>
     </SiteShell>

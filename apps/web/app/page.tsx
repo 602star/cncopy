@@ -21,8 +21,9 @@ import {
 } from '@/components/icons';
 import { formatDate } from '@/lib/format';
 import { buildSiteMetadata } from '@/lib/metadata';
-import { downloadRules } from '@/lib/site-rules';
-import { getPanDistributionsForProject } from '@/lib/distributions';
+import { createDb } from '@cncopy/db';
+import { getPool } from '@/lib/db';
+import { downloadEntries, releaseInfo } from '@/lib/download-entry';
 import { listPublicReleases } from '@/lib/releases';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
@@ -90,8 +91,7 @@ export default async function Home() {
     listPublicReleases(site.projectId, 'latest'),
   ]);
   const latest = releases[0];
-  const hasPanOnly = !latest && downloadRules(site.id).pan &&
-    (await getPanDistributionsForProject(site.projectId)).length > 0;
+  const entry = downloadEntries(createDb(getPool()), [site.id]).get(site.id) ?? releaseInfo(latest?.tag ?? null);
   const brand = site.brandName ?? site.nameZh ?? site.projectName ?? site.domain;
   const heroTitle = content.home.heroTitle || `${brand} 官方中文站`;
   const heroSubtitle = content.home.heroSubtitle || '安全、稳定的软件下载与版本更新。';
@@ -134,13 +134,13 @@ export default async function Home() {
             </form>
             {/* 行动区 + 版本元数据 */}
             <div className="reveal reveal-4 mt-10 flex flex-wrap items-center gap-x-10 gap-y-6">
-              {latest || hasPanOnly ? <Link
-                href="/download"
+              <Link
+                href={entry.href}
                 className="btn-hard inline-flex items-center gap-2.5 bg-[var(--color-primary)] px-7 py-3.5 text-base font-semibold text-[var(--color-primary-foreground)] no-underline"
               >
-                <DownloadIcon className="h-4 w-4" />
-                {latest ? '立即下载' : '查看网盘下载'}
-              </Link> : <p role="status" className="font-semibold">安装包待发布</p>}
+                {entry.available ? <DownloadIcon className="h-4 w-4" /> : <ArrowRightIcon className="h-4 w-4" />}
+                {entry.label}
+              </Link>
               {latest?.issueNote&&<p role="status" className="border-l-4 border-amber-500 p-3">{latest.tag} 建议暂缓升级。{latest.issueNote}</p>}
               {latest && (
                 <div className="flex flex-col gap-1">
@@ -284,7 +284,7 @@ export default async function Home() {
         <SectionHeader index="04" title="快速开始" />
         <div className="grid gap-px border-2 border-[var(--color-foreground)] bg-[var(--color-foreground)] sm:grid-cols-2 lg:grid-cols-3">
           {[
-            { href: '/download', label: '下载页面', desc: '选择平台与架构' },
+            { href: entry.href, label: entry.available ? '下载页面' : '版本与教程', desc: entry.available ? '查看可用渠道' : '安装包待发布' },
             { href: '/install', label: '安装指南', desc: '分步安装说明' },
             { href: '/guides', label: '使用教程', desc: '教程与对比' },
             { href: '/releases', label: '更新日志', desc: '版本历史' },

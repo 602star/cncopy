@@ -1,3 +1,4 @@
+import { recheckRelease } from '@/lib/fleet';
 import { panUploads, reconcilePublication, and, assetDistributions, eq, releaseAssets } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { badRequest, defineParamApi, err, notFound, ok } from '@/lib/api';
@@ -58,6 +59,7 @@ export const DELETE = defineParamApi<{ id: string; assetId: string }>({
       ip,
     });
 
+    await recheckRelease(db, asset.project_id);
     return ok({ ok: true });
   },
 });

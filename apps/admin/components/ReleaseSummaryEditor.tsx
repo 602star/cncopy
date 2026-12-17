@@ -1,4 +1,6 @@
 'use client';
+import { useDeployment } from '@/components/DeploymentContext';
+import { previewOrigin } from '@/lib/deployment';
 
 import { ResourceSelect } from '@/components/ResourceSelect';
 import { siteOptions, type SiteSummary } from '@/lib/use-site-directory';
@@ -11,6 +13,7 @@ import type { ProjectSummary } from '@/lib/project-classification';
 type Target = SiteSummary & { version: number; hasDraft: boolean; draft: string;
   published: string; sourceHash: string; outdated: boolean; draftRevisionId: number };
 export default function ReleaseSummaryEditor({ releaseId, releaseTag, project }: { releaseId: number; releaseTag: string; project?: ProjectSummary }) {
+  const { webOrigin } = useDeployment();
   const [targets, setTargets] = useState<Target[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [text, setText] = useState('');
@@ -59,8 +62,7 @@ export default function ReleaseSummaryEditor({ releaseId, releaseTag, project }:
     setBusy(true);
     try {
       const data = await apiPost<{ token: string }>('/api/preview-token', { siteId: target.id, revisionId: target.draftRevisionId });
-      const port = process.env.NEXT_PUBLIC_WEB_PORT || '3000';
-      window.open(`${window.location.protocol}//${window.location.hostname}:${port}/releases/${encodeURIComponent(releaseTag)}?preview=${encodeURIComponent(data.token)}`, '_blank', 'noopener');
+      window.open(`${previewOrigin(webOrigin)}/releases/${encodeURIComponent(releaseTag)}?preview=${encodeURIComponent(data.token)}`, '_blank', 'noopener');
     } catch { /* 错误提示由 API 处理 */ } finally { setBusy(false); }
   }
   return <section className="mb-4 space-y-3 rounded-md border border-[var(--color-border)] p-4">

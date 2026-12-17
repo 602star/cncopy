@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { cookies } from 'next/headers';
+import { normalizeHostname } from '@cncopy/shared';
+import { deployment } from '@/lib/deployment';
+import { DeploymentContext } from '@/components/DeploymentContext';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AdminShell } from './admin-shell';
 import { SESSION_COOKIE, verifySession } from '@/lib/auth';
@@ -25,5 +28,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     redirect('/login');
   }
 
-  return <AdminShell>{children}</AdminShell>;
+  const host = normalizeHostname((await headers()).get('host') ?? '');
+  const config = deployment(host, process.env.CNCOPY_ENVIRONMENT, process.env.ADMIN_WEB_ORIGIN);
+  return <DeploymentContext.Provider value={config}><AdminShell>{children}</AdminShell></DeploymentContext.Provider>;
 }

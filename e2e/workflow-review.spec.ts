@@ -221,13 +221,65 @@ test('用户从首页搜索跨版本找包，筛选落空后可回到最近稳�
     expect(url.searchParams.get('ref')).toBe('guide');
     expect(url.searchParams.get('arch')).toBe('arm64');
     await page.getByRole('button', { name: '高速直链下载' }).click();
-    await expect(page.getByRole('link', { name: /联系站点了解获取方式/ })).toHaveAttribute(
-      'href',
-      '/contact',
-    );
+    await page.getByPlaceholder('输入兑换码').fill('PRIVATE-CODE');
+    await page.getByRole('button', { name: '没有兑换码？向站点求助' }).click();
+    const sent = page.waitForRequest((req) => req.url().endsWith('/api/download-feedback'));
+    await page.getByRole('button', { name: '提交求助' }).click();
+    const body = (await sent).postDataJSON();
+    expect(body).toMatchObject({ reason: '咨询兑换码获取方式', tag: mac.tag, asset: mac.asset });
+    expect(JSON.stringify(body)).not.toContain('PRIVATE-CODE');
+    await expect(page.getByText(/已通知站点/)).toBeVisible();
+    await expect(page.getByPlaceholder('输入兑换码')).toHaveValue('PRIVATE-CODE');
     await expect(page.locator('main').getByText(/GitHub 官方下载/)).toHaveCount(0);
   } finally {
     for (const id of list)
       await request.patch(base + '/' + id, { headers, data: { status: 'ARCHIVED' } });
+  }
+});
+
+test('从草稿待办直达指定版本，上传完成后复查并移除待办', async ({ page, request }) => {
+  const cookie = await adminCookieHeader(request);
+  const { projectId } = await getDemoSite(request, cookie);
+  const tag = 'pending-' + Date.now();
+  const headers = { cookie };
+  const created = await request.post(admin + '/api/releases', {
+    headers,
+    data: { project_id: projectId, tag },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  try {
+    await pageWithAdminSession(page, request);
+    await page.goto(admin + '/fleet?kind=files');
+    const link = page
+      .getByText(tag + ' 缺包或缺少可用渠道')
+      .locator('../..')
+      .getByRole('link', { name: '去补包 →' });
+    await expect(link).toHaveAttribute(
+      'href',
+      '/releases?project_id=' + projectId + '&release=' + id,
+    );
+    await link.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(tag);
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'pending-windows-x64.exe',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('pending-test'),
+    });
+    await expect(dialog).toContainText('已公开，新增');
+    const result = await request.get(admin + '/api/fleet?kind=files', { headers });
+    expect(result.ok()).toBeTruthy();
+    expect((await result.json()).list).not.toContainEqual(
+      expect.objectContaining({ release_id: id }),
+    );
+    await page.goto(admin + '/fleet?kind=files');
+    await expect(page.getByRole('button', { name: /待补包草稿/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(link).toHaveCount(0);
+  } finally {
+    await request.patch(admin + '/api/releases/' + id, { headers, data: { status: 'ARCHIVED' } });
   }
 });

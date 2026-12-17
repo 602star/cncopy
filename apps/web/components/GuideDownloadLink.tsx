@@ -16,7 +16,15 @@ function visit(slug: string): Promise<void> {
   inflight.set(slug, promise);
   return promise;
 }
-export default function GuideDownloadLink({ slug, enabled }: { slug: string; enabled: boolean }) {
+export default function GuideDownloadLink({
+  slug,
+  enabled,
+  available = true,
+}: {
+  slug: string;
+  enabled: boolean;
+  available?: boolean;
+}) {
   useEffect(() => {
     if (enabled) void visit(slug);
   }, [slug, enabled]);
@@ -25,10 +33,10 @@ export default function GuideDownloadLink({ slug, enabled }: { slug: string; ena
     : `/download?ref=${encodeURIComponent(slug)}`;
   return (
     <a
-      href={href}
+      href={available ? href : '/releases'}
       className="btn-hard inline-flex shrink-0 items-center whitespace-nowrap bg-[var(--color-primary)] px-6 py-2.5 text-sm font-semibold text-[var(--color-primary-foreground)] no-underline transition-opacity hover:opacity-90"
     >
-      立即下载 →
+      {available ? '立即下载 →' : '查看更新日志 →'}
     </a>
   );
 }

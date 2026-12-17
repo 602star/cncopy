@@ -3,16 +3,18 @@ import { Button, Card, Pagination, showToast } from '@cncopy/ui';
 import { useState, useEffect } from 'react';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 const labels = {
-  download: '无法下载',
+  download: '下载渠道异常',
+  missing: '已发布缺包',
   license: '授权到期',
   sync: '同步异常',
-  files: '缺少安装包',
+  files: '待补包草稿',
   pan: '网盘待处理',
   content: '内容待复核',
 };
 type Kind = keyof typeof labels;
 const links = {
-  download: '/sites',
+  download: '/releases',
+  missing: '/releases',
   license: '/projects',
   sync: '/sync',
   files: '/releases',
@@ -22,6 +24,7 @@ const links = {
 type Item = {
   kind: Kind;
   project_id: number;
+  release_id: number | null;
   name: string;
   domains: string;
   detail: string;
@@ -125,6 +128,7 @@ export function Work({ compact = false }: { compact?: boolean }) {
           </div>
         )}
       </div>
+      <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">每个项目的同类问题合并为一项。已发布缺包和待补包草稿分别统计。</p>
       {!compact && group && (
         <div className="my-3 flex flex-wrap items-center gap-3 text-sm">
           整组设置
@@ -154,7 +158,7 @@ export function Work({ compact = false }: { compact?: boolean }) {
           ))}
         </div>
       )}
-      <div className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
         {(Object.keys(labels) as Kind[]).map((k) => (
           <button
             key={k}
@@ -216,10 +220,10 @@ export function Work({ compact = false }: { compact?: boolean }) {
                     ? '/releases'
                     : links[w.kind]) +
                   '?project_id=' +
-                  w.project_id
+                  w.project_id + (w.release_id ? '&release=' + w.release_id : '')
                 }
               >
-                处理 →
+                {w.release_id && (w.kind === 'missing' || w.kind === 'files') ? '去补包 →' : '处理 →'}
               </a>
             </div>
           ))}

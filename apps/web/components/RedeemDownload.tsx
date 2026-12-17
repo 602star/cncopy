@@ -1,5 +1,6 @@
 'use client';
 
+import DownloadFeedback from './DownloadFeedback';
 import { BoundDownloads, FollowLink, useMember } from './MemberPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PublicFreeDirectConfig } from '@cncopy/services';
@@ -10,7 +11,10 @@ import DownloadFallback, { type TransferStatus } from './DownloadFallback';
 import TurnstileWidget from './TurnstileWidget';
 import { CheckCircleIcon } from './icons';
 
+export type DownloadSupport = { tag:string; email?:string; siteKey?:string };
 interface RedeemDownloadProps {
+  support?: DownloadSupport;
+  fileName?: string;
   hasPan?: boolean;
   hasOfficial?: boolean;
   releaseId?: number;
@@ -85,6 +89,7 @@ async function copyText(text: string): Promise<void> {
  * - 同时支持输入兑换码 → POST /api/redeem 拿 ticket → 展示直链 + 复制 + 有效期倒计时。
  */
 export default function RedeemDownload({
+  support, fileName,
   hasPan = false,
   hasOfficial = false,
   releaseId,
@@ -739,12 +744,14 @@ export default function RedeemDownload({
             <>
               {hasOfficial && <span>无需兑换码可选择本文件的 GitHub 官方下载。</span>}
               {hasPan && !freeExhaustedNext && <a className="underline" href="#pan-downloads">查看网盘渠道和版本</a>}
-              {!hasOfficial && !hasPan && (!freeEnabled || freeExhaustedNext) &&
-                <a className="underline" href="/contact">没有兑换码？联系站点了解获取方式</a>}
+              {support?.email && <a className="underline break-all" href={'mailto:' + support.email + '?subject=' + encodeURIComponent('咨询兑换码 · ' + support.tag + ' · ' + fileName)}>没有兑换码？联系 {support.email}</a>}
             </>
           )}
         </div>
       </form>
+      {!purchaseUrl && !support?.email && support && fileName && (
+        <DownloadFeedback tag={support.tag} siteKey={support.siteKey} codeAsset={{ id:assetId, name:fileName }} />
+      )}
     </div>
   );
 }

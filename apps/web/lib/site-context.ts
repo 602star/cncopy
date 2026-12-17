@@ -18,8 +18,7 @@ const PREVIEW_HEADER = 'x-cncopy-preview';
 /**
  * 预览站点解析:HMAC 校验通过且站点存在时返回站点,否则 null。
  *
- * 未带令牌、签名不合法、已过期或站点不存在均返回 null。站点解析结果另有 15s TTL
- * 缓存(见 @cncopy/site-resolver),故一处请求内多处调用不会重复查库。
+ * 未带令牌、签名不合法、已过期或站点不存在均返回 null。解析缓存最长 15 秒，其他连接提交后立即重查。
  */
 const resolvePreviewOrNull = async (): Promise<ResolvedSite | null> => {
   const h = await headers();

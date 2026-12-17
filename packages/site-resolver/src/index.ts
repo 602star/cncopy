@@ -37,12 +37,15 @@ export interface SiteResolverOptions {
   getDb: () => Db;
   /** 平台级 Host(admin/analytics),不做租户解析。传原始 hostname,内部归一化。 */
   systemHostnames?: string[];
+  /** 连接所见的外部提交版本，正负缓存都按读取开始时的版本保存。 */
+  revision?: () => number;
   ttlMs?: number;
   negativeTtlMs?: number;
   maxCacheEntries?: number;
 }
 
 interface CacheEntry {
+  revision?: number;
   expiresAt: number;
   value: SiteResolution;
 }
@@ -139,7 +142,7 @@ export function createSiteResolver(opts: SiteResolverOptions) {
   const cache = new Map<string, CacheEntry>();
 
   /** 有界缓存:超上限时先清理过期条目,仍超限则淘汰最旧(JS Map 按插入序)。 */
-  function cacheSet(key: string, value: SiteResolution, ttl: number): void {
+  function cacheSet(key: string, value: SiteResolution, ttl: number, revision?: number): void {
     const now = Date.now();
     if (cache.size >= maxCacheEntries) {
       for (const [k, v] of cache) {
@@ -150,7 +153,7 @@ export function createSiteResolver(opts: SiteResolverOptions) {
         if (oldest !== undefined) cache.delete(oldest);
       }
     }
-    cache.set(key, { expiresAt: now + ttl, value });
+    cache.set(key, { expiresAt: now + ttl, value, revision });
   }
 
   function hostSelection() {
@@ -168,8 +171,9 @@ export function createSiteResolver(opts: SiteResolverOptions) {
     if (!normalized) return { kind: 'unknown' };
     if (systemHosts.has(normalized)) return { kind: 'system' };
 
+    const revision = opts.revision?.();
     const hit = cache.get(normalized);
-    if (hit && hit.expiresAt > Date.now()) return hit.value;
+    if (hit && hit.revision === revision && hit.expiresAt > Date.now()) return hit.value;
 
     const db = getDb();
 
@@ -192,7 +196,7 @@ export function createSiteResolver(opts: SiteResolverOptions) {
       )[0];
 
     if (!matchedHost) {
-      cacheSet(normalized, { kind: 'unknown' }, negativeTtlMs);
+      cacheSet(normalized, { kind: 'unknown' }, negativeTtlMs, revision);
       return { kind: 'unknown' };
     }
 
@@ -255,7 +259,7 @@ export function createSiteResolver(opts: SiteResolverOptions) {
         value = { kind: 'unknown' };
     }
 
-    cacheSet(normalized, value, ttlMs);
+    cacheSet(normalized, value, ttlMs, revision);
     return value;
   }
 

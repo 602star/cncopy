@@ -1,4 +1,6 @@
 'use client';
+import { useDeployment } from '@/components/DeploymentContext';
+import { siteOrigin } from '@/lib/deployment';
 import {Work} from './fleet/Work';
 
 import { Card, Badge, Skeleton, Table, type Column } from '@cncopy/ui';
@@ -149,6 +151,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 export function DashboardClient() {
+  const { webOrigin } = useDeployment();
   const { data, loading, error, reload } = useApi<DashboardData>(
     () => apiGet('/api/dashboard', { toast: false }),
     [],
@@ -170,7 +173,7 @@ export function DashboardClient() {
   if (!data) return null;
 
   const { overview, site_health, todos, today, nodes, services } = data;
-  const todoCount = todos.feedback.length + todos.pending_pan + todos.outdated_pan + todos.sync_errors.length + todos.disabled_sites;
+  const hasDetails = todos.feedback.length + todos.pending_pan + todos.outdated_pan + todos.sync_errors.length + todos.disabled_sites;
   const activeSites = site_health.filter((s) => s.status === 'ACTIVE').length;
   const draftSites = site_health.filter((s) => s.status === 'DRAFT').length;
   const healthyNodes = nodes.filter((n) => n.healthy === true).length;
@@ -252,7 +255,7 @@ export function DashboardClient() {
           <StatCard label="项目总数" value={overview.projects} />
           <StatCard label="站点总数" value={overview.sites} sub={`活跃 ${activeSites} · 草稿 ${draftSites} · 禁用 ${overview.disabled_sites}`} />
           <StatCard label="Release 总数" value={overview.releases} />
-          <StatCard label="待办事项" value={todoCount} sub={todoCount === 0 ? '暂无待办' : '需处理'} />
+          <StatCard label="待处理反馈" value={todos.feedback.length} sub="按未处理反馈记录统计" />
         </div>
       </div>
 
@@ -371,12 +374,12 @@ export function DashboardClient() {
                     .map((s) => (
                       <a
                         key={s.id}
-                        href={`https://${s.domain}/search`}
+                        href={`${siteOrigin(s.domain, webOrigin)}/search`}
                         target="_blank"
                         rel="noreferrer noopener"
                         className="rounded-[var(--radius)] border border-[var(--color-border)] bg-[var(--color-card-background)] px-2.5 py-1 font-data text-xs text-[var(--color-muted-foreground)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
                       >
-                        {s.domain}/search ↗
+                        {siteOrigin(s.domain, webOrigin)}/search ↗
                       </a>
                     ))}
                 </div>
@@ -386,8 +389,8 @@ export function DashboardClient() {
         </Card>
       </div>
 
-      {todoCount > 0 && (
-        <div><SectionTitle>待办 <span className="ml-2 rounded-full bg-[var(--color-warning-soft)] px-2 py-0.5 font-data text-xs font-medium text-[var(--color-warning-soft-foreground)]">{todoCount}</span></SectionTitle>
+      {hasDetails > 0 && (
+        <div><SectionTitle>反馈与运行明细</SectionTitle>
           <div className="space-y-3">
             {todos.feedback.map(f => (
               <Card key={'feedback-' + f.id}>

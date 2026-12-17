@@ -1,4 +1,6 @@
 'use client';
+import { useDeployment } from '@/components/DeploymentContext';
+import { siteOrigin } from '@/lib/deployment';
 
 import { useState } from 'react';
 import { Badge, Button, Card, Table, Pagination, showToast, type Column } from '@cncopy/ui';
@@ -34,6 +36,7 @@ interface SeoSubmitOverview {
 }
 
 export default function SeoPanelPage() {
+  const { webOrigin } = useDeployment();
   const { data, loading, error, reload } = useApi<SeoSubmitOverview>(
     () => apiGet('/api/seo-submit', { toast: false }),
     [],
@@ -81,9 +84,9 @@ export default function SeoPanelPage() {
       header: 'SEO 入口',
       render: (s) => (
         <div className="flex flex-wrap gap-2 text-xs">
-          <a href={`https://${s.domain}/sitemap.xml`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">sitemap.xml</a>
-          <a href={`https://${s.domain}/robots.txt`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">robots.txt</a>
-          <a href={`https://${s.domain}/llms.txt`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">llms.txt</a>
+          <a href={`${siteOrigin(s.domain, webOrigin)}/sitemap.xml`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">sitemap.xml</a>
+          <a href={`${siteOrigin(s.domain, webOrigin)}/robots.txt`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">robots.txt</a>
+          <a href={`${siteOrigin(s.domain, webOrigin)}/llms.txt`} target="_blank" rel="noreferrer" className="text-[var(--color-primary)] hover:underline">llms.txt</a>
         </div>
       ),
     },

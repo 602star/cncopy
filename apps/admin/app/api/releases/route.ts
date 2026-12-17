@@ -1,3 +1,4 @@
+import { recheckRelease } from '@/lib/fleet';
 import {
   asc,
   initialPublication,
@@ -194,6 +195,7 @@ export const POST = defineApi({
       ip,
     });
 
+    await recheckRelease(db, projectId);
     return created(row);
   },
 });

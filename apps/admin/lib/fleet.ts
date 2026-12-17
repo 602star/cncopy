@@ -14,6 +14,7 @@ import {
   type Db,
 } from '@cncopy/db';
 import {
+  resolveReleaseAlert,
   preferredDownloadRelease,
   downloadMatrix,
   downloadHealth,
@@ -24,11 +25,28 @@ import { parseSiteContent } from '@cncopy/site-bundle';
 import { diagnostics } from './seo-diagnostics';
 import { writeAuditInTransaction } from './audit';
 
-export const kinds = ['download', 'license', 'sync', 'files', 'pan', 'content'] as const;
-export function refreshWork(db: Db) {
+export const kinds = ['download', 'missing', 'license', 'sync', 'files', 'pan', 'content'] as const;
+// 与默认下载页相同的版本顺序。草稿和公开版本独立定位，避免补到其他版本。
+export const workRelease = sql`case
+  when w.kind in ('download','missing') then
+    (select id from releases where project_id=w.project_id and draft=0 and status in ('ACTIVE','PRERELEASE')
+     order by prerelease,published_at desc,id desc limit 1)
+  when w.kind='files' then
+    (select id from releases where project_id=w.project_id and status='DRAFT' and awaiting_assets=1 and upstream_missing=0
+     order by published_at desc,id desc limit 1)
+  end`;
+
+export function refreshWork(db: Db, projectId?: number) {
+  return reconcileWork(db, projectId).count;
+}
+
+function reconcileWork(db: Db, projectId?: number) {
   const now = Math.floor(Date.now() / 1000);
-  const check = downloadMatrix(db);
+  const check = downloadMatrix(db, projectId);
+  const scope = projectId === undefined ? sql`` : sql`and p.id=${projectId}`;
   const gateway = gatewaySnapshot(db).some((n) => n.health === 'ready');
+  let checked = false;
+  let healthy = true;
   const found = new Map<string, { project_id: number; kind: string; detail: string }>();
   function add(project_id: number, kind: (typeof kinds)[number], detail: string) {
     const key = project_id + '/' + kind;
@@ -51,8 +69,8 @@ export function refreshWork(db: Db) {
   }>(sql`
  select p.id,p.github_repo,p.github_owner,p.last_sync_at,p.next_sync_at,p.sync_status,p.consecutive_failures,p.last_error,
  authorization_expires_at license,
- (select tag from releases r where r.project_id=p.id and r.status='DRAFT' and r.draft=0 and r.awaiting_assets=0 and r.scheduled_at is null and upstream_missing=0 order by r.published_at desc,r.id desc limit 1) review,(select tag from releases r where r.project_id=p.id and r.awaiting_assets=1 and upstream_missing=0 order by r.published_at desc,r.id desc limit 1) missing
- from projects p where p.status='ACTIVE'`)) {
+ (select tag from releases r where r.project_id=p.id and r.status='DRAFT' and r.draft=0 and r.awaiting_assets=0 and r.scheduled_at is null and upstream_missing=0 order by r.published_at desc,r.id desc limit 1) review,(select tag from releases r where r.project_id=p.id and r.status='DRAFT' and r.awaiting_assets=1 and upstream_missing=0 order by r.published_at desc,r.id desc limit 1) missing
+ from projects p where p.status='ACTIVE' ${scope}`)) {
     if (p.review) add(p.id, 'content', p.review + ' 版本待审核');
     if (p.missing) add(p.id, 'files', p.missing + ' 缺包或缺少可用渠道');
     if (p.license && p.license <= now + 30 * 86400)
@@ -79,11 +97,15 @@ export function refreshWork(db: Db) {
     review: number;
   }>(sql`select p.id,s.domain,s.status='ACTIVE' active,case when r.github=0 then 'DISABLED' else p.github_visibility end visibility,
  coalesce(r.direct,1) direct,(c.site_id is null or c.draft_revision_id is not c.published_revision_id) review
- from sites s join projects p on p.id=s.project_id left join site_rules r on r.site_id=s.id left join site_contents c on c.site_id=s.id where p.status='ACTIVE' and s.status!='DISABLED'`)) {
+ from sites s join projects p on p.id=s.project_id left join site_rules r on r.site_id=s.id left join site_contents c on c.site_id=s.id where p.status='ACTIVE' and s.status!='DISABLED' ${scope}`)) {
     if (s.review) add(s.id, 'content', s.domain + ' 内容待核对');
     if (s.active) {
       const state = check(s.id, s.visibility, gateway && !!s.direct);
-      if (!state.ok) add(s.id, 'download', s.domain + ' ' + state.detail);
+      checked = true;
+      if (!state.ok) healthy = false;
+      if (!state.ok && !(state.unpublished && found.has(s.id + '/files'))) {
+        add(s.id, state.missingFiles ? 'missing' : 'download', s.domain + ' ' + state.detail);
+      }
     }
   }
   for (const r of db.all<{
@@ -94,7 +116,7 @@ export function refreshWork(db: Db) {
  join asset_distributions d on d.project_id=p.id and d.type='PAN' and d.status in ('PENDING','READY','AUTH_REQUIRED','INVALID')
  join releases r on r.id=(select id from releases where project_id=p.id and draft=0 and status in ('ACTIVE','PRERELEASE') order by prerelease,published_at desc,id desc limit 1)
  left join pan_uploads u on u.distribution_id=d.id
- where p.status='ACTIVE' and (d.status in ('PENDING','INVALID') or d.pan_health='dead' or u.release_id is not r.id)
+ where p.status='ACTIVE' ${scope} and (d.status in ('PENDING','INVALID') or d.pan_health='dead' or u.release_id is not r.id)
  and exists(select 1 from sites s left join site_rules sr on sr.site_id=s.id where s.project_id=p.id and s.status<>'DISABLED' and coalesce(sr.pan,1)=1)
  and not exists(select 1 from project_policy pol where pol.project_id=p.id and d.provider not in (select value from json_each(pol.providers)))`))
     add(r.id, 'pan', r.provider + ' · ' + r.tag);
@@ -107,11 +129,20 @@ export function refreshWork(db: Db) {
  on conflict(project_id,kind) do update set detail=excluded.detail,opened=case when resolved is null then opened else excluded.opened end,
  owner=case when resolved is null then owner end,resolved=null where resolved is not null or detail<>excluded.detail`);
       tx.run(sql`with current as materialized (select value->>'project_id' pid,value->>'kind' kind from json_each(${payload}))
- update work_items set resolved=${now} where resolved is null and (project_id,kind) not in (select pid,kind from current)`);
+ update work_items set resolved=${now} where resolved is null ${projectId === undefined ? sql`` : sql`and project_id=${projectId}`} and (project_id,kind) not in (select pid,kind from current)`);
     },
     { behavior: 'immediate' },
   );
-  return found.size;
+  return { count: found.size, recovered: checked && healthy };
+}
+
+// 仅复查发生变更的项目，失败时保留已成功的文件写入，下一轮巡检重试。
+export async function recheckRelease(db: Db, projectId: number) {
+  try {
+    if (reconcileWork(db, projectId).recovered) await resolveReleaseAlert(db, projectId);
+  } catch (error) {
+    console.error('发布后复查失败', projectId, error);
+  }
 }
 
 export function preflight(db: Db, id: number) {

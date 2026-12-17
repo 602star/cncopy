@@ -17,7 +17,9 @@ import {
   releases,
   searchReleasesByFts,
 } from '@cncopy/db';
-import { ReleaseStatus } from '@cncopy/shared';
+import { fileChannel } from '@/lib/releases';
+import { downloadRules } from '@/lib/site-rules';
+import { isDownloadableAsset, ReleaseStatus } from '@cncopy/shared';
 import { getPool } from '@/lib/db';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { loadSiteContent } from '@/lib/site-content';
@@ -96,6 +98,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 
     // 结果缓存（60s TTL）：连续/热门查询直接命中，跳过 FTS/LIKE/内容文件读取。
     const db = createDb(getPool());
+    const rules = downloadRules(site.id);
     const version = db
       .select({
         key: sql<
@@ -108,7 +111,8 @@ export async function GET(request: Request): Promise<NextResponse> {
     const visibility = createHash('sha256')
       .update(version ?? '')
       .digest('hex');
-    const cacheKey = `${site.id}:${visibility}:${contentState(db, site.id)?.published_revision_id ?? 0}:${q.toLowerCase()}`;
+    const revision = getPool().pragma('data_version', {simple: true});
+    const cacheKey = `${site.id}:${revision}:${visibility}:${contentState(db, site.id)?.published_revision_id ?? 0}:${q.toLowerCase()}`;
     const respond = (data: SearchResponse) => {
       const res = NextResponse.json(data, { headers: NOINDEX });
       trackSearch(request,res,site.id,q,data.results.length>0||(request.headers.has('x-directory-match')&&directoryPage(createDb(getPool()),site.domain,{q}).total>0));
@@ -204,7 +208,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       hits.push({
         type: 'release',
         title: r.name ?? r.tag,
-        snippet: (r.body ?? '').slice(0, 120),
+        snippet: (r.body ?? '').slice(0, 480).replace(/^\s*(?:#{1,6}|[-*+>])\s+/gm, '').replace(/[*_`]{1,3}/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
         href: `/releases/${encodeURIComponent(r.tag)}`,
       });
     }
@@ -224,6 +228,8 @@ export async function GET(request: Request): Promise<NextResponse> {
           eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, site.projectId),
           eq(releases.draft, false),
           inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
+          sql`${releases.issue_note} is null and ${releaseAssets.size}>0`,
+          fileChannel({ direct: rules.direct, github: rules.github && site.githubVisibility !== 'DISABLED' }),
           like(releaseAssets.name, pattern),
         ),
       )
@@ -231,6 +237,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       .limit(MAX_RESULTS);
 
     for (const a of assetRows) {
+      if (!isDownloadableAsset(a.name)) continue;
       hits.push({
         type: 'asset',
         title: a.name,

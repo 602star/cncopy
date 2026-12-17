@@ -78,10 +78,13 @@ function localGatewayPort(): string {
 export function resolveDownloadOrigin(
   site: ResolvedSite,
   host: string | null | undefined,
+  protocol?: string | null,
 ): string {
   if (isLocalHost(host)) {
     const hostname = hostnameOf(host) || 'localhost';
-    return `http://${hostname}:${localGatewayPort()}`;
+    const port = localGatewayPort();
+    const samePort = host?.endsWith(':' + port);
+    return `${samePort && protocol === 'https' ? 'https' : 'http'}://${hostname}:${port}`;
   }
   const domain = site.downloadDomain ?? site.domain;
   return `https://${domain}`;

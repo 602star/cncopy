@@ -1,18 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useDeployment } from '@/components/DeploymentContext';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { NAV_GROUPS } from './_nav';
-
-/** 依据 hostname 粗略判断运行环境(仅作界面提示)。 */
-function detectEnv(): string {
-  if (typeof window === 'undefined') return '生产';
-  const h = window.location.hostname;
-  if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return '本地';
-  if (h.endsWith('.local') || h.includes('.test') || h.includes('staging')) return '预发';
-  return '生产';
-}
 
 export function AdminSidebar({
   collapsed,
@@ -22,11 +13,7 @@ export function AdminSidebar({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  // 首屏固定为服务端一致的值，挂载后再根据 hostname 更新，避免水合不匹配。
-  const [env, setEnv] = useState('生产');
-  useEffect(() => {
-    setEnv(detectEnv());
-  }, []);
+  const { label: env } = useDeployment();
 
   const isActive = (href: string) => {
     if (href === '/') return pathname === '/';
@@ -36,7 +23,7 @@ export function AdminSidebar({
   const envBadgeClass =
     env === '生产'
       ? 'bg-[var(--color-danger-soft)] text-[var(--color-danger-soft-foreground)]'
-      : env === '预发'
+      : env === '预发' || env === '测试' || env === '内网'
         ? 'bg-[var(--color-warning-soft)] text-[var(--color-warning-soft-foreground)]'
         : 'bg-[var(--color-success-soft)] text-[var(--color-success-soft-foreground)]';
 

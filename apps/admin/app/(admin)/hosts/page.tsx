@@ -66,6 +66,21 @@ export default function HostsPage() {
     initialSort: { key: 'id', dir: 'asc' },
   }, projectOf);
 
+  const [binding, setBinding] = useState('');
+  async function verifyBinding(saved: Host) {
+    try {
+      const current = await apiGet<Host>('/api/hosts/' + saved.id, { toast:false });
+      const matches = current.site_id === saved.site_id && current.hostname === saved.hostname &&
+        current.enabled === saved.enabled && current.host_type === saved.host_type && current.is_canonical === saved.is_canonical;
+      setBinding(matches
+        ? '已复核平台绑定 · ' + current.hostname + ' → ' + siteName(current.site_id) + ' · ' +
+          (current.enabled ? '已启用' : '已停用') + '。前台下次解析即生效，外部 DNS 和证书需单独核对。'
+        : '绑定已被其他操作修改，请刷新核对。');
+    } catch {
+      setBinding('绑定已保存，未能复核，请刷新列表核对。');
+    }
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError('');
@@ -77,13 +92,14 @@ export default function HostsPage() {
     if (Object.keys(errs).length > 0) return;
     setSaving(true);
     try {
-      await apiPost('/api/hosts', {
+      const saved = await apiPost<Host>('/api/hosts', {
         site_id: Number(form.site_id),
         hostname: form.hostname,
         host_type: form.host_type,
         is_canonical: form.is_canonical,
         enabled: form.enabled,
       });
+      await verifyBinding(saved);
       showToast('域名已添加', 'success');
       setShowCreate(false);
       setForm({ site_id: '', hostname: '', host_type: 'PRIMARY', is_canonical: true, enabled: true });
@@ -120,13 +136,14 @@ export default function HostsPage() {
     if (Object.keys(errs).length > 0) return;
     setSaving(true);
     try {
-      await apiPatch(`/api/hosts/${editing.id}`, {
+      const saved = await apiPatch<Host>(`/api/hosts/${editing.id}`, {
         site_id: Number(editForm.site_id),
         hostname: editForm.hostname,
         host_type: editForm.host_type,
         is_canonical: editForm.is_canonical,
         enabled: editForm.enabled,
       });
+      await verifyBinding(saved);
       showToast('域名已更新', 'success');
       setEditing(null);
       setEditForm(null);
@@ -143,6 +160,7 @@ export default function HostsPage() {
     setDeleting(true);
     try {
       await apiDelete(`/api/hosts/${deleteTarget.id}`);
+      setBinding(deleteTarget.hostname + ' 的绑定已删除。');
       showToast('域名已删除', 'success');
       setDeleteTarget(null);
       void reload();
@@ -190,6 +208,7 @@ export default function HostsPage() {
         }
       />
 
+      {binding && <p role="status" className="my-3 break-words text-sm">{binding}</p>}
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title="添加域名" footer={<><Button variant="ghost" onClick={() => setShowCreate(false)}>取消</Button><Button loading={saving} onClick={create}>创建</Button></>}>
         <form onSubmit={create} className="space-y-4">
           <ResourceSelect kind="站点" placeholder="选择站点" label="站点" value={form.site_id} error={errors.site_id} onChange={(value) => setForm({ ...form, site_id: value })} options={directory.options} required />

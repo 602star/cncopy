@@ -1,3 +1,6 @@
+import { createDb } from '@cncopy/db';
+import { getPool } from '@/lib/db';
+import { downloadEntries } from '@/lib/download-entry';
 import RelatedSoftware from '@/components/RelatedSoftware';
 import GuideDownloadLink from '@/components/GuideDownloadLink';
 import type { Metadata } from 'next';
@@ -44,6 +47,7 @@ export default async function GuidePage({
   const article = content.articles.find((a) => a.slug === slug);
   if (!article) notFound();
 
+  const entry = downloadEntries(createDb(getPool()), [site.id]).get(site.id);
   const canonical = `https://${site.domain}`;
   const url = `${canonical}/guides/${encodeURIComponent(slug)}`;
   const breadcrumb: BreadcrumbItem[] = [
@@ -80,13 +84,13 @@ export default async function GuidePage({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-display text-xl font-bold text-[var(--color-foreground)]">
-              准备好开始使用了吗？
+              {entry ? '准备好开始使用了吗？' : '安装包待发布'}
             </h2>
             <p className="mt-1.5 text-sm text-[var(--color-muted-foreground)]">
-              前往下载页面，选择适合你的平台与架构版本。
+              {entry ? '前往下载页面查看可用渠道。' : '可以先了解版本变化。'}
             </p>
           </div>
-          <GuideDownloadLink slug={slug} enabled={!(await isPreviewRequest())} />
+          <GuideDownloadLink slug={slug} enabled={!(await isPreviewRequest())} available={!!entry} />
         </div>
       </section>
 

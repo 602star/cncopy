@@ -45,12 +45,13 @@ export async function updateAlerts(
   events: AlertEvent[],
   now = new Date(),
   send = notifyAll,
+  snapshot = source === 'platform',
 ) {
   const incoming = new Map(events.map((e) => [source + ':' + e.key, e]));
   const pending = new Map<string, AlertEvent>();
   const result: NotifyResult = { delivered: [], skipped: [], failed: [] };
   db.transaction((tx) => {
-    if (source === 'platform') {
+    if (snapshot && source === 'platform') {
       tx.delete(states)
         .where(
           and(
@@ -70,7 +71,7 @@ export async function updateAlerts(
       .from(states)
       .where(
         or(
-          source === 'platform'
+          snapshot && source === 'platform'
             ? and(like(states.fingerprint, 'platform:%'), eq(states.status, 'firing'))
             : undefined,
           inArray(states.fingerprint, [...incoming.keys()]),
@@ -78,7 +79,7 @@ export async function updateAlerts(
       )
       .all();
     const previous = new Map(known.map((row) => [row.fingerprint, row]));
-    if (source === 'platform') {
+    if (snapshot && source === 'platform') {
       for (const row of known) {
         if (!incoming.has(row.fingerprint))
           incoming.set(row.fingerprint, {
@@ -157,6 +158,18 @@ export async function updateAlerts(
     }
   }
   return result;
+}
+
+// 就地复查仅解除该项目的下载告警，保留原有的恢复通知逻辑。
+export async function resolveReleaseAlert(db: Db, projectId: number) {
+  const key = 'release:' + projectId;
+  const row = db.select().from(states)
+    .where(and(eq(states.fingerprint, 'platform:' + key), eq(states.status, 'firing'))).get();
+  if (!row) return;
+  await updateAlerts(db, 'platform', [{
+    key, summary: row.summary, message: row.summary, resolved: true,
+    severity: row.severity === 'critical' ? 'critical' : 'warning',
+  }], new Date(), notifyAll, false);
 }
 
 export function readAlertCenter(db: Db) {

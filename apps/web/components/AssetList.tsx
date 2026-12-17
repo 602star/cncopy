@@ -1,5 +1,7 @@
 'use client';
 
+import type { DownloadSupport } from './RedeemDownload';
+
 import { FollowLink } from './MemberPanel';
 import { useState } from 'react';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
@@ -212,6 +214,7 @@ function OfficialLink({
 
 export default function AssetList({
   assets,
+  support,
   hasPan=false,
   directEnabled=true,
   githubVisibility,
@@ -221,6 +224,7 @@ export default function AssetList({
   sourceRef,
 }: {
   assets: AssetRow[];
+  support?: DownloadSupport;
   hasPan?: boolean;
   directEnabled?:boolean;
   githubVisibility: ProjectVisibility;
@@ -239,7 +243,7 @@ export default function AssetList({
     return (
       <EmptyState
         title="暂无下载文件"
-        description="该版本暂未提供安装包，请查看其他版本。"
+        description="该版本暂未提供安装包。"
       />
     );
   }
@@ -309,7 +313,7 @@ export default function AssetList({
                 {!directEnabled && !(showOfficial && hasGithub) &&
                   (hasPan ? <a className="underline" href="#pan-downloads">查看网盘渠道</a>
                     : <a className="underline" href="/contact">暂无下载渠道，联系站点</a>)}
-                {directEnabled&&<RedeemDownload
+                {directEnabled&&<RedeemDownload support={support} fileName={asset.name}
                   hasPan={hasPan}
                   hasOfficial={showOfficial && !!hasGithub}
                   releaseId={asset.release_id}

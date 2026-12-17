@@ -27,6 +27,7 @@ export async function GET(): Promise<NextResponse> {
         mode: 'single-instance',
         rate_limit: 'in-memory',
         site_cache_ttl_seconds: 15,
+        site_cache_invalidation: 'sqlite-data-version',
       },
     },
     { status: dbUp ? 200 : 503 },

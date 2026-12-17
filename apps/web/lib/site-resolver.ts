@@ -12,6 +12,8 @@ import { getPool } from './db';
 
 export const { resolveSiteByHost, resolveSiteById, getCacheSize } = createSiteResolver({
   getDb: () => createDb(getPool()),
+  // 同一长连接的 data_version 在其他连接提交后变化，覆盖后台改绑、禁用、导入及旧域名的负缓存。
+  revision: () => getPool().pragma('data_version', { simple: true }) as number,
   systemHostnames: systemHostnames(),
 });
 

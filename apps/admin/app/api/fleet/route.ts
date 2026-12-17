@@ -12,7 +12,7 @@ import {
 import { enqueue } from '@cncopy/github-sync';
 import { defineApi, ok, err } from '@/lib/api';
 import { writeAuditInTransaction } from '@/lib/audit';
-import { refreshWork, rollout, kinds } from '@/lib/fleet';
+import { refreshWork, rollout, kinds, workRelease } from '@/lib/fleet';
 
 export const GET = defineApi({
   handler: ({ db, request }) => {
@@ -25,7 +25,7 @@ export const GET = defineApi({
  where w.resolved is null and (${group}='' or p.group_name=${group})`;
     const counts = db.all(sql`select w.kind,count(*) n ${where} group by w.kind`);
     const list =
-      db.all(sql`select w.*,p.key,p.name,p.group_name,t.tier,(select group_concat(domain,', ') from sites where project_id=p.id and status!='DISABLED') domains
+      db.all(sql`select w.*,${workRelease} release_id,p.key,p.name,p.group_name,t.tier,(select group_concat(domain,', ') from sites where project_id=p.id and status!='DISABLED') domains
  ${where} and (${kind}='' or w.kind=${kind}) order by case t.tier when 'priority' then 0 when 'low' then 2 else 1 end,w.opened,w.project_id,w.kind limit ${size} offset ${(page - 1) * size}`);
     const groups = db.all(
       sql`select group_name name,count(*) n from projects where group_name is not null group by group_name order by group_name`,

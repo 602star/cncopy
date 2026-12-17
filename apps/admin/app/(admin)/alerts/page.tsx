@@ -9,6 +9,7 @@ import { ErrorState } from '../_components/ErrorState';
 
 type Item = {
   fingerprint: string;
+  href?: string;
   source: 'platform' | 'monitor';
   summary: string;
   detail: string;
@@ -152,7 +153,7 @@ export default function AlertsPage() {
                       <h2 className="min-w-0 break-all text-sm font-semibold">{a.summary}</h2>
                       <Link
                         className="ml-auto text-xs text-[var(--color-primary)] hover:underline"
-                        href={destination(a.fingerprint)}
+                        href={a.href ?? destination(a.fingerprint)}
                       >
                         查看详情 →
                       </Link>

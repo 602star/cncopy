@@ -59,10 +59,11 @@ interface AssetRow {
 interface ReleaseDetail {
   release: { id: number; project_id: number; tag: string; name: string | null; body: string | null; status: string; awaiting_assets: boolean; scheduled_at:string|null;issue_note:string|null;upstream_missing:boolean;source: string };
   assets: AssetRow[];
+  issues: {kind:string; detail:string}[];
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  ACTIVE: '正常',
+  ACTIVE: '已公开',
   PRERELEASE: '预发布',
   DRAFT: '待审 / 定时 / 待补包',
   SUSPECTED_REMOVED: '疑似移除',
@@ -175,7 +176,7 @@ export default function ReleasesPage() {
     try {
       setDetail(await apiGet<ReleaseDetail>(`/api/releases/${r.id}`, { toast: false }));
     } catch {
-      // 错误已 toast。
+      showToast('无法打开版本，请刷新发布列表后重试', 'error');
     } finally {
       setDetailLoading(false);
     }
@@ -291,7 +292,7 @@ export default function ReleasesPage() {
     { key: 'project_name', header: '项目', sortable: true, render: (r) => <div>{r.project_name}<ProjectLabels project={byProject.get(r.project_id)} /></div> },
     { key: 'source', header: '来源', render: (r) => <Badge variant={sourceVariant(r.source)}>{SOURCE_LABEL[r.source] ?? r.source}</Badge> },
     { key: 'published_at', header: '发布时间', sortable: true, render: (r) => <span className="text-xs text-[var(--color-muted-foreground)]">{r.published_at ? new Date(r.published_at).toLocaleDateString('zh-CN') : '—'}</span> },
-    { key: 'status', header: '状态', sortable: true, render: (r) => <div className="space-y-1"><Badge variant={statusVariant(r.status)}>{r.status==='DRAFT'?(r.awaiting_assets?'待补包':r.scheduled_at?'定时发布':'待审核'):STATUS_LABEL[r.status] ?? r.status}</Badge>{r.scheduled_at&&<p className="text-xs">{new Date(r.scheduled_at).toLocaleString()}</p>}{r.issue_note&&<Badge variant="warning">有问题公告</Badge>}</div> },
+    { key: 'status', header: '状态', sortable: true, render: (r) => <div className="space-y-1"><Badge variant={statusVariant(r.status)}>{r.status==='DRAFT'?(r.awaiting_assets?'待补包':r.scheduled_at?'定时发布':'待审核'):STATUS_LABEL[r.status] ?? r.status}</Badge>{!r.asset_count && ['ACTIVE','PRERELEASE'].includes(r.status) && <Badge variant="warning">缺少安装包</Badge>}{r.scheduled_at&&<p className="text-xs">{new Date(r.scheduled_at).toLocaleString()}</p>}{r.issue_note&&<Badge variant="warning">有问题公告</Badge>}</div> },
     { key: 'asset_count', header: '资产数', render: (r) => <span className="text-[var(--color-muted-foreground)]">{r.asset_count}</span> },
     {
       key: 'actions',
@@ -333,7 +334,7 @@ export default function ReleasesPage() {
           options={[
             { value: '', label: '全部状态' },
             {value:'DRAFT',label:'待审 / 定时 / 待补包'},
-            { value: 'ACTIVE', label: '正常' },
+            { value: 'ACTIVE', label: '已公开' },
             { value: 'PRERELEASE', label: '预发布' },
             { value: 'ARCHIVED', label: '已归档' },
             { value: 'REMOVED', label: '已移除' },
@@ -442,9 +443,18 @@ export default function ReleasesPage() {
                   {' · 已有 '}{detail.assets.length} 个文件 · 支持多选上传</p>
                 <p>项目下启用的站点 · {affected?.sites.filter(s => s.project_id === detail.release.project_id && s.status === 'ACTIVE').map(s => s.domain).join('、') || '暂无'}</p>
                 <ul aria-live="polite" className="max-h-32 overflow-auto text-xs">{uploads.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                {!uploading && uploads.length > 0 && (
+                  <div role="status" className="break-words text-xs">
+                    {detail.issues.length ? '项目仍有下载待办 · ' + detail.issues.map(i=>i.detail).join('；') : '当前项目无未解决的下载待办'}
+                    {' · '}<a className="underline" href="/fleet">返回运营待办</a>
+                  </div>
+                )}
                 {!uploading && ['ACTIVE','PRERELEASE'].includes(detail.release.status) &&
                   <a className="underline" href={'/pan?project_id=' + detail.release.project_id}>核对网盘文件与版本 →</a>}
               </div>
+            )}
+            {!detail.assets.length && ['ACTIVE','PRERELEASE'].includes(detail.release.status) && (
+              <p role="status" className="mb-3 text-sm">缺少安装包 · {detail.release.source === 'MANUAL' ? '请上传对应平台的文件，系统会自动复查下载渠道。' : <a className="underline" href={'/sync?project_id='+detail.release.project_id}>前往同步检查上游文件 →</a>}</p>
             )}
             <fieldset disabled={uploading}>
             <PublicationControls row={detail.release} key={detail.release.id+':'+detail.release.issue_note} refresh={async()=>{await refreshDetail(detail.release.id);await reload()}}/>

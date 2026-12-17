@@ -1,5 +1,7 @@
 'use client';
 
+import type { DownloadSupport } from './RedeemDownload';
+
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { classifyAsset, isPortableAsset } from '@cncopy/shared/asset-classifier';
@@ -22,6 +24,7 @@ interface DownloadClientProps {
   assets: AssetRow[];
   initialPlatform?: string;
   initialArch?: string;
+  support?: DownloadSupport;
   hasPan?: boolean;
   directEnabled?:boolean;
   githubVisibility: ProjectVisibility;
@@ -86,6 +89,7 @@ export default function DownloadClient({
   assets,
   initialPlatform,
   initialArch,
+  support,
   hasPan=false,
   directEnabled=true,
   githubVisibility,
@@ -402,7 +406,7 @@ export default function DownloadClient({
                 已优先为你挑出最易安装的原生安装包
               </span>
             </div>
-            <AssetList
+            <AssetList support={support}
               assets={[recommended]}
               hasPan={hasPan} directEnabled={directEnabled} githubVisibility={githubVisibility}
               downloadOrigin={downloadOrigin}
@@ -427,7 +431,7 @@ export default function DownloadClient({
               </button>
               {showOtherAssets ? (
                 <div className="border-t border-[var(--color-border)] p-4">
-                  <AssetList
+                  <AssetList support={support}
                     assets={others}
                     hasPan={hasPan} directEnabled={directEnabled} githubVisibility={githubVisibility}
                     downloadOrigin={downloadOrigin}
@@ -441,7 +445,7 @@ export default function DownloadClient({
           ) : null}
         </div>
       ) : filtered.length === 0 && assets.length > 0 ? null : (
-        <AssetList
+        <AssetList support={support}
           assets={filtered}
           hasPan={hasPan} directEnabled={directEnabled} githubVisibility={githubVisibility}
           downloadOrigin={downloadOrigin}

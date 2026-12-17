@@ -1,6 +1,8 @@
 import { cache } from 'react';
+import { attachDistributions } from './distributions';
 import {
   assetDistributions,
+  sql,
   and,
   asc,
   createDb,
@@ -128,6 +130,13 @@ export const getPublicReleaseByTag = cache(
   },
 );
 
+export function fileChannel(rules: Rules) {
+  return sql`exists (select 1 from ${assetDistributions} d
+    where d.asset_id=${releaseAssets.id} and d.status in ('READY','AUTH_REQUIRED')
+      and ((${Number(rules.direct)}=1 and d.type in ('GITHUB','UPLOAD'))
+        or (${Number(rules.github)}=1 and d.type='GITHUB')))`;
+}
+
 // 只在旧链接失效或筛选没有命中时查询，避免向浏览器传送其他版本的文件列表。
 export function matchingStableTag(
   projectId: number,
@@ -141,17 +150,13 @@ export function matchingStableTag(
     .select({ tag: releases.tag, name: releaseAssets.name, size: releaseAssets.size })
     .from(releases)
     .innerJoin(releaseAssets, eq(releaseAssets.release_id, releases.id))
-    .innerJoin(assetDistributions, eq(assetDistributions.asset_id, releaseAssets.id))
     .where(
       and(
         visibleReleases(projectId),
         eq(releases.prerelease, false),
         eq(releaseAssets.project_id, projectId),
         eq(releaseAssets.withdrawn, false),
-        inArray(assetDistributions.status, ['READY', 'AUTH_REQUIRED']),
-        rules.direct
-          ? inArray(assetDistributions.type, ['GITHUB', 'UPLOAD'])
-          : eq(assetDistributions.type, 'GITHUB'),
+        fileChannel(rules),
         isNull(releases.issue_note),
       ),
     )
@@ -171,36 +176,41 @@ export function matchingStableTag(
   return null;
 }
 
-export async function chooseDownload(projectId: number, rows: ReleaseListItem[], tag?: string) {
+type Rules = { direct: boolean; github: boolean };
+export async function availableFiles(projectId: number, releaseId: number, rules: Rules) {
+  const files = await attachDistributions(await listReleaseDownloads(projectId, releaseId));
+  return files.filter(
+    (file) =>
+      file.size > 0 &&
+      isDownloadableAsset(file.name) &&
+      file.distributions.some(
+        (d) =>
+          ['READY', 'AUTH_REQUIRED'].includes(d.status) &&
+          ((d.type === 'GITHUB' && (rules.github || rules.direct)) ||
+            (d.type === 'UPLOAD' && rules.direct)),
+      ),
+  );
+}
+
+export async function chooseDownload(
+  projectId: number,
+  rows: ReleaseListItem[],
+  tag?: string,
+  rules: Rules = { direct: true, github: true },
+) {
   const preferred = rows.find((r) => !r.prerelease) ?? rows[0];
   const explicit = rows.find((r) => r.tag === tag);
   if (tag && !explicit) return { unavailable: true, selected: undefined, files: [] };
   const requested = explicit ?? preferred;
-  const files = requested ? await listReleaseDownloads(projectId, requested.id) : [];
-  const missing = !files.some((a) => a.size > 0 && isDownloadableAsset(a.name));
+  const files = requested ? await availableFiles(projectId, requested.id, rules) : [];
+  const missing = !files.length;
   if (!requested || (!missing && !requested.issueNote)) return { selected: requested, files };
-  const packages = await createDb(getPool())
-    .select({ id: releaseAssets.release_id, name: releaseAssets.name, size: releaseAssets.size })
-    .from(releaseAssets)
-    .innerJoin(releases, eq(releases.id, releaseAssets.release_id))
-    .where(
-      and(
-        visibleReleases(projectId),
-        eq(releaseAssets.withdrawn, false),
-        eq(releaseAssets.project_id, projectId),
-        eq(releases.prerelease, false),
-      ),
-    );
-  const usable = new Set(
-    packages.filter((a) => a.size > 0 && isDownloadableAsset(a.name)).map((a) => a.id),
-  );
-  const alternative = rows.find(
-    (r) => !r.prerelease && !r.issueNote && r.id !== requested.id && usable.has(r.id),
-  );
+  const replacement = matchingStableTag(projectId, rules, 'all', 'all', requested.tag);
+  const alternative = rows.find((r) => r.tag === replacement);
   const fallback = missing && !explicit && !requested.issueNote && alternative;
   return {
     selected: fallback || requested,
-    files: fallback ? await listReleaseDownloads(projectId, fallback.id) : files,
+    files: fallback ? await availableFiles(projectId, fallback.id, rules) : files,
     missing,
     requested,
     alternative,

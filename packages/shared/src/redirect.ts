@@ -38,6 +38,15 @@ export function isSafeHttpUrl(value: string | null | undefined): boolean {
   return true;
 }
 
+/** 无效配置必须回落到站内求助，避免空白链接或邮件参数注入。 */
+export function redeemContact(purchase?: string, address?: string) {
+  const email = address?.trim();
+  return {
+    purchaseUrl: isSafeHttpUrl(purchase) ? purchase?.trim() : undefined,
+    email: email && /^[^\s@?#&%<>]+@[^\s@?#&%<>]+\.[^\s@?#&%<>]+$/.test(email) ? email : undefined,
+  };
+}
+
 /** GitHub 官方渠道重定向输入(资产直链 + GITHUB Distribution url)。 */
 export interface GithubRedirectInput {
   /** release_assets.browser_download_url。 */

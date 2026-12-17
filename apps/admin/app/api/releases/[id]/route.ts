@@ -1,8 +1,10 @@
+import { recheckRelease } from '@/lib/fleet';
 import { statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import path from 'node:path';
 import {
   panUploads,
+  workItems, isNull, inArray,
   releaseReady,
   reconcilePublication,
   and,
@@ -41,7 +43,10 @@ export const GET = defineIdApi({
       .where(and(eq(releaseAssets.release_id, id), eq(releaseAssets.withdrawn, false)))
       .orderBy(asc(releaseAssets.name));
 
-    return ok({ release, assets });
+    const issues = db.select({kind:workItems.kind, detail:workItems.detail}).from(workItems)
+      .where(and(eq(workItems.project_id, release.project_id), isNull(workItems.resolved),
+        inArray(workItems.kind, ['download','missing','files']))).all();
+    return ok({ release, assets, issues });
   },
 });
 
@@ -57,8 +62,8 @@ export const PATCH = defineIdApi({
       .strict(),
     z.object({ issue_note: z.string().trim().max(500) }).strict(),
   ]),
-  handler: ({ db, ip }, id, body) =>
-    db.transaction(
+  handler: async ({ db, ip }, id, body) => {
+    const response = db.transaction(
       (tx) => {
         const row = tx.select().from(releases).where(eq(releases.id, id)).get();
         if (!row) return notFound();
@@ -110,7 +115,13 @@ export const PATCH = defineIdApi({
         return ok(after);
       },
       { behavior: 'immediate' },
-    ),
+    );
+    if (response.kind === 'ok') {
+      const release = db.select({project:releases.project_id}).from(releases).where(eq(releases.id, id)).get();
+      if (release) await recheckRelease(db, release.project);
+    }
+    return response;
+  },
 });
 
 /**
@@ -289,6 +300,7 @@ export const POST = defineIdApi({
         .remove(result.previous)
         .catch(() => console.warn('旧上传文件清理失败', { release: id }));
     }
+    if (result.stored) await recheckRelease(db, release.project_id);
     return result.response;
   },
 });

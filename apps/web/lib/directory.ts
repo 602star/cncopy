@@ -1,4 +1,5 @@
 import { eq, settings, SETTINGS_KEYS, sql, type Db } from '@cncopy/db';
+import { downloadEntries, releaseInfo } from './download-entry';
 import { formatDate } from './format';
 import { getSearchCache, setSearchCache } from './search-cache';
 
@@ -64,7 +65,7 @@ export function directoryPage(
     }
   }
   const entries = db.all<
-    Entry & { total: number }
+    Entry & { id: number; total: number }
   >(sql`with hits as (select value->>'id' id,value->>'n' n from json_each(${popularity})),
  allowed as (select s.id,coalesce(nullif(s.name_zh,''),p.name) name,p.name project,p.tags,p.group_name category,s.domain,
  (select id from releases where project_id=p.id and draft=0 and prerelease=0 and status='ACTIVE' order by published_at desc,id desc limit 1) rid ${source}),
@@ -75,8 +76,9 @@ export function directoryPage(
   const categories = db.all<{ category: string | null; n: number }>(
     sql`select p.group_name category,count(*) n ${source} group by p.group_name`,
   );
+  const actions = downloadEntries(db,entries.map(r=>r.id));
   return {
-    entries: entries.map((r) => mapped(r, domain)),
+    entries: entries.map((r) => ({...mapped(r,domain), action: actions.get(r.id) ?? releaseInfo(r.tag)})),
     total: entries[0]?.total ?? 0,
     size,
     groups: categories.flatMap((r) => (r.category ? [r.category] : [])),

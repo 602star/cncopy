@@ -1,8 +1,10 @@
+import { redeemContact } from '@cncopy/shared/redirect';
 import type { Metadata } from 'next';
 import SiteShell from '@/components/SiteShell';
 import PageHeader from '@/components/PageHeader';
 import StandardPageBody from '@/components/StandardPageBody';
 import { buildSiteMetadata } from '@/lib/metadata';
+import Link from 'next/link';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
 import { type BreadcrumbItem } from '@/lib/structured-data';
@@ -18,6 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ContactPage() {
   const site = await requirePrimarySite();
   const content = (await loadSiteContent({ id: site.id, slug: site.slug })).contact;
+  const { email } = redeemContact(undefined, content.email);
   const canonical = `https://${site.domain}`;
   const breadcrumb: BreadcrumbItem[] = [
     { name: '首页', url: canonical },
@@ -30,15 +33,18 @@ export default async function ContactPage() {
       {content.intro ? (
         <p className="mb-4 text-[var(--color-muted-foreground)]">{content.intro}</p>
       ) : null}
-      {content.email ? (
+      {email ? (
         <p className="mb-4 text-[var(--color-foreground)]">
           邮箱:{' '}
-          <a href={`mailto:${content.email}`} className="text-[var(--color-primary)] hover:underline">
-            {content.email}
+          <a href={`mailto:${email}`} className="text-[var(--color-primary)] hover:underline">
+            {email}
           </a>
         </p>
       ) : null}
       <StandardPageBody body={content.note} />
+      <Link className="mt-4 inline-block underline" href="/download">
+        返回下载页，选择文件或提交反馈 →
+      </Link>
     </SiteShell>
   );
 }

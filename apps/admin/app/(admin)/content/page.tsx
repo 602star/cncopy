@@ -1,4 +1,7 @@
 'use client';
+import { redeemContact } from '@cncopy/shared/redirect';
+import { useDeployment } from '@/components/DeploymentContext';
+import { previewOrigin } from '@/lib/deployment';
 
 import { ResourceSelect } from '@/components/ResourceSelect';
 import { useSiteDirectory } from '@/lib/use-site-directory';
@@ -84,6 +87,7 @@ function contentForDiff(value: unknown): Record<string, unknown> | null {
 }
 
 export default function ContentPage() {
+  const { webOrigin } = useDeployment();
   const directory = useSiteDirectory();
   const sites = directory.options;
   const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
@@ -170,8 +174,7 @@ export default function ContentPage() {
         { siteId: selectedSiteId, revisionId: editor.draftRevisionId },
         { toast: false },
       );
-      const port = process.env.NEXT_PUBLIC_WEB_PORT || '3000';
-      const origin = `${window.location.protocol}//${window.location.hostname}:${port}`;
+      const origin = previewOrigin(webOrigin);
       window.open(`${origin}/?preview=${encodeURIComponent(data.token)}`, '_blank', 'noopener');
     } catch {
       showToast('生成预览链接失败', 'error');
@@ -347,6 +350,9 @@ export default function ContentPage() {
       <Modal open={publishOpen} onClose={() => setPublishOpen(false)} title="发布草稿" size="lg"
         description="以下修改将对所有访客生效。"
         footer={<Button loading={saving} onClick={() => void perform('publish')}>确认发布</Button>}>
+        {!Object.values(redeemContact(editor?.content.download.purchaseUrl, editor?.content.contact.email)).some(Boolean) && (
+          <p role="status" className="mb-3 text-sm">尚未设置有效的购买链接或联系邮箱。需要兑换码时，用户可在文件下提交求助，请在“反馈与运营”跟进。</p>
+        )}
         <DiffView before={contentForDiff(editor?.published)} after={contentForDiff(editor?.content)} />
       </Modal>
       <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="内容版本历史" size="lg">

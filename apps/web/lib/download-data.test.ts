@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { downloadEntries } from './download-entry';
 import {NextResponse} from 'next/server'
 import {publicTerm,trackSearch,convertSearch} from './search-analytics'
 import {directory,directoryPage,recommendations} from './directory'
@@ -307,6 +308,7 @@ it('公开目录按分组推荐，排名只考虑获准站点；搜索按站点�
 it('缺包时默认回退，指定版本不跳转，问题版和非公开安装包不参与推荐',async()=>{
  const db=createDb(pool)
  db.update(releaseAssets).set({name:'README.md'}).where(eq(releaseAssets.id,2)).run()
+ db.insert(assetDistributions).values({asset_id:1,type:'UPLOAD',status:'READY'}).run()
  const choose=async(tag?:string)=>chooseDownload(1,await listPublicReleases(1),tag)
  expect((await choose()).selected?.tag).toBe('old')
  const explicit=await choose('stable')
@@ -357,4 +359,22 @@ it('失效标签不替换文件，匹配仅限本站公开且无公告的可下�
   expect(matchingStableTag(1, rules)).toBe('old');
   db.update(releaseAssets).set({ withdrawn: true }).where(eq(releaseAssets.id, 1)).run();
   expect(matchingStableTag(1, rules)).toBeNull();
+});
+
+it('下载入口跳过无包版本和草稿，遵守渠道开关，失效网盘不提供入口', () => {
+  const db = createDb(pool);
+  const entry = () => downloadEntries(db, [1]).get(1);
+  expect(entry()).toBeUndefined();
+  db.update(releaseAssets).set({ name: 'windows-x64.exe' }).run();
+  for (const id of [1, 3, 4]) {
+    db.insert(assetDistributions).values({ asset_id: id, type: 'UPLOAD', status: 'READY' }).run();
+  }
+  expect(entry()?.href).toBe('/download?tag=old');
+  pool.exec('insert into site_rules(site_id,direct) values(1,0)');
+  expect(entry()).toBeUndefined();
+  pool.exec(`INSERT INTO asset_distributions(project_id,type,provider,url,status,pan_health,created_at,updated_at)
+    VALUES(1,'PAN','QUARK','https://pan.quark.cn/s/test','READY','healthy',1,1)`);
+  expect(entry()?.href).toBe('/download#pan-downloads');
+  pool.exec("update asset_distributions set pan_health='dead' where type='PAN'");
+  expect(entry()).toBeUndefined();
 });

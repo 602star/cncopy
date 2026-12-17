@@ -288,9 +288,9 @@ export default function SearchClient({
                     </a>
                   )}
                   <a href={item.base + '/guides'}>教程</a>
-                  <a className="font-semibold" href={item.base + '/download'}>
-                    下载 →
-                  </a>
+                  {item.action.href !== '/guides' && <a className="font-semibold break-all" href={item.base + item.action.href}>
+                    {item.action.label} →
+                  </a>}
                 </div>
               </article>
             ))}
@@ -351,10 +351,10 @@ export default function SearchClient({
               </div>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <Link
-                  href="/download"
+                  href="/releases"
                   className="inline-flex items-center bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-foreground)] no-underline transition-opacity hover:opacity-90"
                 >
-                  前往下载页 →
+                  查看更新日志 →
                 </Link>
                 <Link
                   href="/guides"

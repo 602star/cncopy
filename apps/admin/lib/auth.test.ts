@@ -1,3 +1,4 @@
+import { deployment, siteOrigin } from './deployment';
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -71,4 +72,15 @@ test('非法 / 篡改 token 校验失败', async () => {
   assert.equal(await verifySession(null), false);
   assert.equal(await verifySession('not-a-token'), false);
   assert.equal(await verifySession('abc.9999999999999.tampered'), false);
+});
+
+test('测试环境显式标识，前台非默认端口仅覆盖同域名站点', () => {
+  const host = '192.168.1.2';
+  const origin = 'https://' + host + ':3000';
+  const config = deployment(host, 'test', origin + '/');
+  assert.equal(config.label, '测试');
+  assert.equal(siteOrigin(host, config.webOrigin), origin);
+  assert.equal(siteOrigin('other.example', config.webOrigin), 'https://other.example');
+  assert.equal(deployment(host).label, '内网');
+  assert.equal(deployment(host, 'test', 'https://x:y@site.test').webOrigin, null);
 });
