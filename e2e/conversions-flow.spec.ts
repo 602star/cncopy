@@ -88,7 +88,7 @@ test('教程到直链的会话漏斗、免费待下载与外部跳转保持独�
     expect((await reloadVisit).status()).toBe(200);
     expect((await stats()).conversions.funnel.visits).toBe(1);
     await page.getByRole('link', { name: '立即下载 →', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/download\\?ref=${slug}`));
+    await expect(page).toHaveURL(`${web}/download?ref=${slug}`);
     await expect(page.getByRole('heading', { name: '下载', exact: true })).toBeVisible();
     expect((await stats()).conversions.funnel.clicked).toBe(1);
     const batch = await (

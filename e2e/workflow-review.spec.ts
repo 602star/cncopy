@@ -105,6 +105,8 @@ test('多包待审到正式发布，补包后发码、下载、统计、反馈�
     page.once('dialog', (d) => void d.dismiss());
     await input.setInputFiles(file(win, 'revision'));
     await expect(dialog.getByText(/已跳过/)).toBeVisible();
+    // 结果先于详情刷新显示。等真实按钮恢复，再通过隐藏输入框模拟第二次选包。
+    await expect(button('上传文件')).toBeEnabled();
     page.once('dialog', (d) => void d.accept());
     await input.setInputFiles(file(win, 'revision'));
     await expect(dialog.getByText(/已替换/)).toBeVisible();

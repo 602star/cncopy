@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   if (ref && checkRateLimit(`guide-click:${site.id}:${clientIp(request)}`, 120, 60_000).allowed) {
     recordGuideDownloadClick(request, site.id, ref);
   }
-  const destination = new URL('/download', request.url);
-  if (ref) destination.searchParams.set('ref', ref);
-  return NextResponse.redirect(destination, { status: 302, headers });
+  // standalone 下 request.url 的主机可能是容器监听地址，站内跳转由浏览器保留当前域名和端口。
+  const location = ref ? `/download?${new URLSearchParams({ ref })}` : '/download';
+  return new NextResponse(null, { status: 302, headers: { ...headers, Location: location } });
 }
