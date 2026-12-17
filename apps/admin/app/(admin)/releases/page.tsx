@@ -21,7 +21,7 @@ import {
 import { apiDelete, apiGet, apiPatch, apiPost, useApi } from '@/lib/api-client';
 import { ProjectLabels, useProjectFilters } from '../_components/ProjectClassification';
 import type { ProjectSummary } from '@/lib/project-classification';
-import { useDataTable } from '@/lib/use-data-table';
+
 import { PageHeader } from '../_components/PageHeader';
 import { SearchInput } from '../_components/SearchInput';
 import {PublicationControls,PublicationRule} from './Publication'
@@ -40,6 +40,7 @@ interface ReleaseRow {
   draft: boolean;
   status: string;
   issue_note:string|null;
+  awaiting_assets:boolean;
   scheduled_at:string|null;
   source: string;
   asset_count: number;
@@ -63,7 +64,7 @@ interface ReleaseDetail {
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: '正常',
   PRERELEASE: '预发布',
-  DRAFT: '待审 / 定时',
+  DRAFT: '待审 / 定时 / 待补包',
   SUSPECTED_REMOVED: '疑似移除',
   REMOVED: '已移除',
   ARCHIVED: '已归档',
@@ -110,38 +111,26 @@ export default function ReleasesPage() {
   const [projectId, setProjectId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const byProject = new Map(projects.map((p) => [p.id, p]));
+  const [page,setPage]=useState(1);
+  const [query,search]=useState('');
+  const [sortKey,sort]=useState('published_at');
+  const [sortDir,direction]=useState<'asc'|'desc'>('desc');
   const filters = useProjectFilters(projects, () => {
     setProjectId('');
-    table.setPage(1);
+    setPage(1);
   });
-  const { data, loading, error: loadError, reload } = useApi<{ releases: ReleaseRow[] }>(() => {
-    const params = new URLSearchParams();
+  const { data, loading, error: loadError, reload } = useApi<{ releases: ReleaseRow[]; total:number }>(() => {
+    const params = new URLSearchParams({page:String(page),limit:'15',q:query,sort:sortKey,direction:sortDir});
     if (filters.groupName !== undefined) params.set('group_name', filters.groupName);
     if (filters.tagName !== undefined) params.set('project_tag', filters.tagName);
     if (projectId) params.set('project_id', projectId);
     if (statusFilter) params.set('status', statusFilter);
     const qs = params.toString();
     return apiGet(`/api/releases${qs ? `?${qs}` : ''}`, { toast: false });
-  }, [projectId, statusFilter, filters.groupName, filters.tagName]);
+  }, [projectId,statusFilter,filters.groupName,filters.tagName,page,query,sortKey,sortDir]);
   const releases = data?.releases ?? [];
 
-  const table = useDataTable<ReleaseRow>({
-    data: releases,
-    pageSize: 15,
-    searchText: (r) => {
-      const p = byProject.get(r.project_id);
-      return [r.tag, r.name, r.project_name, p?.key, p?.group_name, p?.tags.join(' ')].join(' ');
-    },
-    sortValue: (r, key) => {
-      if (key === 'id') return r.id;
-      if (key === 'tag') return r.tag;
-      if (key === 'project_name') return r.project_name;
-      if (key === 'published_at') return r.published_at ? new Date(r.published_at).getTime() : 0;
-      if (key === 'status') return r.status;
-      return null;
-    },
-    initialSort: { key: 'published_at', dir: 'desc' },
-  });
+  const table={page,setPage,query,setQuery:(q:string)=>{search(q);setPage(1)},sortKey,sortDir,rows:releases,total:data?.total??0,pageSize:15,onSort:(k:string)=>{direction(k===sortKey&&sortDir==='asc'?'desc':'asc');sort(k);setPage(1)}};
 
   const [detail, setDetail] = useState<ReleaseDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -166,6 +155,7 @@ export default function ReleasesPage() {
   const [focusAsset, setFocusAsset] = useState(0);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    if(params.get('project_id'))setProjectId(params.get('project_id')!);
     const id = Number(params.get('release'));
     if (id > 0) {
       setFocusAsset(Number(params.get('asset')));
@@ -277,7 +267,7 @@ export default function ReleasesPage() {
     { key: 'project_name', header: '项目', sortable: true, render: (r) => <div>{r.project_name}<ProjectLabels project={byProject.get(r.project_id)} /></div> },
     { key: 'source', header: '来源', render: (r) => <Badge variant={sourceVariant(r.source)}>{SOURCE_LABEL[r.source] ?? r.source}</Badge> },
     { key: 'published_at', header: '发布时间', sortable: true, render: (r) => <span className="text-xs text-[var(--color-muted-foreground)]">{r.published_at ? new Date(r.published_at).toLocaleDateString('zh-CN') : '—'}</span> },
-    { key: 'status', header: '状态', sortable: true, render: (r) => <div className="space-y-1"><Badge variant={statusVariant(r.status)}>{r.status==='DRAFT'?(r.scheduled_at?'定时发布':'待审核'):STATUS_LABEL[r.status] ?? r.status}</Badge>{r.scheduled_at&&<p className="text-xs">{new Date(r.scheduled_at).toLocaleString()}</p>}{r.issue_note&&<Badge variant="warning">有问题公告</Badge>}</div> },
+    { key: 'status', header: '状态', sortable: true, render: (r) => <div className="space-y-1"><Badge variant={statusVariant(r.status)}>{r.status==='DRAFT'?(r.awaiting_assets?'待补包':r.scheduled_at?'定时发布':'待审核'):STATUS_LABEL[r.status] ?? r.status}</Badge>{r.scheduled_at&&<p className="text-xs">{new Date(r.scheduled_at).toLocaleString()}</p>}{r.issue_note&&<Badge variant="warning">有问题公告</Badge>}</div> },
     { key: 'asset_count', header: '资产数', render: (r) => <span className="text-[var(--color-muted-foreground)]">{r.asset_count}</span> },
     {
       key: 'actions',
@@ -315,7 +305,7 @@ export default function ReleasesPage() {
           onChange={(e) => { setStatusFilter(e.target.value); table.setPage(1); }}
           options={[
             { value: '', label: '全部状态' },
-            {value:'DRAFT',label:'待审 / 定时'},
+            {value:'DRAFT',label:'待审 / 定时 / 待补包'},
             { value: 'ACTIVE', label: '正常' },
             { value: 'PRERELEASE', label: '预发布' },
             { value: 'ARCHIVED', label: '已归档' },

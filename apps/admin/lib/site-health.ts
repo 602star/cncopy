@@ -253,7 +253,7 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   const ready = gatewaySnapshot(db).some((n) => n.health === 'ready');
   const check = () => downloadHealth(db, site.project_id, rules?.github===false?'DISABLED':project?.github_visibility ?? 'DISABLED', rules?.direct!==false&&ready, links);
   let current = check();
-  if (await probeReleaseLinks(links)) current = check();
+  if (await probeReleaseLinks(db,links,fetch,12)) current = check();
   const hasPanDist = availablePanLinks(pans).length > 0;
   const pendingPanDists = pans.filter((d) => d.status === 'PENDING').length;
   const downloadIssues: string[] = [current.detail];
@@ -265,7 +265,7 @@ export async function runSiteHealthCheck(db: ApiDb, siteId: number): Promise<Sit
   results.push({
     check: 'downloads',
     label: 'Downloads',
-    status: !current.ok ? 'fail' : pendingPanDists + dead > 0 ? 'warn' : 'pass',
+    status: !current.ok ? 'fail' : pendingPanDists + dead > 0 || current.unverified ? 'warn' : 'pass',
     detail: downloadIssues.join('; ') || '无下载渠道',
   });
 

@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     .select({ projectId: releaseAssets.project_id, status: releases.status, draft: releases.draft })
     .from(releaseAssets)
     .innerJoin(releases, eq(releases.id, releaseAssets.release_id))
-    .where(and(eq(releaseAssets.id, ticket.asset_id), eq(releases.project_id, site.projectId)))
+    .where(and(eq(releaseAssets.withdrawn, false), eq(releaseAssets.id, ticket.asset_id), eq(releases.project_id, site.projectId)))
     .get();
   if (
     !asset ||

@@ -68,7 +68,9 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       status TEXT NOT NULL DEFAULT 'ACTIVE',
       created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     )`,
-    `CREATE TABLE IF NOT EXISTS releases (
+    `CREATE TABLE IF NOT EXISTS release_checks (url TEXT PRIMARY KEY,status TEXT,checked_at INTEGER,last_ok INTEGER,retries INTEGER DEFAULT 0,next_at INTEGER,lease_until INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS site_rules (site_id INTEGER PRIMARY KEY,github INTEGER,direct INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS releases (awaiting_assets INTEGER DEFAULT 0,
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id),
       scheduled_at INTEGER,visible_since INTEGER,issue_note TEXT,upstream_missing INTEGER DEFAULT 0,
       github_release_id INTEGER NOT NULL, tag TEXT NOT NULL, name TEXT, body TEXT,
@@ -77,7 +79,7 @@ async function ensureTables(pool: ReturnType<typeof createPool>) {
       created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
       UNIQUE(project_id, github_release_id)
     )`,
-    `CREATE TABLE IF NOT EXISTS release_assets (
+    `CREATE TABLE IF NOT EXISTS release_assets (withdrawn INTEGER DEFAULT 0,
       id INTEGER PRIMARY KEY AUTOINCREMENT, release_id INTEGER NOT NULL REFERENCES releases(id),
       project_id INTEGER NOT NULL REFERENCES projects(id), github_asset_id INTEGER NOT NULL,
       name TEXT NOT NULL, content_type TEXT, size INTEGER, download_url TEXT, browser_download_url TEXT,

@@ -49,6 +49,7 @@
     },
     "download": {
       "intro": "请填写下载引导说明。",
+      "purchaseUrl": "",
       "notes": [
         "请替换为下载注意事项。"
       ]

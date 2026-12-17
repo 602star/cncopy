@@ -1,4 +1,5 @@
 'use client';
+import {useEffect} from 'react';
 
 import { useState } from 'react';
 import { Badge, Button, Select } from '@cncopy/ui';
@@ -105,6 +106,10 @@ export function useProjectTable<T>(
     },
   });
 
+  useEffect(()=>{
+    const project=new URLSearchParams(location.search).get('project_id');
+    if(project&&/^\d+$/.test(project))table.setQuery('#'+project);
+  },[]);
   function setQuery(value: string) {
     clearSelection?.();
     table.setQuery(value);

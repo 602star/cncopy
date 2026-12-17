@@ -110,7 +110,7 @@ export async function checkPanLinks(db: Db, options: CheckOptions = {}) {
       ),
     )
     .orderBy(asc(dist.verified_at), asc(dist.id))
-    .limit(options.scheduled ? 24 : 50)
+    .limit(options.scheduled ? 40 : 50)
     .all();
 
   async function check(row: typeof dist.$inferSelect) {

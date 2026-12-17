@@ -246,6 +246,34 @@
       "when": 1797395977084,
       "tag": "0034_pan_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1797414881623,
+      "tag": "0035_reliable_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797415488163,
+      "tag": "0036_publication_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797416901535,
+      "tag": "0037_fleet",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797479396200,
+      "tag": "0038_pan_summary",
+      "breakpoints": true
     }
   ]
 }

@@ -32,15 +32,3 @@ export async function pollJobUntilDone(jobId: number, timeoutMs = 120_000): Prom
   }
   return last ?? (await apiGet<SyncJob>(`/api/sync/jobs/${jobId}`, { toast: false }));
 }
-
-/** 轮询多个任务直到全部终态或超时（默认 5 分钟）。 */
-export async function pollJobsUntilDone(jobIds: number[], timeoutMs = 300_000): Promise<SyncJob[]> {
-  const start = Date.now();
-  while (Date.now() - start <= timeoutMs) {
-    const res = await apiGet<{ jobs: SyncJob[] }>(`/api/sync/jobs?ids=${jobIds.join(',')}`, { toast: false });
-    if (res.jobs.length > 0 && res.jobs.every((j) => TERMINAL.has(j.status))) return res.jobs;
-    await sleep(2000);
-  }
-  const res = await apiGet<{ jobs: SyncJob[] }>(`/api/sync/jobs?ids=${jobIds.join(',')}`, { toast: false });
-  return res.jobs;
-}

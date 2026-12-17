@@ -36,7 +36,7 @@ function createTestDb(): { pool: Pool; db: Db } {
       github_etag TEXT, github_last_modified TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
-    CREATE TABLE releases (
+    CREATE TABLE releases (awaiting_assets INTEGER NOT NULL DEFAULT 0,
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id),
       scheduled_at INTEGER,visible_since INTEGER,issue_note TEXT,upstream_missing INTEGER DEFAULT 0,
       github_release_id INTEGER, tag TEXT NOT NULL, name TEXT, body TEXT,
@@ -45,7 +45,7 @@ function createTestDb(): { pool: Pool; db: Db } {
       created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
       UNIQUE(project_id, github_release_id)
     );
-    CREATE TABLE release_assets (
+    CREATE TABLE release_assets (withdrawn INTEGER NOT NULL DEFAULT 0,
       id INTEGER PRIMARY KEY AUTOINCREMENT, release_id INTEGER NOT NULL REFERENCES releases(id),
       project_id INTEGER NOT NULL REFERENCES projects(id), github_asset_id INTEGER,
       name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT, digest TEXT,

@@ -82,7 +82,17 @@ def online_backup(source, dest):
             src.backup(dst, pages=1024)
 
 
+def verify_fts(conn):
+    # Old backups may predate the mandatory index. Migration 0035 repairs them on upgrade.
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='release_checks'").fetchone():
+        conn.execute("INSERT INTO releases_fts(releases_fts,rank) VALUES ('integrity-check',1)")
+
+
 def verify_database(db, uploads):
+    # FTS5 requires a writable connection even for this check. Only open staged copies here.
+    with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)) as probe:
+        verify_fts(probe)
+        probe.rollback()
     with closing(sqlite3.connect(db.as_uri() + "?immutable=1", uri=True)) as conn:
         if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ValueError("SQLite integrity_check failed")
@@ -394,6 +404,8 @@ def restore_control(paths, source, ip_hash=None):
                 raise ValueError("foreign_key_check")
             verify_database(staged, paths[UPLOADS])
             tables = [row[1] for row in schema if row[0] == "table"]
+            # Restore confirmations after the asset triggers have invalidated the old set.
+            tables.sort(key=lambda name: name == "pan_uploads")
             safety = directory / ("cncopy-pre-restore-" + datetime.now().strftime(STAMP) + "-" + uuid4().hex[:8] + ".db")
             # The write lock is held from the safety snapshot until commit. Readers keep the old WAL snapshot.
             with conn:
@@ -427,6 +439,7 @@ def restore_control(paths, source, ip_hash=None):
                               ip_hash, int(time.time())))
                 if conn.execute("PRAGMA main.foreign_key_check").fetchone():
                     raise ValueError("foreign_key_check")
+                verify_fts(conn)
                 if conn.execute("PRAGMA main.integrity_check").fetchone() != ("ok",):
                     raise ValueError("integrity_check")
             return safety.name

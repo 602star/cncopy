@@ -161,7 +161,7 @@ test('submitProjectReleases 仅推送目标项目的 ACTIVE 站点且按 publish
   }
 });
 
-test('submitAllActiveSites 429 视为成功、500/异常记录错误且不中断其他站点', async () => {
+test('submitAllActiveSites 429 不计成功、500/异常记录错误且不中断其他站点', async () => {
   const { pool, db } = createTestDb();
   try {
     await seedFixture(db);
@@ -174,8 +174,8 @@ test('submitAllActiveSites 429 视为成功、500/异常记录错误且不中断
     const res = await submitAllActiveSites(db, { indexNowKey: 'key-123', fetchImpl });
     assert.equal(res.skipped, false);
     assert.equal(res.sites, 2);
-    // site-a: v2.0.0(429=ok) + v1.0.0(500=err); site-b: v0.9.0(200=ok)
-    assert.equal(res.submitted, 2);
+    // site-a: v2.0.0(429=err) + v1.0.0(500=err); site-b: v0.9.0(200=ok)
+    assert.equal(res.submitted, 1);
     assert.equal(res.errored, 1);
 
     const logs = await db.select().from(systemLogs);

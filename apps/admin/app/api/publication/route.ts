@@ -6,6 +6,10 @@ export const GET = defineApi({ handler: ({ db }) => ok(db.select().from(publicat
 export const PUT = defineApi({
   body: z.object({
     project_id: z.number().int().positive(),
+    platforms: z
+      .array(z.enum(['windows', 'macos', 'linux', 'android', 'other']))
+      .max(5)
+      .optional(),
     mode: z.enum(['auto', 'review', 'delay']),
     hours: z.number().int().min(1).max(720),
   }),
@@ -23,6 +27,10 @@ export const PUT = defineApi({
         tx.insert(publicationRules)
           .values(body)
           .onConflictDoUpdate({ target: publicationRules.project_id, set: body })
+          .run();
+        tx.update(projects)
+          .set({ github_etag: null, github_last_modified: null, next_sync_at: new Date() })
+          .where(eq(projects.id, id))
           .run();
         writeAuditInTransaction(tx, {
           ip,

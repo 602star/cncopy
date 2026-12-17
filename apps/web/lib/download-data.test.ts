@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {NextResponse} from 'next/server'
 import {publicTerm,trackSearch,convertSearch} from './search-analytics'
-import {directory,relatedSoftware} from './directory'
+import {directory,directoryPage,recommendations} from './directory'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -276,14 +276,14 @@ it('公开目录按分组推荐，排名只考虑获准站点；搜索按站点�
       { site_id: 2, hostname: 'second.test' },
     ])
     .run();
-  expect(relatedSoftware(directory(db, 'demo.test'))).toHaveLength(0);
+  expect(recommendations(db, 'demo.test')).toHaveLength(0);
   db.insert(settings).values({ key: SETTINGS_KEYS.DIRECTORY_DOMAINS, value: 'second.test' }).run();
   db.insert(downloadEvents).values({ site_id: 2, channel: 'github' }).run();
-  const picks = relatedSoftware(directory(db, 'demo.test', true));
+  const picks = directory(db, 'demo.test', true).filter(row=>row.base);
   expect(picks[0]?.base).toBe('https://second.test');
   expect(picks[0]?.rank).toBe(1);
   db.update(projects).set({ github_visibility: 'DISABLED' }).where(eq(projects.id, 2)).run();
-  expect(relatedSoftware(directory(db, 'demo.test'))).toHaveLength(0);
+  expect(recommendations(db, 'demo.test')).toHaveLength(0);
   const url = 'https://demo.test/search';
   const res = NextResponse.json({});
   for (const preview of [true, false]) {
@@ -317,3 +317,25 @@ it('缺包时默认回退，指定版本不跳转，问题版和非公开安装�
  db.update(releases).set({issue_note:null,status:'ARCHIVED'}).where(eq(releases.id,1)).run()
  expect((await choose()).alternative).toBeUndefined()
 })
+
+it('目录翻页覆盖第 500 站，显式取消收录优先于旧域名清单', () => {
+  const db = createDb(pool);
+  pool.exec(`
+    with recursive ids(n) as (values(3) union all select n+1 from ids where n<500)
+    insert into projects(id,key,name,created_at,updated_at) select n,'p'||n,'P'||n,1,1 from ids;
+    insert into sites(id,project_id,domain,status,theme_json,seo_json,analytics_json,created_at,updated_at)
+    select id,id,'p'||id||'.test','ACTIVE','{}','{}','{}',1,1 from projects where id>1;
+    update sites set status='ACTIVE';
+    insert into site_hosts(site_id,hostname,host_type,enabled,is_canonical,created_at)
+    select id,domain,'PRIMARY',1,1,1 from sites;
+    insert into directory_sites(site_id,listed) select id,1 from sites;
+  `);
+  const query = () => directoryPage(db,'demo.test',{q:'P500'});
+  expect(query().entries[0]?.base).toBe('https://p500.test');
+  const all=Array.from({length:21},(_,i)=>directoryPage(db,'demo.test',{page:i+1}).entries).flat();
+  expect(all).toHaveLength(500);
+  expect(new Set(all.map(row=>row.base)).size).toBe(500);
+  db.insert(settings).values({key:SETTINGS_KEYS.DIRECTORY_DOMAINS,value:'p500.test'}).run();
+  pool.exec('update directory_sites set listed=0 where site_id=500');
+  expect(query().total).toBe(0);
+});

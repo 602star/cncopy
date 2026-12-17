@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {directoryPage} from '@/lib/directory';
 import { trackSearch } from '@/lib/search-analytics';
 import { NextResponse } from 'next/server';
 import {
@@ -110,7 +111,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     const cacheKey = `${site.id}:${visibility}:${contentState(db, site.id)?.published_revision_id ?? 0}:${q.toLowerCase()}`;
     const respond = (data: SearchResponse) => {
       const res = NextResponse.json(data, { headers: NOINDEX });
-      trackSearch(request, res, site.id, q, data.results.length > 0);
+      trackSearch(request,res,site.id,q,data.results.length>0||(request.headers.has('x-directory-match')&&directoryPage(createDb(getPool()),site.domain,{q}).total>0));
       return res;
     };
     const cached = getSearchCache<SearchResponse>(cacheKey);
@@ -220,7 +221,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
       .where(
         and(
-          eq(releaseAssets.project_id, site.projectId),
+          eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, site.projectId),
           eq(releases.draft, false),
           inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
           like(releaseAssets.name, pattern),

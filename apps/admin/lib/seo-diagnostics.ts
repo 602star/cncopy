@@ -17,8 +17,23 @@ export function diagnostics(
   seo: Record<string, unknown>,
   content: SiteContent,
   tags: Set<string>,
+  platforms?: Set<string>,
 ) {
   const issues = new Set<string>();
+  if (/请填写|请替换|待补充|示例内容|\bTODO\b|lorem ipsum/i.test(JSON.stringify(content)))
+    issues.add('中文内容仍有占位符');
+  if (platforms) {
+    const text = [
+      content.install.intro,
+      ...content.install.steps.map((s) => s.title + ' ' + s.body),
+      ...content.articles.map((a) => a.title),
+    ]
+      .join(' ')
+      .toLowerCase();
+    for (const platform of ['windows', 'macos', 'linux', 'android'])
+      if (text.includes(platform) && !platforms.has(platform))
+        issues.add('安装说明涉及 ' + platform + '，但首选版本缺少对应安装包');
+  }
   const titles = new Map<string, string>();
   function title(value: unknown, path: string) {
     const key = typeof value === 'string' ? value.trim().toLowerCase() : '';

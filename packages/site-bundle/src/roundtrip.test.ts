@@ -142,8 +142,12 @@ test('repeat import with update mode is idempotent', (t) => {
     const db = createDb(pool);
 
     const first = importSiteBundle(db, makeBundle(), { onConflict: 'error' });
+    const before=pool.prepare('select count(*) n from site_content_revisions').get();
     const second = importSiteBundle(db, makeBundle(), { onConflict: 'update' });
 
+    assert.deepEqual(pool.prepare('select count(*) n from site_content_revisions').get(),before);
+    const other=makeBundle();other.project.key='another';other.site.name_zh='错误归属';
+    assert.throws(()=>importSiteBundle(db,other,{onConflict:'update'}),/归属/);
     assert.equal(second.site_id, first.site_id);
     assert.equal(second.project_id, first.project_id);
     assert.equal(second.created_project, false);
@@ -185,6 +189,12 @@ test('update import stages draft and export defaults to published DB content', a
     const first = importSiteBundle(db, bundle);
     bundle.content.home.heroTitle = '仅草稿可见';
     importSiteBundle(db, bundle, { onConflict: 'update' });
+    const count=()=>pool.prepare('select count(*) n from site_content_revisions').get();
+    const before=count();
+    importSiteBundle(db,bundle,{onConflict:'update'});
+    assert.deepEqual(count(),before);
+    bundle.content.home.heroTitle='不能覆盖';
+    assert.throws(()=>importSiteBundle(db,bundle,{onConflict:'update'}),/草稿/);
     assert.equal((await exportSiteBundle(db, { siteId: first.site_id })).content.home.heroTitle, '测试标题');
     assert.equal((await exportSiteBundle(db, { siteId: first.site_id, draft: true })).content.home.heroTitle, '仅草稿可见');
   } finally { pool.close(); }

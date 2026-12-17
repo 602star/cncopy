@@ -1,6 +1,15 @@
 import { Readable } from 'node:stream';
 import path from 'node:path';
-import { asc, assetDistributions, eq, releaseAssets, releases } from '@cncopy/db';
+import {
+  releaseReady,
+  reconcilePublication,
+  and,
+  asc,
+  assetDistributions,
+  eq,
+  releaseAssets,
+  releases,
+} from '@cncopy/db';
 import { DistributionType, ReleaseSource } from '@cncopy/shared';
 import { z } from 'zod';
 import { writeAuditInTransaction, writeAudit } from '@/lib/audit';
@@ -27,7 +36,7 @@ export const GET = defineIdApi({
     const assets = await db
       .select()
       .from(releaseAssets)
-      .where(eq(releaseAssets.release_id, id))
+      .where(and(eq(releaseAssets.release_id, id), eq(releaseAssets.withdrawn, false)))
       .orderBy(asc(releaseAssets.name));
 
     return ok({ release, assets });
@@ -64,12 +73,17 @@ export const PATCH = defineIdApi({
               ['REMOVED', 'SUSPECTED_REMOVED'].includes(row.status))
           )
             return err('missing', 409, { message: '上游版本不可用' });
+          if (body.status === 'ACTIVE' && !releaseReady(tx, row.project_id, id))
+            return err('assets_missing', 409, {
+              message: '缺少可分发安装包，请核对必需平台和下载渠道',
+            });
           const scheduled_at = body.scheduled_at ? new Date(body.scheduled_at) : null;
           if (scheduled_at && (body.status !== 'DRAFT' || +scheduled_at <= +now))
             return err('invalid_time', 400, { message: '请选择未来的发布时间' });
           patch = {
             status: body.status === 'ACTIVE' && row.prerelease ? 'PRERELEASE' : body.status,
             scheduled_at,
+            awaiting_assets: false,
             ...(body.status === 'ACTIVE' && row.status === 'DRAFT' ? { visible_since: now } : {}),
           };
         }
@@ -143,34 +157,44 @@ export const POST = defineIdApi({
       throw err2;
     }
 
-    const assetRows = await db
-      .insert(releaseAssets)
-      .values({
-        release_id: id,
-        project_id: release.project_id,
-        github_asset_id: null,
-        name: originalName,
-        size: blob.size,
-        content_type: blob.contentType,
-        digest: blob.digest,
-        browser_download_url: blob.localUrl,
-      })
-      .returning();
-    const asset = assetRows[0];
-    if (!asset) {
-      // 落库失败则回滚已写入的文件，保持「先文件后 DB、失败回滚」语义。
-      await store.remove(blob.localUrl);
-      return err('create_asset_failed', 500);
-    }
+    let asset;
+    try {
+      asset = db.transaction(
+        (tx) => {
+          const asset = tx
+            .insert(releaseAssets)
+            .values({
+              release_id: id,
+              project_id: release.project_id,
+              github_asset_id: null,
+              name: originalName,
+              size: blob.size,
+              content_type: blob.contentType,
+              digest: blob.digest,
+              browser_download_url: blob.localUrl,
+            })
+            .returning()
+            .get();
+          tx.insert(assetDistributions)
+            .values({
+              asset_id: asset.id,
+              type: DistributionType.UPLOAD,
+              provider: 'NONE',
+              url: blob.localUrl,
+              status: 'READY',
+              sort_order: 0,
+            })
+            .run();
 
-    await db.insert(assetDistributions).values({
-      asset_id: asset.id,
-      type: DistributionType.UPLOAD,
-      provider: 'NONE',
-      url: blob.localUrl,
-      status: 'READY',
-      sort_order: 0,
-    });
+          reconcilePublication(tx, id);
+          return asset;
+        },
+        { behavior: 'immediate' },
+      );
+    } catch (error) {
+      await store.remove(blob.localUrl);
+      throw error;
+    }
 
     await writeAudit({
       action: 'release.upload_asset',

@@ -139,6 +139,9 @@ export const POST = defineApi({
     try {
       const probe = createConnection(target);
       try {
+        if(probe.prepare("SELECT 1 FROM sqlite_master WHERE name='release_checks'").get()){
+          probe.prepare("INSERT INTO releases_fts(releases_fts,rank) VALUES('integrity-check',1)").run();
+        }
         const check = probe.prepare('PRAGMA integrity_check').get() as { integrity_check?: string };
         if (!check || check.integrity_check !== 'ok') {
           throw new Error('数据库完整性校验失败(integrity_check 未返回 ok)');

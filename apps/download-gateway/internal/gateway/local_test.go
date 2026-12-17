@@ -173,7 +173,7 @@ func TestFindAssetByIDManualNullGithubAssetID(t *testing.T) {
 	}
 	_, err = db.Exec(`
 CREATE TABLE releases (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, tag TEXT NOT NULL, draft INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ACTIVE');
-CREATE TABLE release_assets (
+CREATE TABLE release_assets (withdrawn INTEGER NOT NULL DEFAULT 0,
   id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
   github_asset_id INTEGER, name TEXT NOT NULL, size INTEGER NOT NULL,
   content_type TEXT, digest TEXT, browser_download_url TEXT NOT NULL
@@ -221,7 +221,7 @@ func seedManualDB(t *testing.T) string {
 CREATE TABLE sites (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, domain TEXT NOT NULL, download_domain TEXT, status TEXT NOT NULL);
 CREATE TABLE site_hosts (id INTEGER PRIMARY KEY, site_id INTEGER NOT NULL, hostname TEXT NOT NULL, host_type TEXT NOT NULL, enabled INTEGER NOT NULL);
 CREATE TABLE releases (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, tag TEXT NOT NULL, draft INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ACTIVE');
-CREATE TABLE release_assets (id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL, project_id INTEGER NOT NULL, github_asset_id INTEGER, name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT, digest TEXT, browser_download_url TEXT NOT NULL);
+CREATE TABLE release_assets (withdrawn INTEGER NOT NULL DEFAULT 0, id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL, project_id INTEGER NOT NULL, github_asset_id INTEGER, name TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT, digest TEXT, browser_download_url TEXT NOT NULL);
 CREATE TABLE download_tickets (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL, code_id INTEGER NOT NULL, site_id INTEGER NOT NULL, asset_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER, max_requests INTEGER NOT NULL, status TEXT NOT NULL);
 `)
 	if err != nil {

@@ -5,6 +5,12 @@ import type { IncomingRelease } from './plan';
  * 只读取 release JSON(含 assets 元数据),绝不下载 asset 二进制。
  */
 
+export class RateLimited extends Error {
+  constructor(public until: number) {
+    super('GitHub API rate limited until ' + new Date(until).toISOString());
+  }
+}
+
 export type GitHubListOutcome =
   | { kind: 'ok'; releases: IncomingRelease[]; etag: string | null; lastModified: string | null }
   | { kind: 'not_modified' };
@@ -48,7 +54,7 @@ function nextLink(link: string | null): string | null {
       if (trimmed.startsWith('<') && trimmed.endsWith('>')) {
         return trimmed.slice(1, -1);
       }
-      return trimmed;
+      throw new Error('Malformed GitHub pagination link');
     }
   }
   return null;
@@ -63,7 +69,8 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
   let lastModified: string | null = null;
   let sawNotModified = false;
 
-  let url: string | null = `https://api.github.com/repos/${opts.owner}/${opts.repo}/releases?per_page=${perPage}&page=1`;
+  let url: string | null =
+    `https://api.github.com/repos/${opts.owner}/${opts.repo}/releases?per_page=${perPage}&page=1`;
   let firstRequest = true;
 
   const MAX_PAGES = 50;
@@ -83,6 +90,14 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
       if (opts.lastModified) headers['If-Modified-Since'] = opts.lastModified;
     }
 
+    const target = new URL(url);
+    if (
+      target.origin !== 'https://api.github.com' ||
+      target.username ||
+      target.password ||
+      !target.pathname.endsWith('/releases')
+    )
+      throw new Error('Unexpected GitHub pagination URL');
     const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(30_000) });
 
     // 仅保留首页响应的 ETag / Last-Modified（条件请求只发给 page=1，不能被后续分页覆盖）
@@ -92,15 +107,28 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
     }
 
     if (res.status === 304) {
+      if (!firstRequest || (!opts.etag && !opts.lastModified))
+        throw new Error('Incomplete GitHub response (304)');
       sawNotModified = true;
       break;
     }
     if (res.status === 404) {
       throw new Error(`GitHub releases not found (404): ${opts.owner}/${opts.repo}`);
     }
-    if (res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')) {
-      const reset = res.headers.get('x-ratelimit-reset') ?? res.headers.get('retry-after') ?? '';
-      throw new Error(`GitHub API rate limited (${res.status})${reset ? ` reset=${reset}` : ''}`);
+    if (
+      res.status === 429 ||
+      (res.status === 403 &&
+        (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after')))
+    ) {
+      const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
+      const retry = Number(res.headers.get('retry-after')) * 1000;
+      throw new RateLimited(
+        Math.max(
+          Date.now() + 60000,
+          Number.isFinite(reset) ? reset : 0,
+          Number.isFinite(retry) ? Date.now() + retry : 0,
+        ),
+      );
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -132,6 +160,7 @@ export async function listReleases(opts: ListReleasesOptions): Promise<GitHubLis
     firstRequest = false;
   }
 
+  if (url && !sawNotModified) throw new Error('GitHub pagination incomplete: 50 page limit');
   if (sawNotModified && releases.length === 0) {
     return { kind: 'not_modified' };
   }

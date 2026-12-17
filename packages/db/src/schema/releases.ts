@@ -18,6 +18,7 @@ export const releases = sqliteTable(
     scheduled_at: integer('scheduled_at', { mode: 'timestamp' }),
     visible_since: integer('visible_since', { mode: 'timestamp' }),
     issue_note: text('issue_note'),
+    awaiting_assets: integer('awaiting_assets', { mode: 'boolean' }).notNull().default(false),
     upstream_missing: integer('upstream_missing', { mode: 'boolean' }).notNull().default(false),
     github_release_id: integer('github_release_id', { mode: 'number' }),
     tag: text('tag').notNull(),
@@ -36,6 +37,15 @@ export const releases = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (table) => [
+    index('releases_global_date').on(table.published_at, table.id),
+    index('releases_preferred').on(
+      table.project_id,
+      table.draft,
+      table.prerelease,
+      table.published_at,
+      table.id,
+      table.status,
+    ),
     index('releases_scheduled_idx').on(table.scheduled_at),
     uniqueIndex('releases_project_release_idx').on(table.project_id, table.github_release_id),
     index('releases_project_published_idx').on(table.project_id, table.published_at),
@@ -52,6 +62,7 @@ export const releaseAssets = sqliteTable(
     project_id: integer('project_id', { mode: 'number' })
       .notNull()
       .references(() => projects.id),
+    withdrawn: integer('withdrawn', { mode: 'boolean' }).notNull().default(false),
     github_asset_id: integer('github_asset_id', { mode: 'number' }),
     name: text('name').notNull(),
     size: integer('size', { mode: 'number' }).notNull(),
@@ -96,6 +107,12 @@ export const assetDistributions = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (table) => [
+    index('distributions_by_status').on(
+      table.type,
+      table.status,
+      table.project_id,
+      table.pan_health,
+    ),
     index('asset_distributions_asset_idx').on(table.asset_id, table.type, table.provider),
     index('asset_distributions_project_idx').on(table.project_id, table.type, table.provider),
   ],

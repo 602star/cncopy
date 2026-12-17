@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Button, Input, Select, showToast } from '@cncopy/ui';
 import { apiGet, apiPatch, apiPut, useApi } from '@/lib/api-client';
-type Rule = { project_id: number; mode: string; hours: number };
+type Rule = { project_id: number; mode: string; hours: number; platforms?: string[] };
 export function PublicationRule({ id }: { id: number }) {
   const { data, error } = useApi(() => apiGet<Rule[]>('/api/publication'));
   if (!data) return <p>{error}</p>;
@@ -21,7 +21,7 @@ function RuleForm({ initial }: { initial: Rule }) {
         e.preventDefault();
         try {
           await apiPut('/api/publication', rule);
-          showToast('已保存，仅影响新版本', 'success');
+          showToast('已保存，发布时将检查必需平台', 'success');
         } catch {
           /* API 提示 */
         }
@@ -52,6 +52,32 @@ function RuleForm({ initial }: { initial: Rule }) {
           小时
         </label>
       )}
+      <fieldset className="flex flex-wrap gap-2">
+        <legend>必需平台（不选则任一平台）</legend>
+        {Object.entries({
+          windows: 'Windows',
+          macos: 'macOS',
+          linux: 'Linux',
+          android: 'Android',
+          other: '其他',
+        }).map(([id, label]) => (
+          <label key={id}>
+            <input
+              type="checkbox"
+              checked={rule.platforms?.includes(id) ?? false}
+              onChange={(e) =>
+                set({
+                  ...rule,
+                  platforms: e.target.checked
+                    ? [...(rule.platforms ?? []), id]
+                    : (rule.platforms ?? []).filter((p) => p !== id),
+                })
+              }
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
       <Button size="sm" type="submit">
         保存策略
       </Button>

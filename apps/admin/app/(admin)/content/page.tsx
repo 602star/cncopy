@@ -109,7 +109,11 @@ export default function ContentPage() {
   }, [dirty]);
 
   useEffect(() => {
-    if (!selectedSiteId && sites[0]) setSelectedSiteId(Number(sites[0].value));
+    if(!selectedSiteId&&sites[0]){
+ const params=new URLSearchParams(location.search);
+ const preferred=sites.find(s=>s.value===params.get('site_id')||String(s.project?.id)===params.get('project_id'));
+ setSelectedSiteId(Number((preferred??sites[0]).value));
+ }
   }, [sites, selectedSiteId]);
 
   useEffect(() => {

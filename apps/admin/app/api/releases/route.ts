@@ -1,4 +1,5 @@
 import {
+  asc,
   initialPublication,
   and,
   count,
@@ -46,7 +47,31 @@ export const GET = defineApi({
           : sql`json_array_length(${projects.tags}) = 0`,
       );
 
+    const q = url.searchParams.get('q')?.trim().slice(0, 128);
+    if (q)
+      conditions.push(
+        sql`instr(lower(${releases.tag}||' '||coalesce(${releases.name},'')||' '||${projects.name}||' '||${projects.key}||' '||coalesce(${projects.group_name},'')||' '||${projects.tags}),lower(${q}))>0`,
+      );
+    const page = Math.min(
+      1000000,
+      Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1)),
+    );
+    const limit = Math.min(
+      500,
+      Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || 500)),
+    );
+    const sort = new Map<string, Parameters<typeof asc>[0]>([
+      ['id', releases.id],
+      ['published_at', releases.published_at],
+      ['tag', releases.tag],
+      ['project_name', projects.name],
+      ['status', releases.status],
+    ] as const);
+    const dir = url.searchParams.get('direction') === 'asc' ? asc : desc;
+    const order = dir(sort.get(url.searchParams.get('sort') ?? '') ?? releases.published_at);
     if (url.searchParams.get('view') === 'options') {
+      if (!Number.isSafeInteger(Number(projectIdRaw)) || Number(projectIdRaw) <= 0)
+        return ok({ releases: [] });
       const options = await db
         .select({
           id: releases.id,
@@ -58,7 +83,8 @@ export const GET = defineApi({
         .from(releases)
         .innerJoin(projects, eq(releases.project_id, projects.id))
         .where(and(...conditions))
-        .orderBy(desc(releases.published_at), desc(releases.id));
+        .orderBy(desc(releases.published_at), desc(releases.id))
+        .limit(30);
       return ok({ releases: options });
     }
     const rows = await db
@@ -74,19 +100,24 @@ export const GET = defineApi({
         draft: releases.draft,
         status: releases.status,
         scheduled_at: releases.scheduled_at,
+        awaiting_assets: releases.awaiting_assets,
         issue_note: releases.issue_note,
         source: releases.source,
-        asset_count: count(releaseAssets.id),
+        asset_count: sql<number>`(select count(*) from ${releaseAssets} where ${releaseAssets.release_id}=${releases.id} and ${releaseAssets.withdrawn}=0)`,
       })
       .from(releases)
       .innerJoin(projects, eq(releases.project_id, projects.id))
-      .leftJoin(releaseAssets, eq(releaseAssets.release_id, releases.id))
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .groupBy(releases.id, projects.name)
-      .orderBy(desc(releases.published_at), desc(releases.id))
-      .limit(500);
-
-    return ok({ releases: rows });
+      .where(and(...conditions))
+      .orderBy(order, dir(releases.id))
+      .limit(limit)
+      .offset((page - 1) * limit);
+    const total = db
+      .select({ n: count() })
+      .from(releases)
+      .innerJoin(projects, eq(releases.project_id, projects.id))
+      .where(and(...conditions))
+      .get()!.n;
+    return ok({ releases: rows, total, page, limit });
   },
 });
 
@@ -145,12 +176,8 @@ export const POST = defineApi({
         published_at: new Date(),
         prerelease,
         draft: false,
-        status:
-          body?.review === true
-            ? 'DRAFT'
-            : prerelease && policy.status === 'ACTIVE'
-              ? 'PRERELEASE'
-              : policy.status,
+        status: 'DRAFT',
+        awaiting_assets: body?.review !== true && policy.status === 'ACTIVE',
         scheduled_at: body?.review === true ? null : policy.scheduled_at,
         source: ReleaseSource.MANUAL,
       })

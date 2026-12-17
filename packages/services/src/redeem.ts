@@ -92,7 +92,7 @@ function redeemCodeOnce(input: RedeemInput): RedeemOutcome {
       .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
       .where(
         and(
-          eq(releaseAssets.id, assetId),
+          eq(releaseAssets.withdrawn, false), eq(releaseAssets.id, assetId),
           eq(releases.draft, false),
           inArray(releases.status, [ReleaseStatus.ACTIVE, ReleaseStatus.PRERELEASE]),
         ),

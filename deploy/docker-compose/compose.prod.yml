@@ -53,6 +53,7 @@ services:
       FULL_BACKUP_DIR: /data/backups/full
       CONTENT_SITES_DIR: /app/content/sites
       AUDIT_ARCHIVE_DIR: /data/audit-archive
+      EMBEDDED_GITHUB_SYNC: ${EMBEDDED_GITHUB_SYNC:-true}
       MAINTENANCE_INTERVAL_MS: ${MAINTENANCE_INTERVAL_MS:-300000}
       NODE_OPTIONS: ${ADMIN_NODE_OPTIONS:---max-old-space-size=256}
     user: "0:0"

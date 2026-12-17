@@ -1,13 +1,13 @@
 'use client';
 import { useState } from 'react';
-import { Button, Card, Input, Select, showToast } from '@cncopy/ui';
+import { Button, Card, Input, Select, showToast,Pagination } from '@cncopy/ui';
 import { apiGet, apiPost, useApi } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
 
 const labels = { ads: '广告', direct: '高速直连', github: 'GitHub', pan: '网盘' };
 const keys = Object.keys(labels) as (keyof typeof labels)[];
-type Overview = {
+type Overview = {total:number;
   sites: {
     id: number;
     domain: string;
@@ -23,10 +23,11 @@ type Overview = {
 };
 const unchanged = { ads: '', direct: '', github: '', pan: '' };
 export default function Workspace() {
-  const { data, reload, error } = useApi(() => apiGet<Overview>('/api/workspace'));
+  const [page,go]=useState(1);
   const [ids, select] = useState<number[]>([]);
   const [query, search] = useState('');
   const [onlyIssues, filter] = useState(false);
+  const {data,reload,error}=useApi(()=>apiGet<Overview>('/api/workspace?page='+page+'&q='+encodeURIComponent(query)+(onlyIssues?'&issues=1':'')),[page,query,onlyIssues]);
   const [input, setInput] = useState('');
   const [flags, setFlags] = useState(unchanged);
   const [notice, setNotice] = useState('');
@@ -36,11 +37,7 @@ export default function Workspace() {
   const [busy, setBusy] = useState(false);
   if (error) return <ErrorState message={error} onRetry={() => void reload()} />;
   if (!data) return <p>正在读取站点与公开内容…</p>;
-  const visible = data.sites.filter(
-    (s) =>
-      (!onlyIssues || s.issues.length > 0) &&
-      (s.name + s.domain).toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const visible=data.sites;
   const changes: Record<string, unknown> = {};
   const details: string[] = [];
   if (notice) {
@@ -156,17 +153,17 @@ export default function Workspace() {
       </Card>
       <Card>
         <div className="flex items-center gap-3 flex-wrap">
-          <h2 className="font-semibold">站点检查 · {visible.length}</h2>
+          <h2 className="font-semibold">站点检查 · {data.total}</h2>
           <Input
             placeholder="搜索域名或站名"
             value={query}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => {search(e.target.value);go(1);select([])}}
           />
           <label>
             <input
               type="checkbox"
               checked={onlyIssues}
-              onChange={(e) => filter(e.target.checked)}
+              onChange={(e) => {filter(e.target.checked);go(1);select([])}}
             />{' '}
             仅看有问题的站点
           </label>
@@ -176,12 +173,13 @@ export default function Workspace() {
             disabled={visible.length > 100}
             onClick={() => select(visible.map((s) => s.id))}
           >
-            选中筛选结果
+            选中本页
           </Button>
           <Button size="sm" variant="ghost" onClick={() => select([])}>
             清空选择
           </Button>
         </div>
+        <Pagination current={page} total={data.total} pageSize={50} onChange={v=>{go(v);select([])}}/>
         <div className="my-3 max-h-96 overflow-auto text-sm">
           {visible.map((row) => (
             <div key={row.id} className="grid gap-2 border-t py-3 md:grid-cols-3">

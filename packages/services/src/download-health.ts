@@ -3,11 +3,14 @@ import path from 'node:path';
 import { findRepoRoot } from '@cncopy/shared';
 import {
   and,
+  alias,
+  sql,
+  releaseChecks,
   asc,
   desc,
   eq,
   inArray,
-  type projects,
+  projects,
   releases,
   releaseAssets as assets,
   assetDistributions as channels,
@@ -21,7 +24,7 @@ import {
 } from '@cncopy/shared';
 
 type Verdict = 'ok' | 'dead' | 'unknown';
-const checks = new Map<string, { status: Verdict; until: number }>();
+const upstreamChecks = alias(releaseChecks, 'upstream_checks');
 
 // 只访问公开 GitHub Release 地址，不携带凭据、不跟随重定向、不获取文件内容。
 export function officialAsset(url: string) {
@@ -39,11 +42,52 @@ export function officialAsset(url: string) {
     return false;
   }
 }
-export async function probeReleaseLinks(urls: Set<string>, request: typeof fetch = fetch) {
-  const due = [...urls]
-    .filter((url) => officialAsset(url) && (checks.get(url)?.until ?? 0) <= Date.now())
-    .sort((a, b) => (checks.get(a)?.until ?? 0) - (checks.get(b)?.until ?? 0))
-    .slice(0, 12);
+// 单轮上限 40，按默认 5 分钟一轮可覆盖 2880 次 / 6h。租约防止手动和定时重复检查。
+export async function probeReleaseLinks(
+  db: Db,
+  urls: Set<string>,
+  request: typeof fetch = fetch,
+  limit = 40,
+) {
+  const now = Date.now();
+  const candidates = [...urls].filter(officialAsset);
+  if (!candidates.length) return 0;
+  const checks = new Map<string, typeof releaseChecks.$inferSelect>();
+  for (let i = 0; i < candidates.length; i += 500) {
+    for (const row of db
+      .select()
+      .from(releaseChecks)
+      .where(inArray(releaseChecks.url, candidates.slice(i, i + 500)))
+      .all())
+      checks.set(row.url, row);
+  }
+  const due = candidates.filter((u) => {
+    const r = checks.get(u);
+    return !r || (r.next_at <= now && (r.lease_until ?? 0) <= now);
+  });
+  const fresh = due.filter((u) => !checks.get(u)?.checked_at);
+  const old = due
+    .filter((u) => checks.get(u)?.checked_at)
+    .sort((a, b) => checks.get(a)!.checked_at - checks.get(b)!.checked_at);
+  const reserve = Math.ceil(limit / 2);
+  const lease = now + 90000;
+  const selected = [...fresh.slice(0, reserve), ...old, ...fresh.slice(reserve)].slice(0, limit);
+  const claimed = db.transaction(
+    (tx) =>
+      selected.filter(
+        (url) =>
+          tx
+            .insert(releaseChecks)
+            .values({ url, status: 'unknown', checked_at: 0, next_at: 0, lease_until: lease })
+            .onConflictDoUpdate({
+              target: releaseChecks.url,
+              set: { lease_until: lease },
+              setWhere: sql`next_at<=${now} AND coalesce(lease_until,0)<=${now}`,
+            })
+            .run().changes === 1,
+      ),
+    { behavior: 'immediate' },
+  );
   const probe = async (url: string) => {
     let status: Verdict = 'unknown';
     try {
@@ -58,12 +102,23 @@ export async function probeReleaseLinks(urls: Set<string>, request: typeof fetch
       /* 临时网络异常不能视作版本已下架 */
     }
     if (status === 'unknown' && checks.get(url)?.status === 'dead') status = 'dead';
-    checks.delete(url);
-    checks.set(url, { status, until: Date.now() + (status === 'ok' ? 6 * 3600000 : 600000) });
-    if (checks.size > 10000) checks.delete(checks.keys().next().value!);
+    const checked = Date.now();
+    db.update(releaseChecks)
+      .set({
+        status,
+        checked_at: checked,
+        retries: status === 'ok' ? 0 : sql`retries+1`,
+        ...(status === 'ok' ? { last_ok: checked } : {}),
+        next_at:
+          checked +
+          (status === 'ok' ? 21600000 : 600000 * 2 ** Math.min(4, checks.get(url)?.retries ?? 0)),
+        lease_until: null,
+      })
+      .where(and(eq(releaseChecks.url, url), eq(releaseChecks.lease_until, lease)))
+      .run();
   };
-  for (let i = 0; i < due.length; i += 4) await Promise.all(due.slice(i, i + 4).map(probe));
-  return due.length;
+  for (let i = 0; i < claimed.length; i += 4) await Promise.all(claimed.slice(i, i + 4).map(probe));
+  return claimed.length;
 }
 function localFileAvailable(project: number, file: string, size: number) {
   try {
@@ -112,9 +167,15 @@ export function downloadHealth(
   queue?: Set<string>,
 ) {
   const release = preferredDownloadRelease(db, project);
-  if (!release) return { ok: false, detail: '暂无公开版本' };
+  if (!release) return { ok: false, detail: '暂无公开版本', unverified: 0 };
+  return evaluateDownload(project, visibility, gateway, release, filesFor(db, [release.id]), queue);
+}
+
+function filesFor(db: Db, ids: number[]) {
   const rows = db
     .select({
+      project: assets.project_id,
+      rid: assets.release_id,
       id: assets.id,
       name: assets.name,
       size: assets.size,
@@ -122,13 +183,54 @@ export function downloadHealth(
       type: channels.type,
       status: channels.status,
       link: channels.url,
+      check: releaseChecks.status,
+      sourceCheck: upstreamChecks.status,
     })
     .from(assets)
     .leftJoin(channels, eq(channels.asset_id, assets.id))
-    .where(and(eq(assets.project_id, project), eq(assets.release_id, release.id)))
+    .leftJoin(releaseChecks, eq(releaseChecks.url, channels.url))
+    .leftJoin(upstreamChecks, eq(upstreamChecks.url, assets.browser_download_url))
+    .where(and(eq(assets.withdrawn, false), inArray(assets.release_id, ids)))
     .all();
+  return rows;
+}
+export function downloadMatrix(db: Db) {
+  const latest = db
+    .select({ id: releases.id, tag: releases.tag, project: projects.id })
+    .from(projects)
+    .innerJoin(releases, eq(releases.id, preferredReleaseId(db, projects.id)))
+    .where(eq(projects.status, 'ACTIVE'))
+    .all();
+  const versions = new Map(latest.map((r) => [r.project, r]));
+  const grouped = new Map<number, ReturnType<typeof filesFor>>();
+  for (let i = 0; i < latest.length; i += 500) {
+    for (const row of filesFor(
+      db,
+      latest.slice(i, i + 500).map((r) => r.id),
+    )) {
+      let group = grouped.get(row.project);
+      if (!group) grouped.set(row.project, (group = []));
+      group.push(row);
+    }
+  }
+  return (project: number, visibility: string, gateway: boolean, queue?: Set<string>) => {
+    const version = versions.get(project);
+    return version
+      ? evaluateDownload(project, visibility, gateway, version, grouped.get(project) ?? [], queue)
+      : { ok: false, detail: '暂无公开版本' };
+  };
+}
+function evaluateDownload(
+  project: number,
+  visibility: string,
+  gateway: boolean,
+  release: { tag: string },
+  rows: ReturnType<typeof filesFor>,
+  queue?: Set<string>,
+) {
   const files = new Set<number>(),
     ready = new Set<number>();
+  const pending = new Set<string>();
   const problems = new Set<string>();
   let official = false,
     direct = false;
@@ -143,7 +245,9 @@ export function downloadHealth(
     const dead = (url: string | null) => {
       if (!publicUrl || !url || !officialAsset(url)) return false;
       queue?.add(url);
-      if (checks.get(url)?.status !== 'dead') return false;
+      const status = url === row.url ? row.sourceCheck : row.check;
+      if (!status || status === 'unknown') pending.add(url);
+      if (status !== 'dead') return false;
       problems.add('GitHub 返回 404 或 410');
       return true;
     };
@@ -174,6 +278,7 @@ export function downloadHealth(
   const via = [official ? 'GitHub' : '', direct ? '高速直链' : ''].filter(Boolean).join('、');
   return {
     ok: problems.size === 0 && files.size > 0 && ready.size === files.size,
+    unverified: pending.size,
     detail:
       release.tag +
       ' · ' +
@@ -184,6 +289,7 @@ export function downloadHealth(
           files.size +
           ' 个文件有可用渠道' +
           (via ? '（' + via + '）' : '，请检查分发配置和网关')) +
+      (pending.size ? ' · ' + pending.size + ' 条链接尚未确认' : '') +
       [...problems].map((issue) => ' · ' + issue).join(''),
   };
 }

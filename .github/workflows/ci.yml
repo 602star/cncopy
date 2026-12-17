@@ -31,6 +31,10 @@ jobs:
       - run: pnpm typecheck
       - name: Contract golden (TS, packages/shared ↔ contracts/*.json)
         run: pnpm --filter @cncopy/shared test
+      - name: Validate generated site bundle
+        run: |
+          pnpm site:template --out "$RUNNER_TEMP/site-bundle.json"
+          pnpm site:validate "$RUNNER_TEMP/site-bundle.json"
       - run: pnpm test
       - run: pnpm --filter @cncopy/services verify:m5
       - run: pnpm --filter @cncopy/services verify:m6

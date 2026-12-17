@@ -1,9 +1,9 @@
 import { createDb } from '@cncopy/db';
 import { getPool } from '@/lib/db';
-import { directory, relatedSoftware } from '@/lib/directory';
+import { recommendations } from '@/lib/directory';
 
 export default function RelatedSoftware({ domain }: { domain: string }) {
-  const items = relatedSoftware(directory(createDb(getPool()), domain));
+  const items = recommendations(createDb(getPool()),domain);
   if (!items.length) return null;
   return (
     <section className="mt-12 border-t-2 border-[var(--color-foreground)] pt-6">

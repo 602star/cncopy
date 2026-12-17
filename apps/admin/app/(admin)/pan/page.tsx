@@ -13,7 +13,7 @@ import {
 } from '@cncopy/ui';
 import { PAN_PROVIDER_LABELS } from '@cncopy/shared/enums';
 import { apiDelete, apiGet, apiPost, messageForError, useApi } from '@/lib/api-client';
-import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import { ProjectLabels, useProjectFilters } from '../_components/ProjectClassification';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
@@ -41,7 +41,14 @@ const tabs = [
 type Editor =
   | { kind: 'batch'; projectId?: number }
   | { kind: 'single'; item: Distribution | null; projectId?: number; completed?: number[] };
-type Directory = { distributions: Distribution[]; projects: PanProject[] };
+type Directory = {
+  distributions: Distribution[];
+  projects: PanProject[];
+  ids: number[];
+  page: number;
+  total: number;
+  counts: Record<string, number>;
+};
 
 function groupRows(rows: Distribution[]) {
   const groups = new Map<number, Distribution[]>();
@@ -54,12 +61,6 @@ function groupRows(rows: Distribution[]) {
 }
 
 export default function PanPage() {
-  const {
-    data,
-    loading,
-    error: loadError,
-    reload,
-  } = useApi<Directory>(() => apiGet('/api/pan-distributions', { toast: false }), []);
   const [tab, setTab] = useState('all');
   const [provider, setProvider] = useState('');
   const [grouped, setGrouped] = useState(false);
@@ -70,41 +71,83 @@ export default function PanPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [checking, setChecking] = useState<number[]>([]);
-  const dists = data?.distributions ?? [];
-  const projects = data?.projects ?? [];
-  const byProject = new Map(projects.map((p) => [p.id, p]));
-  const channels = groupRows(dists);
-  const filtered = dists.filter((d) => !provider || d.provider === provider);
-  const active = tabs.find((t) => t.key === tab)!;
-  const table = useProjectTable<Distribution>(
-    {
-      data: filtered.filter(active.match),
-      pageSize: grouped ? 5 : 15,
-      searchText: (d) =>
-        [d.project_name, PAN_PROVIDER_LABELS[d.provider], d.release?.tag, d.url].join(' '),
-      sortValue: (d, key) =>
-        key === 'project'
-          ? d.project_name
-          : key === 'id'
-            ? d.id
-            : key === 'provider'
-              ? d.provider
-              : key === 'status'
-                ? d.status
-                : key === 'sort_order'
-                  ? d.sort_order
-                  : null,
-      initialSort: { key: 'id', dir: 'asc' },
-    },
-    (d) => byProject.get(d.project_id!),
+  const [query, search] = useState(''),
+    [pageNo, setPage] = useState(1);
+  const [sortKey, sort] = useState('id'),
+    [sortDir, direction] = useState<'asc' | 'desc'>('asc');
+  const { data: options } = useApi<{ projects: PanProject[] }>(
+    () => apiGet('/api/pan-distributions?view=projects'),
+    [],
   );
-  const groups = grouped ? [...groupRows(table.filtered).entries()] : [];
-  const total = grouped ? groups.length : table.total;
-  const page = Math.min(table.page, Math.max(1, Math.ceil(total / table.pageSize)));
-  const pageGroups = groups.slice((page - 1) * table.pageSize, page * table.pageSize);
-  const rows = grouped ? pageGroups.flatMap(([, list]) => list) : table.rows;
+  const reset = () => {
+    setPage(1);
+    setSelectedIds([]);
+  };
+  const filters = useProjectFilters(options?.projects ?? [], reset);
+  const [focus, setFocus] = useState('');
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.has('project_id')) search('#' + params.get('project_id'));
+    if (params.has('pan')) setFocus(params.get('pan')!);
+    const t = params.get('tab');
+    if (t && tabs.some((x) => x.key === t)) setTab(t);
+  }, []);
+  const params = new URLSearchParams({
+    tab,
+    provider,
+    grouped: String(grouped),
+    group: filters.group,
+    tag: filters.tag,
+    page: String(pageNo),
+    sort: sortKey,
+    dir: sortDir,
+    q: query,
+    pan: focus,
+  }).toString();
+  const {
+    data,
+    loading,
+    error: loadError,
+    reload,
+  } = useApi<Directory>(
+    () => apiGet('/api/pan-distributions?' + params, { toast: false }),
+    [params],
+  );
+  const dists = data?.distributions ?? [];
+  const byProject = new Map((options?.projects ?? []).map((p) => [p.id, p]));
+  for (const p of data?.projects ?? []) byProject.set(p.id, p);
+  const projects = [...byProject.values()];
+  const channels = groupRows(dists);
+  const active = tabs.find((t) => t.key === tab)!;
+  const byId = new Map(dists.map((d) => [d.id, d]));
+  const rows = (data?.ids ?? []).flatMap((id) => byId.get(id) ?? []);
+  const pageGroups = [...groupRows(rows).entries()];
+  const total = data?.total ?? 0,
+    page = data?.page ?? 1;
+  const table = {
+    query,
+    setQuery: (q: string) => {
+      search(q);
+      reset();
+    },
+    sortKey,
+    sortDir,
+    onSort: (k: string) => {
+      sort(k);
+      direction(sortKey === k && sortDir === 'asc' ? 'desc' : 'asc');
+      reset();
+    },
+    setPage,
+    pageSize: grouped ? 5 : 15,
+    filtered: rows,
+    filters: filters.controls,
+  };
   const pageIds = rows.filter(checkable).map((d) => d.id);
-  const visibleMap = new Map(table.filtered.map((d) => [d.id, d]));
+  const stored = useRef(new Map<number, Distribution>());
+  useEffect(() => {
+    for (const row of rows) if (selectedIds.includes(row.id)) stored.current.set(row.id, row);
+  }, [data, selectedIds]);
+  const visibleMap = new Map([...stored.current, ...byId]);
   const selectedRows = selectedIds
     .map((id) => visibleMap.get(id))
     .filter((d): d is Distribution => !!d);
@@ -119,9 +162,7 @@ export default function PanPage() {
     const ids = records.map((r) => r.id);
     const allSelected = ids.length > 0 && ids.every((id) => selectedSet.has(id));
     setSelectedIds((prev) =>
-      allSelected
-        ? prev.filter((id) => !ids.includes(id))
-        : [...new Set([...prev, ...ids])],
+      allSelected ? prev.filter((id) => !ids.includes(id)) : [...new Set([...prev, ...ids])],
     );
   }
   async function runBulkConfirm() {
@@ -171,7 +212,13 @@ export default function PanPage() {
 
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current || !data) return;
+    if (
+      opened.current ||
+      !data ||
+      loading ||
+      (!focus && new URLSearchParams(location.search).has('pan'))
+    )
+      return;
     opened.current = true;
     const params = new URLSearchParams(location.search);
     const key = params.get('tab');
@@ -181,7 +228,7 @@ export default function PanPage() {
     const item = data.distributions.find((d) => d.id === id);
     if (item) setEditor({ kind: 'single', item });
     else showToast('对应网盘已删除', 'error');
-  }, [data]);
+  }, [data, loading, focus]);
 
   async function runCheck(ids: number[], afterSave = false) {
     if (!ids.length) return;
@@ -233,7 +280,7 @@ export default function PanPage() {
     }
   }
 
-  // 按当前的搜索、筛选和排序跨页连续处理（支持待上传、版本待更新、异常待处理），保存一条后从队列中移除。
+  // 按当前的搜索、筛选和排序连续处理（支持待上传、版本待更新、异常待处理），保存一条后从队列中移除。
   const item = editor?.kind === 'single' ? editor.item : null;
   const completed = editor?.kind === 'single' ? (editor.completed ?? []) : [];
   const queueMatcher =
@@ -453,7 +500,7 @@ export default function PanPage() {
       <Tabs
         items={tabs.map((t) => ({
           key: t.key,
-          label: t.label + ' (' + filtered.filter(t.match).length + ')',
+          label: t.label + ' (' + (data?.counts[t.key] ?? 0) + ')',
         }))}
         activeKey={tab}
         onChange={(key) => {
@@ -527,7 +574,7 @@ export default function PanPage() {
               onClick={() => setSelectedIds(table.filtered.map((d) => d.id))}
               className="text-xs text-[var(--color-primary)] hover:underline"
             >
-              全选筛选结果 ({table.filtered.length})
+              全选本页 ({table.filtered.length})
             </button>
           )}
           <button

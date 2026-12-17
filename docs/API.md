@@ -11,6 +11,7 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | 健康检查（db 状态） |
+| GET | `/api/directory` | 公开目录。支持 `q`、`group`、`popular=true`、`page`，返回 `entries`、命中数 `total`、目录总数 `count`、分组与页大小 |
 | GET | `/api/site` | 当前 Host 的站点基础数据（Host 解析 + 多租户） |
 | POST | `/api/conversions/visit` | 记录本站已发布教程的匿名浏览会话（30 分钟去重；预览不采集） |
 | GET | `/api/search` | 站内搜索（固定窗口限流 + 结果缓存） |
@@ -77,14 +78,16 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET / POST | `/api/releases` | Release 列表 / 新建 |
+| GET / POST | `/api/intake` | 接入清单。POST 提交 `action=preview` 和数组 `inputs`，修正原批次时附带 `batch`。GET 按 `batch` 获取逐行预览、确认令牌与上线进度。POST 提交 `action=confirm`、`batch`、`token`，令牌变化返回 409 |
+| GET / POST | `/api/fleet` | GET 按 `group`、`kind` 和 `page` 查询待办，`export=1` 每页最多 5000 项。POST 支持 refresh、claim、retry、policy 以及带 batch 和站点 id 的 launch、verify、rollback |
+| GET / POST | `/api/releases` | 版本列表与新建。GET 支持 q、status、project_id、group_name、project_tag、sort、direction、page、limit，先过滤再分页。view=options 需项目 ID，最多 30 条 |
 | GET / PATCH / POST | `/api/releases/[id]` | Release 详情 / 更新 / 资产操作 |
 | DELETE | `/api/releases/[id]/assets/[assetId]` | 删除资产 |
 | GET / PUT | `/api/releases/[id]/summary` | 按目标站点读取、保存或发布中文摘要 |
 | POST | `/api/releases/[id]/summary-draft` | 生成摘要编辑稿，包含原文指纹 |
-| GET / POST | `/api/pan-distributions` | 网盘分发列表 / 新建 |
+| GET / POST | `/api/pan-distributions` | 网盘列表与新建。按 tab、provider、q、group、tag 过滤，page 从 1 开始。ids 给出本页顺序，distributions 含本页关联项目的其他渠道。view=projects 查询项目选项，project_id 查单项目 |
 | POST | `/api/pan-distributions/batch` | 同一项目批量登记网盘分享和待上传任务 |
-| GET | `/api/pan-distributions/files?project_id=N` | 上传参考，返回项目首选公开版本 `release` 和可下载文件 `files`。仅就绪、公开的标准 GitHub 下载地址返回 `github_url`，其他来源返回 `null` |
+| GET | `/api/pan-distributions/files?project_id=N` | 上传参考，返回项目首选公开版本 `release` 、可下载文件 `files` 和逐渠道差异 `changes`。仅就绪、公开的标准 GitHub 下载地址返回 `github_url`，其他来源返回 `null` |
 | POST | `/api/pan-distributions/check` | 管理员手动巡检指定网盘链接，单次最多 50 条 |
 | PATCH / DELETE | `/api/pan-distributions/[id]` | 网盘分发更新 / 删除 |
 
@@ -99,7 +102,8 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/api/sync/[projectId]` | 手动同步单项目 Release 元数据 |
-| POST | `/api/sync/batch` | 批量同步到期项目 |
+| POST | `/api/sync/batch` | 指定最多 500 个项目手动入队，复用已有任务 |
+| GET | `/api/sync/jobs?batches=recent` | 最近 5 个批次的排队、运行、成功、无变化、失败、跳过和清理数量 |
 | GET | `/api/sync/jobs` | 同步任务列表 |
 | GET | `/api/sync/jobs/[id]` | 同步任务详情（轮询终态） |
 
@@ -196,7 +200,7 @@
 
 ## 网盘巡检
 
-- `pan_health` 取值为 `healthy/dead/unknown`，未检测为 null。修改地址会清空检测结果和时间。维护任务每轮最多取 24 条从未检测或距上次检测至少 6 小时的 `READY/AUTH_REQUIRED` 链接，按最早检测时间优先。每批并发 4 条，单条超时 5 秒。
+- `pan_health` 取值为 `healthy/dead/unknown`，未检测为 null。修改地址会清空检测结果和时间。维护任务每轮最多取 40 条从未检测或距上次检测至少 6 小时的 `READY/AUTH_REQUIRED` 链接，按最早检测时间优先。每批并发 4 条，单条超时 5 秒。
 - 巡检只请求支持的 HTTPS 网盘域名，不跟随重定向，最多分析前 16 KiB。HTTP 404、410 或页面明确提示失效时自动隐藏，复检可访问时恢复展示。超时、限流、服务异常或不支持的域名需人工确认，不改变已下线链接的可用性。页面可访问不保证分享内容和提取码有效。
 - 手动检测接收 `{ ids?, markInvalid? }`，也可检测人工标记的 `INVALID` 链接。默认保存巡检结果，`markInvalid: false` 只读，`markInvalid: true` 将明确失效的链接另标为 `INVALID`。人工禁用和人工标记失效的链接不会自动上线。响应包含 `checked/invalidCount/unknownCount/results`，每条的 `applied` 表示结果是否写入，检测期间改过的链接不会被旧结果覆盖。
 

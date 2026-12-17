@@ -27,6 +27,7 @@
 | `GITHUB_APP_ID` | GitHub App ID（私有仓 API 授权） |
 | `GITHUB_APP_PRIVATE_KEY` | GitHub App 私钥 |
 | `GITHUB_APP_INSTALLATION_ID` | GitHub App 安装 ID |
+| `EMBEDDED_GITHUB_SYNC` | Admin 内嵌 GitHub 同步，Compose 默认 true，使用 systemd timer 时设为 false |
 | `GITHUB_TOKEN_PUBLIC` | 公开仓只读 Token |
 | `GITHUB_TOKEN_PRIVATE` | 私有仓只读 Token |
 

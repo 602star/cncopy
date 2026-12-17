@@ -44,22 +44,17 @@ export default function WorkersPage() {
   const syncIntervalHours = settingsApi.data?.settings['sync.interval_hours'] ?? '24';
   const projects = data?.projects ?? [];
 
-  const activeProjects = projects.filter((p) => p.status === 'ACTIVE');
+  const activeProjects = projects.filter((p) => p.status === 'ACTIVE' && p.github_owner && p.github_repo);
   const dueProjects = activeProjects.filter(isDue);
   const erroredProjects = activeProjects.filter(
     (p) => p.sync_status === 'error' || p.consecutive_failures > 0,
   );
 
-  // 下次调度时间 = 到期项目中最早的 next_sync_at(若有);否则为「立即」。
-  const nextRunTs = dueProjects
-    .map((p) => (p.next_sync_at ? new Date(p.next_sync_at).getTime() : Date.now()))
-    .reduce((min, t) => Math.min(min, t), Date.now());
-  const hasFutureDue = dueProjects.some((p) => p.next_sync_at && new Date(p.next_sync_at).getTime() > Date.now());
-
-  // 最近一次运行 = 所有项目最近同步时间的最大值。
-  const lastRunTs = projects
-    .map((p) => (p.last_sync_at ? new Date(p.last_sync_at).getTime() : 0))
-    .reduce((max, t) => Math.max(max, t), 0);
+  const tasks = useApi<{heartbeats:{job_key:string;display_status:string;last_started_at:string|null;last_success_at:string|null}[]}>(()=>apiGet('/api/logs/tasks?limit=1'),[])
+  const beat=tasks.data?.heartbeats.find(h=>h.job_key==='github-sync')
+  const healthy=beat && ['healthy','running'].includes(beat.display_status)
+  const oldestDue = Math.min(...dueProjects.map(p=>p.next_sync_at?Date.parse(p.next_sync_at):Infinity));
+  const nextRunTs=Math.min(...activeProjects.map(p=>p.next_sync_at?Date.parse(p.next_sync_at):0))
 
   const table = useProjectTable<Project>({
     data: dueProjects,
@@ -86,6 +81,7 @@ export default function WorkersPage() {
         const releases = (job.result as { releases?: number } | null)?.releases;
         showToast(`同步完成，处理 ${releases ?? '—'} 个 Release`, 'success');
       } else if (job.status === 'not_modified') showToast('无更新（304 not modified）', 'success');
+      else if(job.status!=='error') showToast('任务仍在排队或执行，请稍后查看','info');
       else showToast(`同步失败：${job.error ?? '未知错误'}`, 'error');
       void reload();
     } catch {
@@ -163,23 +159,23 @@ export default function WorkersPage() {
         <Card>
           <p className="text-sm font-medium text-[var(--color-muted-foreground)]">调度状态</p>
           <p className="mt-1 text-lg font-semibold text-[var(--color-foreground)]">
-            <Badge variant={erroredProjects.length === 0 ? 'success' : 'danger'}>
-              {erroredProjects.length === 0 ? '正常' : '有异常'}
+            <Badge variant={healthy ? 'success' : 'danger'}>
+              {healthy ? beat?.display_status==='running'?'扫描中':'正常' : beat?'异常或已超时':'未收到心跳'}
             </Badge>
           </p>
           <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{erroredProjects.length} 个项目同步异常</p>
         </Card>
         <Card>
-          <p className="text-sm font-medium text-[var(--color-muted-foreground)]">下次运行</p>
+          <p className="text-sm font-medium text-[var(--color-muted-foreground)]">项目下次到期</p>
           <p className="mt-1 text-lg font-semibold text-[var(--color-foreground)]">
-            {hasFutureDue ? formatTime(new Date(nextRunTs).toISOString()) : '立即'}
+            {!activeProjects.length?'—':dueProjects.length?'已到期':formatTime(new Date(nextRunTs).toISOString())}
           </p>
-          <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{dueProjects.length} 个项目待调度</p>
+          <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{dueProjects.length} 个项目待调度{Number.isFinite(oldestDue)?` · 最长逾期 ${Math.floor((Date.now()-oldestDue)/60000)} 分钟`:""}</p>
         </Card>
         <Card>
-          <p className="text-sm font-medium text-[var(--color-muted-foreground)]">最近运行</p>
-          <p className="mt-1 text-lg font-semibold text-[var(--color-foreground)]">{lastRunTs ? formatTime(new Date(lastRunTs).toISOString()) : '—'}</p>
-          <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">{activeProjects.length} 个活跃项目</p>
+          <p className="text-sm font-medium text-[var(--color-muted-foreground)]">最近自动扫描</p>
+          <p className="mt-1 text-lg font-semibold text-[var(--color-foreground)]">{formatTime(beat?.last_started_at??null)}</p>
+          <p className="mt-0.5 text-xs text-[var(--color-muted-foreground)]">上次扫描成功 {formatTime(beat?.last_success_at??null)}</p>
         </Card>
       </div>
 

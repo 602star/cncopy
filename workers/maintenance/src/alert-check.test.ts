@@ -372,7 +372,7 @@ test('下载巡检只用 HEAD 访问公开 GitHub Release，失效源站不能�
   assert.ok(urls.has(url));
   urls.add('https://example.test/unknown');
   const hits: string[] = [];
-  await probeReleaseLinks(urls, async (input, options) => {
+  await probeReleaseLinks(db,urls, async (input, options) => {
     hits.push(String(input) + ' ' + options?.method + ' ' + options?.redirect);
     return new Response(null, { status: 404 });
   });
@@ -414,3 +414,26 @@ test('同阶段授权通知不重复，下一阶段失败后重试，续期自�
   assert.equal(calls, 4);
   assert.equal(readAlertCenter(db).alerts[0]?.status, 'resolved');
 });
+
+test('2000 条链接在 50 轮内覆盖，切换连接后不重复，已失效状态可恢复',async t=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'link-rotation-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const file=path.join(dir,'test.db')
+ const {db}=fixture(t,file)
+ const other=createConnection(file)
+ t.after(()=>other.close())
+ const db2=createDb(other)
+ const urls=new Set(Array.from({length:2000},(_,i)=>'https://github.com/demo/app/releases/download/v1/'+i+'.zip'))
+ const checked=new Set<string>()
+ const request:typeof fetch=async input=>{
+   const url=String(input)
+   checked.add(url)
+   return new Response(null,{status:url.endsWith('/0.zip')?404:200})
+ }
+ for(let i=0;i<50;i++) assert.equal(await probeReleaseLinks(i%2?db:db2,urls,request),40)
+ assert.equal(checked.size,2000)
+ assert.equal(await probeReleaseLinks(db,urls,request),0)
+ other.exec("UPDATE release_checks SET next_at=0 WHERE status='dead'")
+ assert.equal(await probeReleaseLinks(db,urls,async()=>new Response(null,{status:200})),1)
+ assert.deepEqual(other.prepare("select count(*) n from release_checks where status='ok' and last_ok is not null").get(),{n:2000})
+})

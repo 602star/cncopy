@@ -24,7 +24,7 @@ function ensureTables(pool: ReturnType<typeof getPool>): void {
         project_id INTEGER NOT NULL,
         trigger TEXT NOT NULL DEFAULT 'manual',
         status TEXT NOT NULL DEFAULT 'pending',
-        started_at INTEGER,
+        lease_until INTEGER, started_at INTEGER,
         finished_at INTEGER,
         result TEXT,
         error TEXT,

@@ -188,7 +188,7 @@ export function memberProfile(db: Db, member: typeof members.$inferSelect) {
       assets,
       and(
         eq(codes.scope_type, 'asset'),
-        eq(assets.id, codes.scope_id),
+        eq(assets.id, codes.scope_id),eq(assets.withdrawn,false),
         eq(assets.project_id, sites.project_id),
       ),
     )

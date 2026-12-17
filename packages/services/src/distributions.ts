@@ -7,7 +7,7 @@ import {
   type DistributionType,
   type PanProvider,
 } from '@cncopy/shared';
-import { assetDistributions, releaseAssets, releases, projects } from '@cncopy/db';
+import { assetDistributions, releaseAssets, releases, projects, panUploads } from '@cncopy/db';
 
 /**
  * Distribution 读取与重定向解析(依据 V1_IMPLEMENTATION_PLAN.md §20)。
@@ -30,6 +30,7 @@ export interface DistributionSummary {
 export interface PanDistribution {
   id: number;
   projectId: number;
+  confirmedRelease?: { id: number; tag: string };
   health: typeof assetDistributions.$inferSelect.pan_health;
   provider: PanProvider;
   url: string | null;
@@ -92,8 +93,24 @@ export async function listPanDistributionsForProject(
     .where(and(eq(assetDistributions.project_id, projectId), eq(assetDistributions.type, 'PAN')))
     .orderBy(asc(assetDistributions.sort_order), asc(assetDistributions.id));
 
+  const versions = new Map(
+    db
+      .select({ distribution: panUploads.distribution_id, id: releases.id, tag: releases.tag })
+      .from(panUploads)
+      .innerJoin(releases, eq(releases.id, panUploads.release_id))
+      .where(
+        and(
+          eq(releases.project_id, projectId),
+          eq(releases.draft, false),
+          inArray(releases.status, ['ACTIVE', 'PRERELEASE']),
+        ),
+      )
+      .all()
+      .map((r) => [r.distribution, { id: r.id, tag: r.tag }]),
+  );
   return rows.map((d) => ({
     id: d.id,
+    confirmedRelease: versions.get(d.id),
     projectId: d.project_id ?? projectId,
     health: d.pan_health,
     provider: d.provider,
@@ -139,6 +156,7 @@ async function githubChannel(db: Db, projectId: number, assetId: number) {
     )
     .where(
       and(
+        eq(releaseAssets.withdrawn, false),
         eq(releaseAssets.id, assetId),
         eq(releaseAssets.project_id, projectId),
         eq(releases.project_id, projectId),
@@ -181,7 +199,14 @@ export async function findPanRedirect(db: Db, projectId: number, distributionId:
     provider: target.provider,
     // 备用渠道有提取码时先回到本站展示正确的码，避免拿原渠道的码去解锁。
     confirmId:
-      fallback && (target.accessCode || target.status === 'AUTH_REQUIRED') ? target.id : null,
+      fallback &&
+      (!selected.confirmedRelease ||
+        selected.confirmedRelease.id !== target.confirmedRelease?.id ||
+        target.health !== 'healthy' ||
+        target.accessCode ||
+        target.status === 'AUTH_REQUIRED')
+        ? target.id
+        : null,
   };
 }
 
@@ -210,6 +235,21 @@ export async function downloadAlternatives(
       accessCode: null,
       automatic: !github.auth && new URL(github.url).origin === 'https://github.com',
     });
+  const confirmed = new Set(
+    db
+      .select({ id: panUploads.distribution_id })
+      .from(panUploads)
+      .innerJoin(releaseAssets, eq(releaseAssets.release_id, panUploads.release_id))
+      .where(
+        and(
+          eq(releaseAssets.id, assetId),
+          eq(releaseAssets.project_id, projectId),
+          eq(releaseAssets.withdrawn, false),
+        ),
+      )
+      .all()
+      .map((row) => row.id),
+  );
   for (const pan of availablePanLinks(await listPanDistributionsForProject(db, projectId))) {
     choices.push({
       channel: 'pan',
@@ -218,7 +258,11 @@ export async function downloadAlternatives(
         (PAN_PROVIDER_LABELS[pan.provider] ?? '网盘') +
         (pan.status === 'AUTH_REQUIRED' ? '（需授权）' : ''),
       accessCode: pan.accessCode,
-      automatic: pan.status === 'READY' && !pan.accessCode && pan.health === 'healthy',
+      automatic:
+        confirmed.has(pan.id) &&
+        pan.status === 'READY' &&
+        !pan.accessCode &&
+        pan.health === 'healthy',
     });
   }
   return choices;

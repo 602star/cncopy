@@ -92,7 +92,7 @@ func (r *sqliteRepo) FindAssetByID(ctx context.Context, assetID int64) (*Asset, 
 	const q = `SELECT ra.id, ra.release_id, ra.project_id, ra.github_asset_id, ra.name, ra.size, ra.content_type, ra.digest, ra.browser_download_url
 FROM release_assets ra
 JOIN releases rel ON rel.id = ra.release_id
-WHERE ra.id = ? AND rel.draft = 0 AND rel.status IN (?, ?)
+WHERE ra.id = ? AND ra.withdrawn=0 AND rel.draft = 0 AND rel.status IN (?, ?)
 LIMIT 1`
 	row := r.db.QueryRowContext(ctx, q, assetID, contract.ReleaseStatusActive, contract.ReleaseStatusPrerelease)
 	var a Asset

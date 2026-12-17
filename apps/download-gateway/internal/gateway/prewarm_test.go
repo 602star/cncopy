@@ -28,7 +28,7 @@ func TestPrewarmCandidates(t *testing.T) {
  INSERT INTO download_sessions VALUES(1,1,1,unixepoch(),'success',0,100),(1,1,2,unixepoch(),'success',0,100),
  (1,1,2,unixepoch(),'success',0,100),(1,1,3,unixepoch(),'success',1,100),(1,1,4,unixepoch(),'CLIENT_ABORT',0,100);
  INSERT INTO releases(id, project_id,tag,published_at) VALUES(11,100,'v2',unixepoch());
- INSERT INTO release_assets SELECT 2,11,100,2002,name,size,content_type,digest,browser_download_url FROM release_assets WHERE id=1;`)
+ INSERT INTO release_assets SELECT 0,2,11,100,2002,name,size,content_type,digest,browser_download_url FROM release_assets WHERE id=1;`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-import { desc, eq, inArray, syncJobs } from '@cncopy/db';
+import { auditLogs, desc, eq, inArray, syncJobs } from '@cncopy/db';
 import { defineApi, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
@@ -28,6 +28,40 @@ export const GET = defineApi({
 
     const limit = Math.min(200, Math.max(1, Number(limitRaw) || 20));
 
+    if (url.searchParams.get('batches') === 'recent') {
+      const batches = db
+        .select({ id: auditLogs.id, at: auditLogs.created_at, after: auditLogs.after })
+        .from(auditLogs)
+        .where(eq(auditLogs.action, 'project.sync_batch'))
+        .orderBy(desc(auditLogs.id))
+        .limit(5)
+        .all();
+      return ok({
+        batches: batches.map((b) => {
+          const ids = b.after?.job_ids;
+          const states = Array.isArray(ids)
+            ? db
+                .select({ status: syncJobs.status })
+                .from(syncJobs)
+                .where(inArray(syncJobs.id, ids.filter(Number.isInteger).slice(0, 500)))
+                .all()
+            : [];
+          const count = (status: string) => states.filter((row) => row.status === status).length;
+          return {
+            id: b.id,
+            at: b.at,
+            pending: count('pending'),
+            running: count('running'),
+            ok: count('ok'),
+            unchanged: count('not_modified'),
+            error: count('error'),
+            skipped: Number(b.after?.skipped_unconfigured ?? 0),
+            expired: Array.isArray(ids) ? ids.length - states.length : 0,
+          };
+        }),
+      });
+    }
+
     if (idsRaw) {
       const ids = idsRaw
         .split(',')
@@ -56,7 +90,11 @@ export const GET = defineApi({
       }
     }
 
-    const jobs = await db.select(jobSelection).from(syncJobs).orderBy(desc(syncJobs.id)).limit(limit);
+    const jobs = await db
+      .select(jobSelection)
+      .from(syncJobs)
+      .orderBy(desc(syncJobs.id))
+      .limit(limit);
     return ok({ jobs });
   },
 });

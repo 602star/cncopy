@@ -56,7 +56,7 @@ export const listPublicAssetNames = cache(async (projectId: number) => {
     .select({ name: releaseAssets.name })
     .from(releaseAssets)
     .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
-    .where(and(visibleReleases(projectId), eq(releaseAssets.project_id, projectId)));
+    .where(and(visibleReleases(projectId), eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, projectId)));
   return rows.map((row) => row.name);
 });
 
@@ -75,7 +75,7 @@ export const listReleaseDownloads = cache(async (projectId: number, releaseId: n
     .where(
       and(
         visibleReleases(projectId),
-        eq(releaseAssets.project_id, projectId),
+        eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, projectId),
         eq(releaseAssets.release_id, releaseId),
       ),
     )
@@ -103,7 +103,7 @@ export const getPublicReleaseByTag = cache(
     const assets = await db
       .select()
       .from(releaseAssets)
-      .where(eq(releaseAssets.release_id, release.id))
+      .where(and(eq(releaseAssets.withdrawn,false),eq(releaseAssets.release_id, release.id)))
       .orderBy(asc(releaseAssets.name));
 
     return { release, assets };
@@ -124,7 +124,7 @@ export async function chooseDownload(projectId: number, rows: ReleaseListItem[],
     .where(
       and(
         visibleReleases(projectId),
-        eq(releaseAssets.project_id, projectId),
+        eq(releaseAssets.withdrawn, false), eq(releaseAssets.project_id, projectId),
         eq(releases.prerelease, false),
       ),
     );

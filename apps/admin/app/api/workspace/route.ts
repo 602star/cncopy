@@ -7,7 +7,7 @@ import {
   projects,
   siteRules,
   siteHosts,
-  getSiteContentJson,
+  siteContents,
   releases,
   dailyReports,
 } from '@cncopy/db';
@@ -17,8 +17,12 @@ import { defineApi, ok, err } from '@/lib/api';
 import { siteCreateSchema } from '@/lib/validation';
 import { writeAuditInTransaction } from '@/lib/audit';
 import { diagnostics } from '@/lib/seo-diagnostics';
+import { createHash } from 'node:crypto';
+
+// 只缓存纯诊断结果。读取文件时保留实时校验，跨站标题冲突在使用缓存后单独处理。
+const cache = new Map<number, { signature: string; issues: string[] }>();
 export const GET = defineApi({
-  handler: async ({ db }) => {
+  handler: async ({ db, request }) => {
     const list = db.select().from(sites).orderBy(sites.domain).all();
     const options = db
       .select({ id: projects.id, name: projects.name, key: projects.key })
@@ -30,6 +34,13 @@ export const GET = defineApi({
         .from(siteRules)
         .all()
         .map((r) => [r.site_id, r]),
+    );
+    const contentMap = new Map(
+      db
+        .select({ id: siteContents.site_id, value: siteContents.content_json })
+        .from(siteContents)
+        .all()
+        .map((c) => [c.id, c.value]),
     );
     const tags = new Map<number, Set<string>>();
     for (const row of db
@@ -47,22 +58,32 @@ export const GET = defineApi({
         .toLowerCase();
     }
     for (const row of list) titles.set(title(row), (titles.get(title(row)) ?? 0) + 1);
+    const current = new Set(list.map((row) => row.id));
+    for (const id of cache.keys()) if (!current.has(id)) cache.delete(id);
     const rows = await Promise.all(
       list.map(async (row) => {
         let issues: string[];
         try {
-          const json = await getSiteContentJson(db, row.id);
-          const content = json
-            ? parseSiteContent(JSON.parse(json))
-            : readSiteContentFile(
-                contentSlug(row.slug, options.find((o) => o.id === row.project_id)!.key),
-              );
-          issues = diagnostics(
-            row.domain,
-            row.seo_json,
-            content,
-            tags.get(row.project_id) ?? new Set(),
-          );
+          const json = contentMap.get(row.id);
+          const versions = tags.get(row.project_id) ?? new Set<string>();
+          const signature =
+            json &&
+            createHash('sha256')
+              .update(json)
+              .update(JSON.stringify([row.domain, row.seo_json, [...versions]]))
+              .digest('hex');
+          const cached = cache.get(row.id);
+          if (signature && cached?.signature === signature) {
+            issues = [...cached.issues];
+          } else {
+            const content = json
+              ? parseSiteContent(JSON.parse(json))
+              : readSiteContentFile(
+                  contentSlug(row.slug, options.find((o) => o.id === row.project_id)!.key),
+                );
+            issues = diagnostics(row.domain, row.seo_json, content, versions);
+            if (signature) cache.set(row.id, { signature, issues: [...issues] });
+          }
         } catch {
           issues = ['无法读取已发布内容'];
         }
@@ -78,11 +99,20 @@ export const GET = defineApi({
         };
       }),
     );
+    const params = new URL(request.url).searchParams;
+    const q = params.get('q')?.trim().toLowerCase() ?? '';
+    const matches = rows.filter(
+      (r) =>
+        (!params.has('issues') || r.issues.length) &&
+        (r.domain + ' ' + r.name).toLowerCase().includes(q),
+    );
+    const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
     const day = yesterday();
     const report = db.select().from(dailyReports).where(eq(dailyReports.day, day)).get();
     return ok(
       {
-        sites: rows,
+        sites: matches.slice((page - 1) * 50, page * 50),
+        total: matches.length,
         projects: options,
         day,
         summary: report?.payload ?? dailySummary(db, day),

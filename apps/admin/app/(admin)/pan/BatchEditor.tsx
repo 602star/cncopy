@@ -3,7 +3,7 @@ import { Button, Checkbox, Input, Modal, Textarea, showToast } from '@cncopy/ui'
 import { PAN_PROVIDER_LABELS } from '@cncopy/shared/enums';
 import { ResourceSelect } from '@/components/ResourceSelect';
 import { projectOptions } from '@/lib/use-site-directory';
-import { apiPost, messageForError } from '@/lib/api-client';
+import { apiGet, useApi, apiPost, messageForError } from '@/lib/api-client';
 import { panHome, parsePanBatch, parsePanShare, validPanUrl } from '@/lib/pan-share';
 import {
   needsUpdate,
@@ -32,11 +32,21 @@ export function BatchEditor({
   onSaved,
 }: Props) {
   // 检测完成会刷新列表，保留打开表单时核对过的版本和渠道修订号。
-  const [{ projects, distributions }] = useState({
+  const [{ projects, distributions: loaded }] = useState({
     projects: currentProjects,
     distributions: currentRows,
   });
   const [projectId, setProjectId] = useState(initialProject ?? 0);
+  const current = useApi<{ distributions: Distribution[] }>(
+    () =>
+      projectId
+        ? apiGet('/api/pan-distributions?project_id=' + projectId)
+        : Promise.resolve({ distributions: [] }),
+    [projectId],
+  );
+  const distributions = current.data?.distributions.some((d) => d.project_id === projectId)
+    ? current.data.distributions
+    : loaded;
   const [lines, setLines] = useState<Line[]>([]);
   const [bulk, setBulk] = useState('');
   const [error, setError] = useState('');

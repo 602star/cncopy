@@ -6,7 +6,7 @@ import {
   type PanProvider,
 } from '@cncopy/shared/enums';
 import { ResourceSelect } from '@/components/ResourceSelect';
-import { apiPatch, apiPost, messageForError } from '@/lib/api-client';
+import { apiGet, useApi, apiPatch, apiPost, messageForError } from '@/lib/api-client';
 import { panHome, parsePanShare, validPanUrl } from '@/lib/pan-share';
 import { projectOptions } from '@/lib/use-site-directory';
 
@@ -34,13 +34,23 @@ interface Props {
 export function PanEditor({
   item,
   projects,
-  distributions,
+  distributions: loaded,
   initialProject,
   hasNext,
   onClose,
   onSaved,
 }: Props) {
   const [projectId, setProjectId] = useState(item?.project_id ?? initialProject ?? 0);
+  const current = useApi<{ distributions: Distribution[] }>(
+    () =>
+      projectId
+        ? apiGet('/api/pan-distributions?project_id=' + projectId)
+        : Promise.resolve({ distributions: [] }),
+    [projectId],
+  );
+  const distributions = current.data?.distributions.some((d) => d.project_id === projectId)
+    ? current.data.distributions
+    : loaded;
   const [provider, setProvider] = useState<PanProvider>(
     item && item.provider !== 'NONE'
       ? item.provider

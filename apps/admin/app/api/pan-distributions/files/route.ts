@@ -1,4 +1,5 @@
 import {
+  sql,
   and,
   eq,
   asc,
@@ -34,7 +35,13 @@ export const GET = defineApi({
       })
       .from(assets)
       .leftJoin(channels, and(eq(channels.asset_id, assets.id), eq(channels.type, 'GITHUB')))
-      .where(and(eq(assets.project_id, id), eq(assets.release_id, release.id)))
+      .where(
+        and(
+          eq(assets.withdrawn, false),
+          eq(assets.project_id, id),
+          eq(assets.release_id, release.id),
+        ),
+      )
       .orderBy(asc(assets.name))
       .all();
     const files = rows
@@ -51,6 +58,18 @@ export const GET = defineApi({
           github_url: url && officialAsset(url) ? url : null,
         };
       });
-    return ok({ release, files });
+    const changes = db.all<{
+      provider: string;
+      previous: string | null;
+      name: string;
+      change: string;
+    }>(sql`with targets as (select d.provider,d.id,u.release_id,r.tag previous from asset_distributions d left join pan_uploads u on u.distribution_id=d.id left join releases r on r.id=u.release_id where d.project_id=${id} and d.type='PAN' and d.status!='DISABLED' and u.release_id is not ${release.id}
+ and not exists(select 1 from project_policy pol where pol.project_id=d.project_id and d.provider not in (select value from json_each(pol.providers))))
+ select t.provider,t.previous,a.name,case when b.id is null then '新增' when a.size<>b.size or a.digest is not b.digest then '变更' else '需核对' end change
+ from targets t join release_assets a on a.release_id=${release.id} and a.withdrawn=0 and a.size>0
+ left join release_assets b on b.release_id=t.release_id and b.name=a.name and b.withdrawn=0
+ where b.id is null or a.size<>b.size or a.digest is null or a.digest is not b.digest
+ union all select t.provider,t.previous,b.name,'移除' from targets t join release_assets b on b.release_id=t.release_id and b.withdrawn=0 where not exists(select 1 from release_assets a where a.release_id=${release.id} and a.withdrawn=0 and a.name=b.name)`);
+    return ok({ release, files, changes: changes.filter((r) => isDownloadableAsset(r.name)) });
   },
 });

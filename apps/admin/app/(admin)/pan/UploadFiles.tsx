@@ -4,6 +4,7 @@ import { copyText } from '@/lib/clipboard';
 import { formatBytes } from '@/lib/presentation';
 
 interface UploadReference {
+  changes?: { provider: string; previous: string | null; name: string; change: string }[];
   release: { id: number; tag: string; prerelease: boolean } | null;
   files: { id: number; name: string; size: number; github_url: string | null }[];
 }
@@ -38,6 +39,18 @@ export function UploadFiles({
       <summary className="cursor-pointer break-all font-medium">
         上传参考 · {release.tag} {release.prerelease && '（预发布）'} · {files.length} 个文件
       </summary>
+      {!!data.changes?.length && (
+        <details className="my-2">
+          <summary>按渠道核对文件差异（{data.changes.length}）</summary>
+          <div className="max-h-40 overflow-auto">
+            {data.changes.map((d, i) => (
+              <p key={i}>
+                {d.provider} · {d.previous ?? '未确认'} → {release.tag} · {d.change} {d.name}
+              </p>
+            ))}
+          </div>
+        </details>
+      )}
       <div className="mt-2 max-h-44 divide-y divide-[var(--color-border)] overflow-y-auto">
         {files.map((file) => (
           <div className="flex flex-wrap items-center gap-2 py-2 text-xs" key={file.id}>

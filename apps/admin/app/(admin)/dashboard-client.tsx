@@ -1,4 +1,5 @@
 'use client';
+import {Work} from './fleet/Work';
 
 import { Card, Badge, Skeleton, Table, type Column } from '@cncopy/ui';
 import { apiGet, apiPatch, useApi } from '@/lib/api-client';
@@ -242,6 +243,7 @@ export function DashboardClient() {
         </button>
       </div>
 
+      <Work compact/>
       <div><SectionTitle>概览</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="项目总数" value={overview.projects} />

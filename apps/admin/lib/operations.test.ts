@@ -390,8 +390,11 @@ test('发布列表先匹配项目分组和完整标签再取最近 500 条，版
   );
   assert.deepEqual(await list('group_name=&project_tag=重点'), []);
   assert.deepEqual(await list('group_name=应用&project_tag='), []);
-  const options = await list('view=options&group_name=应用');
-  assert.equal(options.length, 502);
+  assert.deepEqual(await list('view=options&group_name=应用'),[]);
+  assert.equal((await list('view=options&project_id='+other!.id)).length,30);
+  assert.equal((await list('q=old&group_name=应用'))[0]?.tag,'old');
+  const options = await list('view=options&project_id='+old!.id);
+  assert.equal(options.length, 1);
   assert.equal(options.at(-1)?.tag, 'old');
   assert.ok(!('asset_count' in options[0]!));
 });
@@ -541,6 +544,7 @@ test('人工审核、修改公告、定时发布、归档与过期审批冲突',
  const row=await created.json()
  assert.equal(row.status,'DRAFT')
  const patch=(body:unknown)=>releaseChange(request(body,'PATCH'),{params:Promise.resolve({id:String(row.id)})})
+ assert.equal((await patch({status:'ACTIVE'})).status,409)
  assert.equal((await patch({status:'DRAFT',scheduled_at:new Date(0).toISOString()})).status,400)
  assert.equal((await patch({status:'DRAFT',scheduled_at:new Date(Date.now()+60000).toISOString()})).status,200)
  assert.equal((await patch({issue_note:'暂缓'})).status,200)

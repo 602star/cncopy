@@ -110,6 +110,9 @@ export default async function DownloadPage({ searchParams }: { searchParams: Pro
                 {d.status === 'AUTH_REQUIRED' ? '（需授权）' : ''}
                 {d.accessCode ? ` · 提取码 ${d.accessCode}` : ''}
               </a>
+              <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
+                {d.confirmedRelease ? '已确认 '+d.confirmedRelease.tag+(selected && selected.id!==d.confirmedRelease.id?' · 所选版本待确认':'') : '版本待确认'}
+              </p>
               <DownloadFeedback pan={d.id} siteKey={siteKey} />
               </div>
             ))}

@@ -1,5 +1,9 @@
 import {
   and,
+  asc,
+  sql,
+  indexSubmissions,
+  lte,
   desc,
   eq,
   isNotNull,
@@ -84,8 +88,7 @@ export async function submitSiteReleases(
     try {
       const endpoint = indexNowSubmitUrl(indexNowKey, url);
       const resp = await fetchFn(endpoint, { method: 'GET', signal: AbortSignal.timeout(10_000) });
-      // 2xx 与 429(IndexNow 侧限流回压)均视为已送达,不阻塞提交循环。
-      if (resp.ok || resp.status === 429) submitted++;
+      if (resp.ok) submitted++;
       else lastErr = `IndexNow HTTP ${resp.status}: ${url}`;
     } catch (e) {
       lastErr = e instanceof Error ? e.message : String(e);
@@ -235,4 +238,79 @@ export async function submitAllActiveSites(
     errored,
     outcomes,
   };
+}
+
+// 一轮最多 20 条，原子认领后再请求网络。进程中断时租约自动到期。
+export async function drainIndexSubmissions(db: Db, opts?: SubmitOptions) {
+  const key = (opts?.indexNowKey ?? process.env.INDEXNOW_KEY ?? '').trim();
+  if (!key) return;
+  const q = indexSubmissions;
+  const now = Date.now();
+  const jobs = db
+    .select()
+    .from(q)
+    .where(lte(q.next_at, now))
+    .orderBy(asc(q.next_at), asc(q.id))
+    .limit(20)
+    .all();
+  const submit = async (job: typeof q.$inferSelect) => {
+    const lease = Date.now() + 60000;
+    if (
+      !db
+        .update(q)
+        .set({ next_at: lease })
+        .where(and(eq(q.id, job.id), lte(q.next_at, now)))
+        .run().changes
+    )
+      return;
+    const owns = and(eq(q.id, job.id), eq(q.next_at, lease));
+    const target = db
+      .select({ tag: releases.tag, domain: sites.domain })
+      .from(sites)
+      .innerJoin(projects, eq(sites.project_id, projects.id))
+      .innerJoin(releases, eq(releases.project_id, projects.id))
+      .where(
+        and(
+          eq(sites.id, job.site_id),
+          eq(releases.id, job.release_id),
+          eq(sites.status, 'ACTIVE'),
+          eq(projects.status, 'ACTIVE'),
+          eq(releases.status, 'ACTIVE'),
+          eq(releases.draft, false),
+          eq(releases.upstream_missing, false),
+          isNotNull(releases.published_at),
+        ),
+      )
+      .get();
+    if (!target) {
+      db.delete(q).where(owns).run();
+      return;
+    }
+    const link = 'https://' + target.domain + '/releases/' + encodeURIComponent(target.tag);
+    let limited = false;
+    try {
+      const result = await (opts?.fetchImpl ?? fetch)(indexNowSubmitUrl(key, link), {
+        method: 'GET',
+        signal: AbortSignal.timeout(4000),
+      });
+      if (result.ok) {
+        db.delete(q).where(owns).run();
+        return;
+      }
+      limited = result.status === 429;
+    } catch {
+      /* 超时或临时网络错误留待重试 */
+    }
+    db.update(q)
+      .set({
+        attempts: sql`attempts+1`,
+        next_at: Date.now() + 300000 * 2 ** Math.min(job.attempts, 8),
+      })
+      .where(owns)
+      .run();
+    return limited;
+  };
+  for (let i = 0; i < jobs.length; i += 4) {
+    if ((await Promise.all(jobs.slice(i, i + 4).map(submit))).some(Boolean)) break;
+  }
 }

@@ -155,8 +155,11 @@ export async function deliverUpdates(db: Db, send = sendMemberMail) {
         sql`EXISTS (SELECT 1 FROM members WHERE site_id = ${sites.id} AND subscribed_at IS NOT NULL)`,
       ),
     )
+    .orderBy(sql`(SELECT max(id) FROM mail_events WHERE site_id=${sites.id})`, sites.id)
     .all();
-  for (const site of active) {
+  // 每站一次，仍有收件人的站点回到队尾。下一轮按上次投递顺序继续。
+  while (active.length && stats.sent + stats.failed < 50 && Date.now() - started < 30000) {
+    const site = active.shift()!;
     const latest = db
       .select({
         id: releases.id,
@@ -186,15 +189,17 @@ export async function deliverUpdates(db: Db, send = sendMemberMail) {
         db
           .select({ name: releaseAssets.name, size: releaseAssets.size })
           .from(releaseAssets)
-          .where(eq(releaseAssets.release_id, latest.id))
+          .where(and(eq(releaseAssets.withdrawn, false), eq(releaseAssets.release_id, latest.id)))
           .all()
           .filter((a) => a.size > 0 && isDownloadableAsset(a.name))
           .map((a) => classifyAsset(a.name).platform),
       ),
     ];
-    while (stats.sent + stats.failed < 50 && Date.now() - started < 30000) {
+    if (!platforms.length) continue;
+    {
       const member = claim(db, site.id, latest.id, published, platforms);
-      if (!member) break;
+      if (!member) continue;
+      active.push(site);
       const where = and(
         eq(m.id, member.id),
         eq(m.unsubscribe_key, member.unsubscribe_key!),

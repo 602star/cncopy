@@ -122,7 +122,15 @@ test('重复同步保留归档与待审状态，缺失的上游版本暂停定�
         prerelease: false,
         body: '',
         published_at: '2026-01-01T00:00:00Z',
-        assets: [],
+        assets: [
+          {
+            id: id * 10,
+            name: 'app.exe',
+            size: 123,
+            browser_download_url:
+              'https://github.com/example/example/releases/download/v' + id + '/app.exe',
+          },
+        ],
       })),
     ),
   );

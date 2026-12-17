@@ -35,7 +35,7 @@ func (s *server) prewarmCandidates(ctx context.Context, now time.Time) ([]int64,
    JOIN releases r ON r.project_id=pr.id AND r.source='GITHUB' AND r.draft=0 AND r.status='ACTIVE' AND r.prerelease=0
    JOIN release_assets a ON a.release_id=r.id AND a.project_id=pr.id
    LEFT JOIN hot h ON h.asset_id=a.id
-   WHERE a.size BETWEEN 1 AND ? AND a.browser_download_url LIKE 'https://%'
+   WHERE a.withdrawn=0 AND a.size BETWEEN 1 AND ? AND a.browser_download_url LIKE 'https://%'
      AND (h.hits IS NOT NULL OR r.published_at BETWEEN ? AND ?)
  )
  SELECT id FROM candidates WHERE hits IS NOT NULL OR pos=1

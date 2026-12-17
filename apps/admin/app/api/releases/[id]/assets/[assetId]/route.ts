@@ -1,4 +1,4 @@
-import { and, assetDistributions, eq, releaseAssets } from '@cncopy/db';
+import { reconcilePublication, and, assetDistributions, eq, releaseAssets } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { badRequest, defineParamApi, err, notFound, ok } from '@/lib/api';
 import { LocalDiskBlobStore } from '@/lib/blob-store';
@@ -14,7 +14,12 @@ export const DELETE = defineParamApi<{ id: string; assetId: string }>({
   handler: async ({ db, ip }, { id, assetId }) => {
     const releaseId = Number(id);
     const assetIdNum = Number(assetId);
-    if (!Number.isInteger(releaseId) || releaseId <= 0 || !Number.isInteger(assetIdNum) || assetIdNum <= 0) {
+    if (
+      !Number.isInteger(releaseId) ||
+      releaseId <= 0 ||
+      !Number.isInteger(assetIdNum) ||
+      assetIdNum <= 0
+    ) {
       return badRequest('invalid_id');
     }
 
@@ -32,8 +37,14 @@ export const DELETE = defineParamApi<{ id: string; assetId: string }>({
       return err('not_manual_asset', 400, { message: '仅手动上传的资产可删除' });
     }
 
-    await db.delete(assetDistributions).where(eq(assetDistributions.asset_id, assetIdNum));
-    await db.delete(releaseAssets).where(eq(releaseAssets.id, assetIdNum));
+    db.transaction(
+      (tx) => {
+        tx.delete(assetDistributions).where(eq(assetDistributions.asset_id, assetIdNum)).run();
+        tx.delete(releaseAssets).where(eq(releaseAssets.id, assetIdNum)).run();
+        reconcilePublication(tx, releaseId);
+      },
+      { behavior: 'immediate' },
+    );
 
     const store = new LocalDiskBlobStore();
     await store.remove(asset.browser_download_url);

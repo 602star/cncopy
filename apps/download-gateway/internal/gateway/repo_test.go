@@ -32,7 +32,7 @@ CREATE TABLE site_hosts (
   host_type TEXT NOT NULL, enabled INTEGER NOT NULL
 );
 CREATE TABLE releases (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, tag TEXT NOT NULL, draft INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ACTIVE');
-CREATE TABLE release_assets (
+CREATE TABLE release_assets (withdrawn INTEGER NOT NULL DEFAULT 0,
   id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
   github_asset_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
   content_type TEXT, digest TEXT, browser_download_url TEXT NOT NULL
@@ -198,5 +198,25 @@ func TestOpenRealControlDBReadOnly(t *testing.T) {
 	}
 	if s == nil || s.Domain == "" {
 		t.Fatalf("unexpected site: %+v", s)
+	}
+}
+
+func TestWithdrawnAssetNotServed(t *testing.T) {
+	path := seedControlDB(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("UPDATE release_assets SET withdrawn=1 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := OpenRepo(context.Background(), "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.FindAssetByID(context.Background(), 1); err != ErrNotFound {
+		t.Fatalf("withdrawn asset: %v", err)
 	}
 }

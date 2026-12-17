@@ -9,7 +9,6 @@ Group=cncopy
 WorkingDirectory=REPO_ROOT_PLACEHOLDER
 EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
 # 锁文件放可写的数据目录(ProcessSystem=strict 下仓库根为只读)。
-Environment=GITHUB_SYNC_LOCK_FILE=REPO_ROOT_PLACEHOLDER/data/.github-sync.lock
 ExecStart=/usr/bin/pnpm --filter @cncopy/github-sync sync
 StandardOutput=journal
 StandardError=journal

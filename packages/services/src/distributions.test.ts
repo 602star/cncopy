@@ -9,6 +9,7 @@ import {
   projects,
   releases,
   releaseAssets,
+  panUploads,
   assetDistributions as dist,
   eq,
 } from '@cncopy/db';
@@ -95,6 +96,7 @@ test('scheduled checks hide confirmed failures, keep uncertain links offline and
   assert.equal(get(1).pan_health, 'dead');
   assert.equal(get(2).pan_health, 'healthy');
   assert.equal((await findPanRedirect(db, 1, 1))?.url, backup);
+  assert.equal((await findPanRedirect(db, 1, 1))?.confirmId, 2);
   assert.equal(
     (await checkPanLinks(db, { now, scheduled: true, request: requestWith(200) })).checked,
     0,
@@ -178,6 +180,10 @@ test('automatic alternatives require public GitHub or a checked public pan and a
   const { db, set } = fixture(t);
   set(2, { pan_health: 'healthy' });
   const choices = () => downloadAlternatives(db, 1, 1);
+  assert.ok((await choices()).filter((c) => c.channel === 'pan').every((c) => !c.automatic));
+  db.insert(panUploads)
+    .values({ distribution_id: 2, release_id: 1, confirmed_at: new Date() })
+    .run();
   assert.deepEqual(
     (await choices()).map((c) => [c.channel, c.id, c.automatic]),
     [

@@ -16,8 +16,7 @@ export interface BundleValidationIssue {
 }
 
 export type ValidateSiteBundleResult =
-  | { ok: true; bundle: SiteBundle }
-  | { ok: false; errors: BundleValidationIssue[] };
+  { ok: true; bundle: SiteBundle } | { ok: false; errors: BundleValidationIssue[] };
 
 function issuesFrom(error: unknown): BundleValidationIssue[] {
   const err = error as { issues?: unknown[]; errors?: unknown[] };
@@ -27,9 +26,7 @@ function issuesFrom(error: unknown): BundleValidationIssue[] {
   }
   return list.map((raw) => {
     const issue = (raw ?? {}) as { path?: unknown; message?: unknown };
-    const path = Array.isArray(issue.path)
-      ? issue.path.map((p) => String(p)).join('.')
-      : '(root)';
+    const path = Array.isArray(issue.path) ? issue.path.map((p) => String(p)).join('.') : '(root)';
     return { path, message: String(issue.message ?? 'invalid') };
   });
 }
@@ -55,6 +52,30 @@ export function validateSiteBundle(input: unknown): ValidateSiteBundleResult {
   if (!parsed.success) {
     return { ok: false, errors: issuesFrom(parsed.error) };
   }
+  const { site, hosts } = parsed.data;
+  const primary = hosts.filter((h) => h.enabled && h.host_type === 'PRIMARY');
+  const names = hosts.map((h) => h.hostname);
+  if (
+    primary.length !== 1 ||
+    primary[0]?.hostname !== site.domain ||
+    !primary[0].is_canonical ||
+    hosts.some((h) => h.enabled && h.is_canonical && h.host_type !== 'PRIMARY') ||
+    new Set(names).size !== names.length ||
+    [...names, site.www_domain, site.download_domain].some(
+      (n) =>
+        n !== null &&
+        !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/.test(n),
+    )
+  )
+    return {
+      ok: false,
+      errors: [
+        {
+          path: 'hosts',
+          message: '请使用唯一、已启用且与站点域名一致的规范主域，域名须小写且不可重复',
+        },
+      ],
+    };
   return { ok: true, bundle: parsed.data };
 }
 
@@ -62,7 +83,9 @@ export function validateSiteBundle(input: unknown): ValidateSiteBundleResult {
 export function parseSiteBundle(input: unknown): SiteBundle {
   const result = validateSiteBundle(input);
   if (!result.ok) {
-    throw new Error(`site bundle 校验失败: ${result.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`);
+    throw new Error(
+      `site bundle 校验失败: ${result.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
+    );
   }
   return result.bundle;
 }

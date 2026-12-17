@@ -46,11 +46,11 @@ CN Copy Platform 提供模块化的 systemd 服务单元，支持多节点部署
 | `cncopy-maintenance.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟） |
 | `cncopy-quota-recovery.service` + `.timer` | oneshot + timer | — | 主节点（每 15 秒回收中断下载的额度） |
 | `cncopy-full-backup.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟独立检查完整备份） |
-| `cncopy-github-sync.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟） |
+| `cncopy-github-sync.service` + `.timer` | oneshot + timer | — | 主节点（每 15 分钟） |
 
 > 后台定时任务（维护巡检 / 完整备份 / GitHub 元数据同步）已从 admin 进程剥离，交由
 > systemd timer 独立调度。四个任务都采用
-> oneshot + timer，`github-sync` 自带锁文件避免重叠。
+> oneshot + timer。Admin 设置 `EMBEDDED_GITHUB_SYNC=false`，自动和手动任务通过 SQLite 统一去重、领取并续租。
 
 ## 部署方式
 

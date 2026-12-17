@@ -1,4 +1,5 @@
 export * from './tenant';
+export * from './fleet';
 export * from './releases';
 export * from './redeem';
 export * from './download';

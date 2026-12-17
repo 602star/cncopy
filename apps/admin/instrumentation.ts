@@ -18,6 +18,24 @@ export async function register(): Promise<void> {
   const { getPool } = await import('./lib/db');
   attachSystemLogSink(() => createDb(getPool()));
 
+  if (process.env.NODE_ENV === 'production') {
+    const { kickIntake } = await import('./lib/intake');
+    kickIntake(createDb(getPool()));
+    const { refreshWork } = await import('./lib/fleet');
+    const refresh = () => {
+      try {
+        refreshWork(createDb(getPool()));
+      } catch (error) {
+        console.error('fleet refresh failed', error);
+      }
+    };
+    setInterval(refresh, 300000).unref();
+    setTimeout(refresh, 5000).unref();
+  }
+  if (process.env.EMBEDDED_GITHUB_SYNC === 'true') {
+    const { startSyncScheduler } = await import('./lib/sync-runner');
+    startSyncScheduler();
+  }
   if (process.env.EMBEDDED_MAINTENANCE === 'false') return;
 
   const { startEmbeddedMaintenance } = await import('./lib/embedded-maintenance');

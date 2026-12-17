@@ -9,6 +9,7 @@ import {
   assetDistributions as pan,
   downloadSessions as sessions,
   sites,
+  siteRules,
   projects,
   redeemBatches,
   redeemCodes,
@@ -19,7 +20,7 @@ import {
 } from '@cncopy/db';
 import {
   gatewaySnapshot,
-  downloadHealth,
+  downloadMatrix,
   probeReleaseLinks,
   updateAlerts,
   type AlertEvent,
@@ -45,6 +46,24 @@ export function collectAlerts(db: Db, now: Date, links?: Set<string>) {
     add('sync:' + p.id, '同步异常 · ' + p.key, `项目 ${p.key} 连续同步失败 ${p.n} 次`);
   }
   const nodes = gatewaySnapshot(db, now);
+  const checkRelease = downloadMatrix(db);
+  const mappings = db
+    .select({
+      project: sites.project_id,
+      domain: sites.domain,
+      github: siteRules.github,
+      direct: siteRules.direct,
+    })
+    .from(sites)
+    .leftJoin(siteRules, eq(siteRules.site_id, sites.id))
+    .where(eq(sites.status, 'ACTIVE'))
+    .all();
+  const byProject = new Map<number, typeof mappings>();
+  for (const row of mappings) {
+    const list = byProject.get(row.project) ?? [];
+    list.push(row);
+    byProject.set(row.project, list);
+  }
   const ready = nodes.some((n) => n.health === 'ready');
   for (const p of db
     .select({
@@ -69,17 +88,17 @@ export function collectAlerts(db: Db, now: Date, links?: Set<string>) {
         );
       }
     }
-    if (
-      !db
-        .select({ id: sites.id })
-        .from(sites)
-        .where(and(eq(sites.project_id, p.id), eq(sites.status, 'ACTIVE')))
-        .limit(1)
-        .get()
-    )
-      continue;
-    const check = downloadHealth(db, p.id, p.visibility, ready, links);
-    if (!check.ok) add('release:' + p.id, '默认下载异常 · ' + p.key, p.key + ' · ' + check.detail);
+    const failures: string[] = [];
+    for (const site of byProject.get(p.id) ?? []) {
+      const check = checkRelease(
+        p.id,
+        site.github === false ? 'DISABLED' : p.visibility,
+        ready && site.direct !== false,
+        links,
+      );
+      if (!check.ok) failures.push(site.domain + ' · ' + check.detail);
+    }
+    if (failures.length) add('release:' + p.id, '默认下载异常 · ' + p.key, failures.join('，'));
   }
   for (const node of nodes) {
     if (!node.enabled) continue;
@@ -243,7 +262,8 @@ export async function checkAlerts(
     const now = new Date();
     const links = new Set<string>();
     let alerts = collectAlerts(db, now, links);
-    if (await probeReleaseLinks(links)) alerts = collectAlerts(db, new Date());
+    const checked = await probeReleaseLinks(db, links);
+    if (checked) alerts = collectAlerts(db, new Date());
     if (results.some((r) => r.task === 'auto-backup' && r.status === 'error')) {
       alerts.push({
         key: 'backup:auto-backup',
@@ -257,7 +277,7 @@ export async function checkAlerts(
       task,
       status: result.failed.length ? 'error' : 'ok',
       count: alerts.length,
-      message: `当前告警 ${alerts.length} 条，送达 ${result.delivered.length}，失败 ${result.failed.length}`,
+      message: `公开链接 ${links.size} 条，本轮检查 ${checked} 条，当前告警 ${alerts.length} 条，送达 ${result.delivered.length}，失败 ${result.failed.length}`,
     };
   } catch (error) {
     logger.error('alert check failed', { error: String(error) });

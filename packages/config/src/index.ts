@@ -36,10 +36,6 @@ export const platformEnvSchema = z.object({
   GITHUB_TOKEN_PUBLIC: z.string().optional(),
   /** GitHub 私有仓 token(同步用)。 */
   GITHUB_TOKEN_PRIVATE: z.string().optional(),
-  /** github-sync 锁文件路径覆盖。 */
-  GITHUB_SYNC_LOCK_FILE: z.string().optional(),
-  /** github-sync 僵尸锁接管阈值(毫秒)。 */
-  GITHUB_SYNC_LOCK_STALE_MS: z.string().optional(),
   /** 代理信任模式(auto / cloudflare / proxy / off,默认 auto)。 */
   TRUST_PROXY_MODE: z.string().optional(),
   /** 额外可信反代 IP/CIDR 列表(逗号分隔)。 */

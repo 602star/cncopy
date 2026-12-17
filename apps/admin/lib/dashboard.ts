@@ -1,4 +1,4 @@
-import { panReminderCount } from './pan-directory';
+import { panCounts } from './pan-directory';
 import { gatewaySnapshot } from '@cncopy/services';
 import { and, count, eq, gte, gt, or, sql, lt, inArray } from '@cncopy/db';
 import {
@@ -132,13 +132,8 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
   });
 
   // ── 待办列表 ──
-  const [pendingPan, syncErrors, disabledSites] = await Promise.all([
-    db
-      .select({ count: count() })
-      .from(assetDistributions)
-      .where(and(eq(assetDistributions.type, 'PAN'), eq(assetDistributions.status, 'PENDING')))
-      .then((r) => r[0]?.count ?? 0),
-
+  const [panStats, syncErrors, disabledSites] = await Promise.all([
+    panCounts(db),
     db
       .select({
         id: projects.id,
@@ -225,8 +220,8 @@ export async function getDashboardOverview(db: ApiDb, now = new Date()) {
         reports: feedback.reports, updated_at: feedback.updated_at })
         .from(feedback).innerJoin(sites, eq(sites.id, feedback.site_id))
         .where(isNull(feedback.resolved_at)).orderBy(desc(feedback.updated_at)).all(),
-      pending_pan: pendingPan,
-      outdated_pan: panReminderCount(db),
+      pending_pan: panStats.pending,
+      outdated_pan: panStats.outdated,
       sync_errors: syncErrors,
       disabled_sites: disabledSites,
     },

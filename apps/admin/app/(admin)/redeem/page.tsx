@@ -85,18 +85,20 @@ export default function RedeemPage() {
   });
   const [errors, setErrors] = useState<FieldErrors>({});
 
+  const [versionProject,chooseProject]=useState('');
+  const [versionQuery,findVersion]=useState('');
   const needsVersions = showForm && (form.scope_type === 'release' || form.scope_type === 'asset');
   const versions = useApi<{ releases: { id: number; tag: string; name: string | null; project_id: number; project_name: string }[] }>(
-    () => needsVersions ? apiGet('/api/releases?view=options') : Promise.resolve({ releases: [] }),
-    [needsVersions],
+    () => needsVersions && versionProject ? apiGet('/api/releases?view=options&project_id='+versionProject+'&q='+encodeURIComponent(versionQuery)) : Promise.resolve({ releases: [] }),
+    [needsVersions,versionProject,versionQuery],
   );
   const releases = useMemo(() => {
     const byProject = new Map(projects?.map((p) => [p.id, p]));
-    return (versions.data?.releases ?? []).map((r) => ({
+    return (versions.data?.releases ?? []).filter(r=>String(r.project_id)===versionProject).map((r) => ({
       value: String(r.id), label: `${r.project_name} / ${r.tag} (#${r.id})`,
       project: byProject.get(r.project_id), keywords: r.name ?? '',
     }));
-  }, [versions.data, projects]);
+  }, [versions.data, projects,versionProject]);
 
   const table = useDataTable<RedeemBatch>({
     data: batches,
@@ -348,6 +350,10 @@ export default function RedeemPage() {
                   value={form.scope_id}
                   onChange={(value) => setForm({ ...form, scope_id: value })} />
               )}
+              {needsVersions&&<>
+                <ResourceSelect kind="项目" label="版本所属项目" placeholder="先选择项目" options={projectOptions(projects??[])} value={versionProject} onChange={id=>{chooseProject(id);findVersion('');changeAssetRelease('')}}/>
+                <Input label="版本搜索（最多显示 30 条）" value={versionQuery} onChange={e=>{findVersion(e.target.value);changeAssetRelease('')}}/>
+              </>}
               {form.scope_type === 'release' && (
                 <ResourceSelect kind="版本" label="Release" placeholder="请选择 Release" options={releases}
                   value={form.scope_id} error={errors.scope_id}

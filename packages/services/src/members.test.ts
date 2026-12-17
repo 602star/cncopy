@@ -175,6 +175,15 @@ test('只通知订阅后的最新稳定版，失败退避，成功去重，退�
   assert.equal(sent.length, 0);
   release('v1', 40);
   release('v2', 30);
+  db.insert(releaseAssets)
+    .values({
+      project_id: 1,
+      release_id: 4,
+      name: 'app.exe',
+      size: 10,
+      browser_download_url: 'https://app.test/file',
+    })
+    .run();
   assert.equal(
     (
       await deliverUpdates(db, async () => {
@@ -223,6 +232,15 @@ test('暂停版本邮件不影响验证码，永久退信暂停群发并隐藏�
     })
     .run();
   db.insert(releases).values({ project_id: 1, tag: 'v1', published_at: new Date() }).run();
+  db.insert(releaseAssets)
+    .values({
+      project_id: 1,
+      release_id: 1,
+      name: 'app.exe',
+      size: 10,
+      browser_download_url: 'https://app.test/file',
+    })
+    .run();
   const reject = async () => {
     throw { responseCode: 550, response: '550 5.1.1 ' + email };
   };
@@ -307,4 +325,42 @@ test('日报遵守北京时间与开关，失败冷却后重试，并发仅发�
   const later = () => sendDailyReport(db, new Date(+now + 600000), send);
   assert.deepEqual((await Promise.all([later(), later()])).sort(), [0, 1]);
   assert.equal(await later(), 0);
+});
+
+test('同一轮邮件交替投递不同站点，不让热门站点占满 50 个名额', async () => {
+  const db = fixture();
+  db.insert(siteHosts).values({ site_id: 2, hostname: 'other.test' }).run();
+  db.insert(settings)
+    .values([
+      { key: K.MEMBER_MAIL, value: 'true' },
+      { key: K.ALERT_EMAIL_FROM, value: email },
+      { key: K.ALERT_EMAIL_SMTP_HOST, value: 'test' },
+    ])
+    .run();
+  db.insert(releases).values({ project_id: 1, tag: 'v1', published_at: new Date() }).run();
+  db.insert(releaseAssets)
+    .values({
+      project_id: 1,
+      release_id: 1,
+      name: 'app.exe',
+      size: 10,
+      browser_download_url: 'https://app.test/file',
+    })
+    .run();
+  db.insert(members)
+    .values(
+      Array.from({ length: 52 }, (_, i) => ({
+        site_id: i === 51 ? 2 : 1,
+        email: i + '@app.test',
+        subscribed_at: new Date(Date.now() - 60000),
+        unsubscribe_key: 'k' + i,
+      })),
+    )
+    .run();
+  const sent: string[] = [];
+  await deliverUpdates(db, async (_cfg, to) => {
+    sent.push(to);
+  });
+  assert.equal(sent.length, 50);
+  assert.ok(sent.slice(0, 2).includes('51@app.test'));
 });

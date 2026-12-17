@@ -15,13 +15,13 @@ test('待上传网盘支持核对文件、粘贴分享、查重和替换链接',
     github_owner: 'test',
     github_repo: name,
   });
+  const id = await create('pan-distributions', { project_id, provider: 'QUARK' });
   const release = await create('releases', { project_id, tag: 'v1.0' });
   const upload = await page.request.post(ADMIN_BASE_URL + '/api/releases/' + release, {
     headers: { 'content-type': 'application/octet-stream', 'x-file-name': 'test-x64.zip' },
     data: Buffer.from('test'),
   });
   expect(upload.status()).toBe(201);
-  const id = await create('pan-distributions', { project_id, provider: 'QUARK' });
   await page.goto(ADMIN_BASE_URL + '/');
   await page.getByRole('link', { name: /网盘待上传/ }).click();
   await expect(page.getByRole('tab', { name: /待上传/ })).toHaveAttribute('aria-selected', 'true');
@@ -33,7 +33,9 @@ test('待上传网盘支持核对文件、粘贴分享、查重和替换链接',
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText(/上传参考 · v1.0/)).toBeVisible();
   await expect(dialog.getByLabel('优先级')).not.toBeVisible();
-  await expect(dialog.getByText('test-x64.zip')).toBeVisible();
+  await dialog.getByText('按渠道核对文件差异（1）').click();
+  await expect(dialog.getByText(/QUARK .*新增 test-x64\.zip/)).toBeVisible();
+  await expect(dialog.getByText('test-x64.zip', { exact: true })).toBeVisible();
   await expect(dialog.getByText(/GitHub 下载/)).toHaveCount(0);
   const input = dialog.getByLabel('网盘分享链接');
   const url = 'https://pan.baidu.com/s/example?src=test#file';
@@ -90,7 +92,15 @@ test('批量登记、连续处理、行内回车、单条检测和新版本提�
     github_owner: 'test',
     github_repo: name,
   });
-  await create('releases', { project_id, tag: 'v1' });
+  async function publish(tag: string) {
+    const release = await create('releases', { project_id, tag });
+    const upload = await page.request.post(ADMIN_BASE_URL + '/api/releases/' + release, {
+      headers: { 'content-type': 'application/octet-stream', 'x-file-name': 'test-x64.zip' },
+      data: Buffer.from(tag),
+    });
+    expect(upload.status()).toBe(201);
+  }
+  await publish('v1');
   await page.goto(ADMIN_BASE_URL + '/pan');
   const dialog = page.getByRole('dialog');
   const query = page.getByPlaceholder('搜索项目 / 网盘');
@@ -145,7 +155,7 @@ test('批量登记、连续处理、行内回车、单条检测和新版本提�
   await page.getByLabel('按网盘类型筛选').selectOption('');
   await button('按项目分组').click();
   await expect(page.getByText('已配置 5 / 9')).toBeVisible();
-  await create('releases', { project_id, tag: 'v2' });
+  await publish('v2');
   await page.goto(ADMIN_BASE_URL + '/');
   await page.getByRole('link', { name: /网盘版本待更新/ }).click();
   await query.fill(name);

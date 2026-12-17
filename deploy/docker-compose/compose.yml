@@ -39,6 +39,7 @@ services:
     environment:
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
+      EMBEDDED_GITHUB_SYNC: ${EMBEDDED_GITHUB_SYNC:-true}
       MAINTENANCE_INTERVAL_MS: "300000"
     # 覆盖 Dockerfile 的 nextjs(uid 1001)为 root,便于与宿主挂载卷及 web/gateway 共享 SQLite 文件写入。
     user: "0:0"

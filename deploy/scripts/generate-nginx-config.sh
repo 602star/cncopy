@@ -3,12 +3,13 @@
 #
 # 用法:
 #   cd <repo-root>
-#   bash deploy/scripts/generate-nginx-config.sh
+#   bash deploy/scripts/generate-nginx-config.sh [--preview]
+#   NGINX_BIN 可指定校验工具；NGINX_INTAKE_BATCH 可提前为已接入的草稿预留域名。
 #
 # 前置条件:
 #   - .env 文件存在且配置了 APP_BASE_DOMAIN / ADMIN_HOST / ANALYTICS_HOST
 #   - data/cncopy.db 存在
-#   - sqlite3 CLI 可用 (或通过 better-sqlite3 脚本)
+#   - Python 3 和 Node.js 可用
 #
 # 输出到 deploy/nginx/generated/:
 #   - site.conf       (每个 ACTIVE 站点一个 server 块)
@@ -47,7 +48,12 @@ NGINX_ADMIN_UPSTREAM="${NGINX_ADMIN_UPSTREAM:-127.0.0.1:3001}"
 NGINX_GATEWAY_UPSTREAM="${NGINX_GATEWAY_UPSTREAM:-127.0.0.1:8080}"
 
 # ---- 输出目录 ----
-mkdir -p "$OUT_DIR"
+TARGET="$OUT_DIR"
+STAGE="$(mktemp -d)"
+trap 'rm -r -- "$STAGE"' EXIT
+OUT_DIR="$STAGE"
+DB_FILE="${NGINX_DB_FILE:-$DB_FILE}"
+case "${1:-}" in ""|--preview) ;; *) echo 'usage: generate-nginx-config.sh [--preview]' >&2; exit 2;; esac
 
 # ---- 生成 real-ip.conf ----
 echo "[nginx-gen] generating real-ip.conf (mode=${TRUST_PROXY_MODE})..."
@@ -154,6 +160,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), interes
 EOF
 
 # ---- 生成 admin.conf ----
+: > "$OUT_DIR/admin.conf"
 if [ -n "$ADMIN_HOST" ]; then
   echo "[nginx-gen] generating admin.conf for $ADMIN_HOST..."
   cat > "$OUT_DIR/admin.conf" << EOF
@@ -194,20 +201,30 @@ fi
 # ---- 从 SQLite 读取站点数据 ----
 echo "[nginx-gen] reading sites from SQLite..."
 
-# 使用 sqlite3 CLI 查询站点数据
-query_sites() {
-  sqlite3 -json "$DB_FILE" "
-    SELECT
-      s.id,
-      s.domain,
-      s.www_domain,
-      s.download_domain
-    FROM sites s
-    WHERE s.status = 'ACTIVE'
-  " 2>/dev/null || echo "[]"
-}
-
-SITES_JSON=$(query_sites)
+# 使用与请求解析相同的已启用主机清单，不经命令行传递整批域名。
+python3 - "$DB_FILE" > "$STAGE/hosts.json" <<'PYHOST'
+import json, os, re, sqlite3, sys
+from pathlib import Path
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True)
+records = {}
+for sid,domain,hostname,kind,canonical in db.execute("""
+    SELECT s.id,s.domain,h.hostname,h.host_type,h.is_canonical
+    FROM sites s LEFT JOIN site_hosts h ON h.site_id=s.id AND h.enabled=1
+    WHERE s.status='ACTIVE' OR (s.status='DRAFT' AND EXISTS (
+        SELECT 1 FROM import_rows r WHERE r.batch=? AND r.site_id=s.id AND r.state='done'))
+    ORDER BY s.id,h.id""", (os.environ.get('NGINX_INTAKE_BATCH',''),)):
+    if not hostname or not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", hostname):
+        sys.exit(f"Invalid or missing enabled host for site {sid}")
+    item=records.setdefault(sid,dict(domain=domain,primary=[],aliases=[],downloads=[]))
+    if kind=="PRIMARY":
+        if not canonical: sys.exit(f"Noncanonical primary for site {sid}")
+        item["primary"].append(hostname)
+    elif kind=="ALIAS": item["aliases"].append(hostname)
+    elif kind=="DOWNLOAD": item["downloads"].append(hostname)
+for sid, item in records.items():
+    if item["primary"] != [item["domain"]]: sys.exit(f"Primary mismatch for site {sid}")
+print(json.dumps(list(records.values())))
+PYHOST
 
 # ---- 生成 site.conf ----
 echo "[nginx-gen] generating site.conf..."
@@ -217,15 +234,12 @@ SITE_CONF="$OUT_DIR/site.conf"
 # 解析 JSON 并生成每个站点的 server 块
 # 使用 node 解析 JSON (更可靠)
 node -e "
-const sites = JSON.parse(process.argv[1]);
+const sites = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
 let output = '# 自动生成于 ' + new Date().toISOString() + '\n';
 output += '# 由 deploy/scripts/generate-nginx-config.sh 生成，请勿手动编辑。\n\n';
 
 for (const site of sites) {
-  const domains = [site.domain];
-  if (site.www_domain && site.www_domain !== site.domain) {
-    domains.push(site.www_domain);
-  }
+  const domains = [site.domain,...site.aliases];
   const serverName = domains.join(' ');
 
   output += 'server {\n';
@@ -248,7 +262,7 @@ for (const site of sites) {
 }
 
 process.stdout.write(output);
-" "$SITES_JSON" "$NGINX_WEB_UPSTREAM" >> "$SITE_CONF"
+" "$STAGE/hosts.json" "$NGINX_WEB_UPSTREAM" >> "$SITE_CONF"
 
 # ---- 生成 download.conf ----
 echo "[nginx-gen] generating download.conf..."
@@ -256,16 +270,16 @@ DOWNLOAD_CONF="$OUT_DIR/download.conf"
 : > "$DOWNLOAD_CONF"
 
 node -e "
-const sites = JSON.parse(process.argv[1]);
+const sites = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
 let output = '# 自动生成于 ' + new Date().toISOString() + '\n';
 output += '# 下载域名虚拟主机\n\n';
 
 for (const site of sites) {
-  if (!site.download_domain) continue;
+  if (!site.downloads.length) continue;
   output += 'server {\n';
   output += '    listen 80;\n';
   output += '    listen [::]:80;\n';
-  output += '    server_name ' + site.download_domain + ';\n\n';
+  output += '    server_name ' + site.downloads.join(' ') + ';\n\n';
   output += '    include /etc/nginx/security-headers.conf;\n\n';
   output += '    location = /metrics {\n';
   output += '        return 404;\n';
@@ -291,7 +305,7 @@ for (const site of sites) {
 }
 
 process.stdout.write(output);
-" "$SITES_JSON" "$NGINX_GATEWAY_UPSTREAM" >> "$DOWNLOAD_CONF"
+" "$STAGE/hosts.json" "$NGINX_GATEWAY_UPSTREAM" >> "$DOWNLOAD_CONF"
 
 # ---- 生成 nginx.conf ----
 echo "[nginx-gen] generating nginx.conf..."
@@ -307,6 +321,8 @@ http {
     sendfile on;
     keepalive_timeout 65;
     server_tokens off;
+    server_names_hash_max_size 4096;
+    server_names_hash_bucket_size 128;
 
     # 真实客户端 IP 还原（Cloudflare + 反向代理）
     include /etc/nginx/real-ip.conf;
@@ -331,5 +347,36 @@ http {
 }
 EOF
 
+# 使用本次生成的 include 文件进行语法检查，避免意外校验到系统中旧的站点配置。
+validator="${NGINX_BIN:-$(command -v nginx || true)}"
+if [ -n "$validator" ]; then
+  check="$STAGE/check"
+  mkdir -p "$check"
+  cp "${NGINX_MIME_TYPES:-/etc/nginx/mime.types}" "$check/mime.types"
+  for file in "$STAGE"/*.conf; do
+    sed 's|include /etc/nginx/|include |g' "$file" > "$check/${file##*/}"
+  done
+  awk '{print} /^http \{/ {
+    print "    access_log off;"
+    print "    client_body_temp_path body;"
+    print "    proxy_temp_path proxy;"
+    print "    fastcgi_temp_path fastcgi;"
+    print "    uwsgi_temp_path uwsgi;"
+    print "    scgi_temp_path scgi;"
+  }' "$check/nginx.conf" > "$check/test.conf"
+  "$validator" -t -p "$check/" -e stderr -c test.conf -g "pid $check/nginx.pid; error_log stderr;"
+else
+  echo "[nginx-gen] nginx unavailable, syntax check skipped" >&2
+fi
+if [ "${1:-}" = --preview ]; then
+  for file in site.conf download.conf admin.conf real-ip.conf security-headers.conf nginx.conf; do
+    old="$TARGET/$file"; if [ ! -f "$old" ]; then old=/dev/null; fi
+    diff -u -I '^# 自动生成' "$old" "$STAGE/$file" || [ "$?" -eq 1 ]
+  done
+  exit 0
+fi
+mkdir -p "$TARGET"
+for file in "$STAGE"/*.conf; do cp "$file" "$TARGET/"; done
+OUT_DIR="$TARGET"
 echo "[nginx-gen] done. Output in $OUT_DIR/"
 echo "[nginx-gen] verify with: nginx -t -c $OUT_DIR/nginx.conf"

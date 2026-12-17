@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import type { directory } from '@/lib/directory';
+import type { directoryPage } from '@/lib/directory';
 import { Badge } from '@cncopy/ui';
 
 interface SearchHit {
@@ -56,13 +56,13 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return <>{parts}</>;
 }
 
-type DirectoryEntry = ReturnType<typeof directory>[number];
+type Catalog=ReturnType<typeof directoryPage>;
 
 export default function SearchClient({
-  entries = [],
+  catalog,
   guides = [],
 }: {
-  entries?: DirectoryEntry[];
+  catalog?:Catalog;
   guides?: { slug: string; title: string }[];
 }) {
   const params = useSearchParams();
@@ -72,16 +72,26 @@ export default function SearchClient({
   const term = query.trim().toLowerCase();
   const [group, setGroup] = useState('');
   const [popular, setPopular] = useState(false);
-  const groups = [...new Set(entries.flatMap((e) => (e.group ? [e.group] : [])))];
-  const matchSoftware = (keyword: string) =>
-    entries.filter((e) =>
-      [e.name, e.project, e.group, e.tag, ...e.tags].some((value) =>
-        value?.toLowerCase().includes(keyword),
-      ),
-    );
-  const directoryMatches = matchSoftware(term);
-  const matches = directoryMatches.filter((item) => !group || item.group === group);
-  if (popular) matches.sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity));
+  const [catalogPage,setCatalogPage]=useState(1);
+  const [data,setData]=useState(catalog);
+  const [catalogError,setCatalogError]=useState(false);
+  const matches=data?.entries??[],groups=data?.groups??[];
+  useEffect(()=>setCatalogPage(1),[term,group,popular]);
+  useEffect(()=>{
+    if(!catalog)return;
+    if(!term&&!group&&!popular&&catalogPage===1){setData(catalog);setCatalogError(false);return}
+    const ctrl=new AbortController();
+    const params=new URLSearchParams({page:String(catalogPage),q:term,group,popular:String(popular)});
+    const timer=setTimeout(async()=>{
+      try{
+      const response=await fetch('/api/directory?'+params,{signal:ctrl.signal});
+      if(!response.ok)throw new Error();
+      const result:Catalog=await response.json();
+      if(!ctrl.signal.aborted){setData(result);setCatalogError(false)}
+      }catch{if(!ctrl.signal.aborted)setCatalogError(true)}
+    },200);
+    return ()=>{clearTimeout(timer);ctrl.abort()};
+  },[catalog,term,group,popular,catalogPage]);
   const [results, setResults] = useState<SearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(initialQuery.length > 0);
@@ -107,7 +117,7 @@ export default function SearchClient({
     setError(null);
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`, {
-        headers: { 'X-Directory-Match': matchSoftware(q.trim().toLowerCase()).length ? '1' : '0' },
+        headers: { 'X-Directory-Match': '0' },
         signal: ctrl.signal,
       });
       if (!res.ok) throw new Error('search_failed');
@@ -192,7 +202,8 @@ export default function SearchClient({
         </div>
       </div>
 
-      {entries.length > 1 && (
+      {catalogError&&<p role="alert">目录加载失败，请稍后重试。</p>}
+      {data&&data.count > 1 && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-sm">
           <div className="flex flex-wrap gap-2">
             {['', ...groups].map((g) => (
@@ -217,6 +228,10 @@ export default function SearchClient({
           </select>
         </div>
       )}
+      {data&&(catalogPage>1||data.total>data.size)&&<nav aria-label="软件目录翻页" className="mb-4 flex gap-4 text-sm">
+      <button disabled={catalogPage<=1} onClick={()=>setCatalogPage(catalogPage-1)}>上一页</button>
+      <span>第 {catalogPage} 页 · 共 {data.total} 项</span>
+      <button disabled={catalogPage*data.size>=data.total} onClick={()=>setCatalogPage(catalogPage+1)}>下一页</button></nav>}
       {!matches.length && group && (
         <button className="mb-6 text-sm underline" onClick={() => setGroup('')}>
           该分类暂无匹配，查看全部分类
@@ -316,7 +331,7 @@ export default function SearchClient({
           <p className="font-data mb-5 text-xs text-[var(--color-muted-foreground)]">
             本站内容 · {results.length} 条结果
           </p>
-          {results.length === 0 && !directoryMatches.length ? (
+          {results.length === 0 && !matches.length ? (
             <div className="border border-[var(--color-border)] bg-[var(--color-card-background)] py-12 text-center">
               <p className="text-[var(--color-muted-foreground)]">
                 未找到与「{query.trim()}」相关的内容。
@@ -376,7 +391,7 @@ export default function SearchClient({
         </>
       )}
 
-      {!loading && !searched && !entries.length && !guides.length && (
+      {!loading && !searched && !matches.length && !guides.length && (
         <p className="py-8 text-center text-sm text-[var(--color-muted-foreground)]">
           输入关键词开始搜索。
         </p>

@@ -132,6 +132,7 @@ export const publicationRules = sqliteTable('publication_rules', {
   project_id: integer('project_id')
     .primaryKey()
     .references(() => projects.id, { onDelete: 'cascade' }),
+  platforms: text('platforms', { mode: 'json' }).$type<string[]>().notNull().default([]),
   mode: text('mode').$type<'auto' | 'review' | 'delay'>().notNull(),
   hours: integer('hours').notNull().default(24),
 });
