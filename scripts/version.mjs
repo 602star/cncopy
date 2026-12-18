@@ -65,6 +65,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== 'v' + release) {
       throw new Error('Release must match the Git tag');
     }
+    if (release !== base) {
+      throw new Error(
+        'Release must match package.json v' + base + '. Update the workspace before tagging.',
+      );
+    }
     console.log(release);
   } else if (action === '--docker') {
     // Source archives and direct docker builds have no .git. Identify the complete

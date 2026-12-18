@@ -68,7 +68,10 @@ touch "$CNCOPY_INSTALL_DIR/data/cncopy.db"
 if public_install; then echo 'Legacy layout not rejected'; exit 1; fi
 grep -q 'migrate-storage.py' "$fixture/log"
 mkdir -p "$fixture/deploy/scripts" "$fixture/data"
-cp "$root/deploy/scripts/generate-nginx-config.sh" "$fixture/deploy/scripts/"
+# Some nginx builds bind sockets even under -t. Keep CI on an unprivileged
+# port in the disposable copy only, for both IPv4 and IPv6 listeners.
+sed -e 's/listen 80/listen 18080/g' -e 's/listen \[::\]:80/listen [::]:18080/g' \
+  "$root/deploy/scripts/generate-nginx-config.sh" > "$fixture/deploy/scripts/generate-nginx-config.sh"
 # The Nginx generator opens the installed SQLite schema read-only.
 python3 - "$root/packages/db/migrations" "$fixture/data/cncopy.db" <<'PYDB'
 import json, sqlite3, sys

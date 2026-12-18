@@ -154,7 +154,7 @@ Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.pr
 
 ### 版本与发布
 
-工作区包版本、发布版本和生产实例运行版本分别核对。用 `pnpm version:check` 检查工作区各包版本并查看当前构建信息。
+发布前先修改根 `package.json` 的版本，运行 `pnpm version:sync` 同步工作区，再用 `pnpm version:check` 检查。发布标签或手动输入的版本必须与工作区一致。生产实例是否已升级需单独核对。
 
 - 本地源码默认使用根 `package.json` 的版本。提交号独立显示。本地 Docker 同时比较源码摘要，避免同一次提交反复构建时继续运行旧文件。
 - 发布工作流从 Git 标签或手动发布输入读取版本，向签名更新包和三个镜像传入同一版本与提交号。手动构建指定版本时，可显式传入 `APP_VERSION` 和 `APP_COMMIT`。

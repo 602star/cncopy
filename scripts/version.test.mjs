@@ -26,7 +26,7 @@ test('workspace version, untagged commit, release tag and explicit image version
   const info = (...args) => run(process.execPath, ['scripts/version.mjs', ...args]);
   assert.throws(() => info(), /version differs/);
   assert.deepEqual(JSON.parse(info('--sync')), { version: '1.2.3', commit: 'dev' });
-  assert.equal(info('--release', 'v1.0.0'), '1.0.0');
+  assert.throws(() => info('--release', 'v1.0.0'), /Release must match package.json/);
   assert.throws(() => info('--release', 'v1.0'), /Invalid release version/);
   assert.throws(
     () =>
@@ -54,7 +54,7 @@ test('workspace version, untagged commit, release tag and explicit image version
   const local = JSON.parse(info());
   assert.equal(local.version, '1.2.3');
   assert.equal(local.commit, commit);
-  run('git', ['-c', 'tag.gpgsign=false', 'tag', 'v1.0.0']);
+  run('git', ['-c', 'tag.gpgsign=false', 'tag', 'v1.2.3']);
   assert.deepEqual(JSON.parse(info()), { version: '1.2.3', commit });
   assert.deepEqual(
     JSON.parse(
