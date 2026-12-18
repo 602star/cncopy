@@ -1,3 +1,4 @@
+import { getBuildInfo } from '@cncopy/shared/build-info';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@cncopy/shared';
 import { createPool, ping } from '@cncopy/db';
@@ -20,6 +21,7 @@ export async function GET(): Promise<NextResponse> {
 
   return NextResponse.json(
     {
+      ...getBuildInfo(),
       status,
       db: dbUp ? 'up' : 'down',
       // 单机部署语义:限流为进程内存储、站点解析有进程内 TTL,便于横向扩容前判断。

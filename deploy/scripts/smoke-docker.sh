@@ -3,7 +3,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
-SMOKE_ROOT="$(mktemp -d)"
+SMOKE_ROOT="$(cd "$(mktemp -d)" && pwd -P)"
 export CNCOPY_CACHE_DIR="$SMOKE_ROOT/cache"
 export CNCOPY_DATA_DIR="$SMOKE_ROOT/data"
 export CNCOPY_CONTENT_DIR="$SMOKE_ROOT/content"
@@ -24,7 +24,7 @@ services:
     environment:
       TICKET_SIGNING_SECRET: docker-smoke-ticket-secret
 YAML
-compose=(docker compose -p "cncopy-smoke-$$" -f deploy/docker-compose/compose.yml -f "$SMOKE_ROOT/override.yml" --profile core --profile download)
+compose=(node scripts/local-compose.mjs -p "cncopy-smoke-$$" -f "$SMOKE_ROOT/override.yml")
 cleanup() {
   result=$?
   if [ "$result" -ne 0 ]; then "${compose[@]}" logs --no-color || true; fi
@@ -45,6 +45,7 @@ for url in http://localhost:3001/api/health http://localhost:3000/api/health htt
 done
 # Seed demo data after admin has created and migrated the schema.
 "${compose[@]}" --profile tools run --rm --build migrate pnpm --filter @cncopy/db seed
+bash deploy/scripts/check-mounts.sh "${compose[@]}"
 node scripts/smoke-docker-http.mjs
 # A file uploaded through Admin must be readable at the same path by Gateway.
 upload_relative="$(cat "$SMOKE_ROOT/upload-path.txt")"

@@ -21,7 +21,7 @@ export ADMIN_PASSWORD="${ADMIN_PASSWORD:-smoke-pass}"
 export SESSION_SECRET="${SESSION_SECRET:-smoke-secret}"
 
 # 构建 Go gateway 二进制(复用 CI 中已安装的 go)。
-(cd apps/download-gateway && go build -o /tmp/gateway ./cmd/gateway)
+(cd apps/download-gateway && go build -ldflags="$(node ../../scripts/version.mjs --go)" -o /tmp/gateway ./cmd/gateway)
 
 pnpm --filter @cncopy/web start >/tmp/web.log 2>&1 &
 WEB_PID=$!

@@ -1,4 +1,6 @@
+import { Buffer } from 'node:buffer';
 import console from 'node:console';
+import { buildInfo } from './version.mjs';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
@@ -65,7 +67,7 @@ const platform = argValue('--platform', 'linux-amd64');
 const channel = argValue('--channel', 'stable');
 const outDir = path.resolve(root, argValue('--out-dir', 'dist-release'));
 const gatewayBin = argValue('--gateway', '');
-const commit = argValue('--commit', process.env.GITHUB_SHA || 'unknown').slice(0, 12);
+const commit = argValue('--commit', process.env.GITHUB_SHA || buildInfo().commit);
 
 const webStandalone = path.join(root, 'apps', 'web', '.next', 'standalone');
 const adminStandalone = path.join(root, 'apps', 'admin', '.next', 'standalone');
@@ -133,7 +135,7 @@ try {
   if (existsSync(manifestPath)) {
     try {
       const existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
-      if (existing.version === version) {
+      if (existing.version === version && existing.commit === commit && existing.channel === channel) {
         manifest = existing;
       }
     } catch {

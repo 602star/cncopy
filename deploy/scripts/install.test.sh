@@ -69,7 +69,17 @@ if public_install; then echo 'Legacy layout not rejected'; exit 1; fi
 grep -q 'migrate-storage.py' "$fixture/log"
 mkdir -p "$fixture/deploy/scripts" "$fixture/data"
 cp "$root/deploy/scripts/generate-nginx-config.sh" "$fixture/deploy/scripts/"
-UMAMI_HOST=stats.example.com bash "$fixture/deploy/scripts/generate-nginx-config.sh" >/dev/null
+# The Nginx generator opens the installed SQLite schema read-only.
+python3 - "$root/packages/db/migrations" "$fixture/data/cncopy.db" <<'PYDB'
+import json, sqlite3, sys
+from pathlib import Path
+
+migrations = Path(sys.argv[1])
+with sqlite3.connect(sys.argv[2]) as db:
+    for entry in json.loads((migrations / 'meta/_journal.json').read_text())['entries']:
+        db.executescript((migrations / (entry['tag'] + '.sql')).read_text())
+PYDB
+ADMIN_HOST=admin.example.com UMAMI_HOST=stats.example.com bash "$fixture/deploy/scripts/generate-nginx-config.sh" >/dev/null
 for file in "$root/deploy/nginx/security-headers.conf" "$fixture/deploy/nginx/generated/security-headers.conf"; do
   for directive in script-src frame-src connect-src; do
     grep -Eq "$directive [^;]*https://challenges[.]cloudflare[.]com" "$file"

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { buildInfo } from './version.mjs';
 import console from 'node:console';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -38,6 +39,15 @@ const login = await request(admin, '/api/auth/login', {
 const cookie = login.headers.get('set-cookie')?.split(';')[0];
 assert.ok(cookie);
 const headers = { cookie, 'content-type': 'application/json' };
+const expected = buildInfo();
+const { current } = await (await request(admin, '/api/updates/versions', { headers })).json();
+assert.equal(current.runtimeManaged, !process.env.SMOKE_WEB_URL);
+const identities = [current, await (await request(admin, '/api/health')).json(), await (await request(web, '/api/health')).json()];
+if (!process.env.SMOKE_WEB_URL) identities.push(await (await request('http://localhost:8080', '/healthz')).json());
+for (const info of identities) {
+  assert.equal(info.version, expected.version);
+  assert.equal(info.commit, expected.commit);
+}
 const { projects } = await (await request(admin, '/api/projects', { headers })).json();
 const project = projects.find((item) => item.key === 'demo-project');
 assert.ok(project);

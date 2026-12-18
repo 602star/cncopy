@@ -1,126 +1,77 @@
-# 本地编排(M11 起数据层统一为 SQLite 单文件；migrate 与 maintenance 已收口至 admin)
-#
-#   core      : admin + web             (admin 启动前自动 migrate，并内嵌定时 maintenance；共享 SQLite)
-#   download  : gateway                 (repo 只读 + 事件读写，共享同一 SQLite)
-#   tools     : migrate                 (仅手工执行 seed / 一次性 DB 工具时按需调用)
-#
-# 启动:
-#   docker compose --profile core up -d
-#   docker compose --profile core --profile download up -d
-#
-# 数据层为单文件 SQLite(/data/cncopy.db),以 bind mount ${CNCOPY_DATA_DIR:-../../data}:/data 共享;单节点部署。
-# 各服务 env_file 可选加载仓库根 .env(不存在时跳过),DATABASE_URL 有容器内默认值。
+# 本地按生产模板启动，保留仓库 data/、content/ 以及可选工具容器。
+# pnpm docker:up 启动三服务并注入 Git 版本。!override 需要 Compose >= 2.24.4。
+x-build: &build
+  context: ../..
+  args:
+    APP_VERSION: ${APP_VERSION:-}
+    APP_COMMIT: ${APP_COMMIT:-}
 
-x-logging: &default-logging
-  driver: local
-  options:
-    max-size: "20m"
-    max-file: "5"
-
-# Development keeps the existing data/ tree. Mask backup and archive subtrees
-# and overlay the upload directory read-only for non-admin processes.
-x-restricted: &restricted
-  - /data/backups:ro,noexec,nosuid,nodev,mode=000,size=4096
-  - /data/full-backups:ro,noexec,nosuid,nodev,mode=000,size=4096
-  - /data/audit-archive:ro,noexec,nosuid,nodev,mode=000,size=4096
+x-env: &env
+  - path: ../../.env
+    required: false
 
 services:
   admin:
-    logging: *default-logging
+    extends: { file: compose.prod.yml, service: admin }
+    image: !reset null
+    container_name: !reset null
     build:
-      context: ../..
+      <<: *build
       dockerfile: apps/admin/Dockerfile
     profiles: ["core"]
-    restart: unless-stopped
-    init: true
-    env_file:
+    env_file: !override
       - path: ../../.env
         required: false
+    secrets: !reset []
     environment:
-      DATABASE_URL: file:/data/cncopy.db
-      UPLOAD_ROOT: /data/uploads
-      EMBEDDED_GITHUB_SYNC: ${EMBEDDED_GITHUB_SYNC:-true}
-      MAINTENANCE_INTERVAL_MS: "300000"
-    # 覆盖 Dockerfile 的 nextjs(uid 1001)为 root,便于与宿主挂载卷及 web/gateway 共享 SQLite 文件写入。
-    user: "0:0"
-    volumes:
+      CNCOPY_LOCAL_BUILD: "1"
+      RELEASE_TOKEN_FILE: ""
+      UPDATE_REQUIRE_GATEWAY: ${UPDATE_REQUIRE_GATEWAY:-0}
+    volumes: !override
+      - runtime:/app/runtime
       - ${CNCOPY_DATA_DIR:-../../data}:/data
+      - ${CNCOPY_DATA_DIR:-../../data}/uploads:/data/uploads
+      - ${CNCOPY_DATA_DIR:-../../data}/backups:/data/backups
+      - ${CNCOPY_DATA_DIR:-../../data}/audit-archive:/data/audit-archive
       - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content
-    ports:
-      - "3001:3001"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3001/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 10s
 
   web:
-    tmpfs: *restricted
-    logging: *default-logging
+    extends: { file: compose.prod.yml, service: web }
+    image: !reset null
+    container_name: !reset null
     build:
-      context: ../..
+      <<: *build
       dockerfile: apps/web/Dockerfile
     profiles: ["core"]
-    restart: unless-stopped
-    init: true
-    env_file:
+    env_file: !override
       - path: ../../.env
         required: false
     environment:
-      DATABASE_URL: file:/data/cncopy.db
-      UPLOAD_ROOT: /data/uploads
-    user: "0:0"
-    volumes:
+      CNCOPY_LOCAL_BUILD: "1"
+    volumes: !override
+      - runtime:/app/runtime:ro
       - ${CNCOPY_DATA_DIR:-../../data}:/data
       - ${CNCOPY_DATA_DIR:-../../data}/uploads:/data/uploads:ro
       - ${CNCOPY_CONTENT_DIR:-../../content}:/app/content:ro
-    ports:
-      - "3000:3000"
-    depends_on:
-      admin:
-        condition: service_healthy
 
   gateway:
-    tmpfs: *restricted
-    logging: *default-logging
+    extends: { file: compose.prod.yml, service: gateway }
+    image: !reset null
+    container_name: !reset null
     build:
-      context: ../..
+      <<: *build
       dockerfile: apps/download-gateway/Dockerfile
-    profiles: ["download"]
-    restart: unless-stopped
-    init: true
-    env_file:
+    env_file: !override
       - path: ../../.env
         required: false
     environment:
-      GATEWAY_PORT: "8080"
-      # 共享 core profile 的 SQLite 控制库(repo 只读 _query_only=1 + 事件连接读写)。
-      GATEWAY_DATABASE_URL: file:/data/cncopy.db
-      UPLOAD_ROOT: /data/uploads
-      # 与 web/admin 共用根目录 .env 中的 TICKET_SIGNING_SECRET。
-      TRUSTED_GITHUB_HOSTS: github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
-      CACHE_ROOT: /var/cache/release-gateway
-      CACHE_META_DB: /var/cache/release-gateway/cache.db
-      # GeoIP(容器内路径,data 已挂载到 /data);未放置 mmdb 时删除对应行使统计自动禁用
-      GEOIP_DB: /data/GeoLite2-Country.mmdb
-      GEOIP_CITY_DB: /data/GeoLite2-City.mmdb
-      GEOIP_ASN_DB: /data/GeoLite2-ASN.mmdb
-    volumes:
+      CNCOPY_LOCAL_BUILD: "1"
+      GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS: ${GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS:-true}
+    volumes: !override
+      - runtime:/app/runtime:ro
       - ${CNCOPY_DATA_DIR:-../../data}:/data
       - ${CNCOPY_DATA_DIR:-../../data}/uploads:/data/uploads:ro
       - ${CNCOPY_CACHE_DIR:-../../cache}:/var/cache/release-gateway
-    ports:
-      - "8080:8080"
-    depends_on:
-      admin:
-        condition: service_healthy
 
   # 可选工具容器：日常部署无需启动（admin 已自动执行迁移），仅用于手工 seed 等一次性命令：
   #   docker compose --profile tools run --rm migrate pnpm --filter @cncopy/db seed
@@ -129,9 +80,7 @@ services:
       context: ../..
       dockerfile: deploy/docker-compose/migrate.Dockerfile
     profiles: ["tools"]
-    env_file:
-      - path: ../../.env
-        required: false
+    env_file: *env
     environment:
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
@@ -147,9 +96,7 @@ services:
     profiles: ["standalone-maintenance"]
     restart: unless-stopped
     init: true
-    env_file:
-      - path: ../../.env
-        required: false
+    env_file: *env
     environment:
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
@@ -161,3 +108,6 @@ services:
     depends_on:
       admin:
         condition: service_healthy
+
+volumes:
+  runtime:

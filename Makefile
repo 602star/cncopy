@@ -7,7 +7,7 @@
 help: ## 显示可用命令
 	@echo "开发:"
 	@echo "  install        安装依赖(pnpm install --frozen-lockfile)"
-	@echo "  dev            开发模式启动 web + admin"
+	@echo "  dev            开发模式启动 web + admin + 可用的 gateway"
 	@echo "  start-dev      一键启动开发环境(含自检)"
 	@echo "  build          构建全部应用"
 	@echo "  lint           ESLint 检查"

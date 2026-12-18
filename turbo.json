@@ -1,12 +1,22 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["package.json", "scripts/version.mjs"],
+  "globalEnv": ["APP_VERSION", "APP_COMMIT"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "!.next/cache/**", "dist/**"]
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "!.next/dev/**",
+        "!.next/standalone/{data,backups,database,uploads,runtime,logs,secrets,cache,.e2e-data}/**",
+        "!.next/standalone/**/.env*",
+        "dist/**"
+      ]
     },
     "dev": {
       "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "UPLOAD_ROOT", "GATEWAY_PORT", "ADMIN_*", "SESSION_SECRET", "TICKET_SIGNING_SECRET", "REDEEM_CODE_PEPPER", "CARD_*", "EMBEDDED_*", "CNCOPY_ENVIRONMENT"],
       "persistent": true
     },
     "lint": {},

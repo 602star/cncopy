@@ -1,9 +1,21 @@
 // Command gateway 是下载网关（高速直链数据面）的入口。
-// 所有核心逻辑位于 internal/gateway（server 结构体与装配），此处仅启动 Run。
 package main
 
-import "github.com/cncopy/download-gateway/internal/gateway"
+import (
+	"os"
+
+	"github.com/cncopy/download-gateway/internal/gateway"
+)
+
+// Local binaries carry the same build identity as the Next.js apps.
+var version, commit string
 
 func main() {
+	if os.Getenv("APP_VERSION") == "" {
+		os.Setenv("APP_VERSION", version)
+	}
+	if os.Getenv("APP_COMMIT") == "" {
+		os.Setenv("APP_COMMIT", commit)
+	}
 	gateway.Run()
 }

@@ -1,9 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { withSentryConfig } from '@sentry/nextjs';
 
+import { buildInfo } from '../../scripts/version.mjs';
+
+const { version, commit } = buildInfo();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  env: { CNCOPY_BUILD_VERSION: version, CNCOPY_BUILD_COMMIT: commit },
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   // Trace workspace dependencies outside apps/<name>.
   outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),

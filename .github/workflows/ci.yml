@@ -23,6 +23,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm version:check
+      - run: node --test scripts/version.test.mjs
       - name: Verify contract codegen up to date
         run: node scripts/codegen-contracts.mjs && git diff --exit-code -- packages/shared/src/contracts.generated.ts apps/download-gateway/internal/contract/enums.generated.go
       - name: Verify dependency graph up to date

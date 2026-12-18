@@ -10,9 +10,9 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const root = process.env.APP_RUNTIME_DIR;
-const version = process.env.APP_VERSION || '0.1.0';
+const version = process.env.APP_VERSION || '';
 const commit = process.env.APP_COMMIT || 'dev';
-const image = version + ':' + commit;
+const image = process.env.CNCOPY_IMAGE_ID || version + ':' + commit;
 const bootstrap = fileURLToPath(new URL('./bootstrap/', import.meta.url));
 const current = path.join(root, 'current');
 const marker = path.join(root, 'image-id');

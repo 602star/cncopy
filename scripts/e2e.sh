@@ -70,7 +70,7 @@ if [ "$DO_BUILD" = true ]; then
   pnpm --filter @cncopy/web build
   pnpm --filter @cncopy/admin build
   echo "[e2e] building gateway"
-  (cd apps/download-gateway && CGO_ENABLED=0 go build -trimpath -o bin/gateway ./cmd/gateway)
+  (cd apps/download-gateway && CGO_ENABLED=0 go build -trimpath -ldflags="$(node ../../scripts/version.mjs --go)" -o bin/gateway ./cmd/gateway)
 fi
 
 echo "[e2e] starting web + admin"

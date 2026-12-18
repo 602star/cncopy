@@ -40,6 +40,14 @@ boot() {
   for service in admin web gateway; do
     test "$("${compose[@]}" exec -T "$service" cat /app/runtime/image-id)" = "${TEST_VERSION:-1.0.0}:${TEST_COMMIT:-initial}"
   done
+  "${compose[@]}" exec -T admin node --input-type=module -e '
+    import assert from "node:assert/strict";
+    for (const endpoint of ["127.0.0.1:3001/api/health", "web:3000/api/health", "gateway:8080/healthz"]) {
+      const data = await (await fetch("http://" + endpoint)).json();
+      assert.equal(data.version, process.env.APP_VERSION);
+      assert.equal(data.commit, process.env.APP_COMMIT);
+    }
+  '
 }
 boot
 bash "$root/deploy/scripts/check-mounts.sh" "${compose[@]}"

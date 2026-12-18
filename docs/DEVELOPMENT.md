@@ -7,7 +7,7 @@
 
 | 工具 | 版本 | 说明 |
 |------|------|------|
-| Node.js | 24 LTS（本地 20.x 亦可） | CI 以 24 LTS 为准 |
+| Node.js | 24 LTS | CI 以 24 LTS 为准 |
 | pnpm | 由 `packageManager` 字段锁定 | 严格依赖隔离 |
 | Go | 1.26.x | 仅 `apps/download-gateway` |
 | SQLite | — | better-sqlite3，无需 DB 服务器 |
@@ -16,12 +16,14 @@
 ## 2. 首次搭建
 
 ```bash
-pnpm install            # 安装依赖（CI 用 --frozen-lockfile）
+pnpm install --frozen-lockfile
 cp .env.example .env    # Windows: copy .env.example .env
 pnpm --filter @cncopy/db migrate
 pnpm --filter @cncopy/db seed
-pnpm dev                # 启动 web(3000) + admin(3001)
+pnpm dev                # web(3000) + admin(3001)，Go 和票据密钥可用时启动 gateway(8080)
 ```
+
+使用 `pnpm version:check` 查看源码版本。生产模式本地验收用 `pnpm docker:up` 和 `pnpm docker:down`，详见[版本与发布](../README.md#版本与发布)。
 
 一键启动（含自检）也可用 `scripts/start.sh` / `start.ps1` / `start.cmd`。
 

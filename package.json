@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "pnpm": {
     "overrides": {
@@ -12,9 +12,14 @@
     }
   },
   "scripts": {
-    "dev": "pnpm dev:prepare && turbo dev",
+    "version:check": "node scripts/version.mjs",
+    "version:sync": "node scripts/version.mjs --sync",
+    "docker:up": "node scripts/local-compose.mjs up -d --build --wait",
+    "docker:down": "node scripts/local-compose.mjs down",
+    "dev": "pnpm dev:prepare && node scripts/dev.mjs",
+    "dev:core": "pnpm dev:prepare && node scripts/dev.mjs --core",
     "dev:prepare": "node scripts/ensure-native.mjs && pnpm --filter @cncopy/db exec tsx scripts/prepare-dev.ts",
-    "build": "turbo build",
+    "build": "node scripts/build.mjs",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "test": "turbo test",

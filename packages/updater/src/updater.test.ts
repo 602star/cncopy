@@ -284,6 +284,7 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'cncopy-updater-ver-'));
     const prevVersion = process.env.APP_VERSION;
     const prevRuntimeDir = process.env.APP_RUNTIME_DIR;
+    const prevRelease = process.env.CNCOPY_RELEASE_DIR;
     try {
       const relDir = path.join(root, 'releases', 'v1.2.3');
       mkdirSync(relDir, { recursive: true });
@@ -298,9 +299,19 @@ describe('SystemUpdater end-to-end apply and rollback', () => {
       const cfg = createDefaultUpdater();
       assert.equal(cfg.currentVersion, '1.2.3');
       assert.equal(cfg.currentCommit, 'newcommit');
+
+      // During cutover an old process must keep reporting its own launch directory.
+      process.env.CNCOPY_RELEASE_DIR = relDir;
+      const next = path.join(root, 'releases', 'v1.2.4');
+      mkdirSync(next);
+      writeFileSync(path.join(next, 'meta.json'), JSON.stringify({ version: '1.2.4', commit: 'next' }));
+      atomicSwitchCurrent(root, 'v1.2.4');
+      assert.equal(createDefaultUpdater().currentVersion, '1.2.3');
     } finally {
       if (prevVersion === undefined) delete process.env.APP_VERSION;
       else process.env.APP_VERSION = prevVersion;
+      if (prevRelease === undefined) delete process.env.CNCOPY_RELEASE_DIR;
+      else process.env.CNCOPY_RELEASE_DIR = prevRelease;
       if (prevRuntimeDir === undefined) delete process.env.APP_RUNTIME_DIR;
       else process.env.APP_RUNTIME_DIR = prevRuntimeDir;
       rmSync(root, { recursive: true, force: true });

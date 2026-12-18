@@ -1,3 +1,4 @@
+import { getBuildInfo } from '@cncopy/shared/build-info';
 import crypto from 'node:crypto';
 import {
   closeSync,
@@ -86,7 +87,7 @@ export function acquireUpdateLock(runtimeDir: string): UpdateLockHandle {
   };
 }
 
-export function readUpdateState(runtimeDir: string, fallbackVersion = '0.1.0'): UpdateRuntimeState {
+export function readUpdateState(runtimeDir: string, fallbackVersion = getBuildInfo(runtimeDir).version): UpdateRuntimeState {
   const statePath = path.join(runtimeDir, STATE_FILENAME);
   if (!existsSync(statePath)) {
     return {

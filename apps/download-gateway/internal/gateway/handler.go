@@ -3,6 +3,8 @@ package gateway
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 )
 
 // newHandler 返回合并的 HTTP handler(单端口模式,向后兼容)。
@@ -30,7 +32,7 @@ func newMgmtHandler(s *server) http.Handler {
 
 // registerMgmtRoutes 注册管理路由到 mux。
 func registerMgmtRoutes(mux *http.ServeMux, s *server) {
-	mux.HandleFunc("/healthz", healthHandler)
+	mux.HandleFunc("/healthz", healthHandler())
 	mux.HandleFunc("/readyz", s.readyHandler)
 	mux.HandleFunc("/metrics", s.metricsHandler)
 	// 内部 API
@@ -52,8 +54,18 @@ func wrapMiddleware(h http.Handler, m *metrics, ipRes *clientIPResolver) http.Ha
 	return h
 }
 
-func healthHandler(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+func healthHandler() http.HandlerFunc {
+	version, commit := os.Getenv("APP_VERSION"), os.Getenv("APP_COMMIT")
+	if release := os.Getenv("CNCOPY_RELEASE_DIR"); release != "" {
+		var meta struct{ Version, Commit string }
+		data, err := os.ReadFile(filepath.Join(release, "meta.json"))
+		if err == nil && json.Unmarshal(data, &meta) == nil && meta.Version != "" {
+			version, commit = meta.Version, meta.Commit
+		}
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version, "commit": commit})
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

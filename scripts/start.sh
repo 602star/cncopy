@@ -36,86 +36,11 @@ fi
 # ---- 首次运行: 安装依赖 ----
 if [ ! -d node_modules ]; then
   info "Installing dependencies (one-time, may be slow)..."
-  pnpm install
+  pnpm install --frozen-lockfile
 fi
 
 # ---- 每次启动检查原生模块并迁移，首次建库才写入演示数据 ----
 pnpm dev:prepare --seed-if-new
 
-# ---- 构建 Go 网关(每次都重新编译;Go 增量缓存下通常 1-2 秒) ----
-GATEWAY_BUILT=false
-if command -v go >/dev/null 2>&1; then
-  info "Building Go download gateway..."
-  (cd apps/download-gateway && mkdir -p bin && go build -o bin/gateway ./cmd/gateway) && GATEWAY_BUILT=true
-else
-  warn "Go not found — download-gateway will not be available."
-  warn "  Install Go 1.26.x from https://go.dev/dl/"
-fi
-
-# ---- 清理端口占用 ----
-info "Checking ports..."
-for port in 3000 3001 8080; do
-  if command -v lsof >/dev/null 2>&1; then
-    PID=$(lsof -ti :$port 2>/dev/null || true)
-    if [ -n "$PID" ]; then
-      warn "  Port $port occupied by PID $PID, killing..."
-      kill -9 "$PID" 2>/dev/null || true
-    fi
-  fi
-done
-
-# ---- 启动服务 ----
-echo ""
-info "Launching services..."
-
-# 清理函数
-cleanup() {
-  echo ""
-  info "Shutting down..."
-  kill "$TURBO_PID" 2>/dev/null || true
-  if [ "$GATEWAY_BUILT" = true ]; then
-    kill "$GW_PID" 2>/dev/null || true
-  fi
-  wait 2>/dev/null
-  info "All services stopped."
-}
-trap cleanup EXIT INT TERM
-
-# 启动 Turbo (web + admin)
-pnpm exec turbo dev &
-TURBO_PID=$!
-
-# 启动 Go 网关
-if [ "$GATEWAY_BUILT" = true ]; then
-  # 设置网关所需环境变量
-  export GATEWAY_PORT="${GATEWAY_PORT:-8080}"
-  export GATEWAY_DATABASE_URL="${GATEWAY_DATABASE_URL:-file:./data/cncopy.db}"
-TICKET_SIGNING_SECRET_FROM_ENV="$(awk -F= '/^[[:space:]]*TICKET_SIGNING_SECRET[[:space:]]*=/{sub(/[[:space:]]*#.*/,"",$2); gsub(/[[:space:]]/,"",$2); print $2; exit}' .env)"
-export TICKET_SIGNING_SECRET="${TICKET_SIGNING_SECRET_FROM_ENV:-${TICKET_SIGNING_SECRET:-}}"
-  export CACHE_ROOT="${CACHE_ROOT:-/tmp/gateway-cache}"
-  export CACHE_META_DB="${CACHE_META_DB:-/tmp/gateway-cache/cache.db}"
-  export TRUSTED_GITHUB_HOSTS="${TRUSTED_GITHUB_HOSTS:-github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com}"
-  # 本地开发：放行 loopback/私有 IP/localhost 的下载 Host 校验（生产请勿开启）
-  export GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS="${GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS:-true}"
-  
-  mkdir -p "$CACHE_ROOT"
-  ./apps/download-gateway/bin/gateway &
-  GW_PID=$!
-fi
-
-echo ""
-echo -e "${GREEN}============================================================${NC}"
-echo -e "${GREEN}  Services starting...${NC}"
-echo -e "${GREEN}============================================================${NC}"
-echo ""
-echo "  Web:     http://localhost:3000"
-echo "  Admin:   http://localhost:3001/login"
-if [ "$GATEWAY_BUILT" = true ]; then
-  echo "  Gateway: http://localhost:8080/healthz"
-fi
-echo ""
-echo "  Press Ctrl+C to stop all services."
-echo ""
-
-# 等待任意子进程退出
-wait
+info "Web http://localhost:3000  Admin http://localhost:3001/login  Gateway http://localhost:8080/healthz"
+exec node scripts/dev.mjs

@@ -2,7 +2,7 @@
 # 通用容器引导启动器（admin / web / gateway 共用）
 #
 # 职责：
-# 1. 若未挂载 APP_RUNTIME_DIR，直接从镜像内置 /app/bootstrap 启动（兼容本地开发 compose.yml）。
+# 1. 若未挂载 APP_RUNTIME_DIR，直接从镜像内置 /app/bootstrap 启动（独立镜像模式）。
 # 2. 若挂载了持久化 APP_RUNTIME_DIR（如 /app/runtime）：
 #    - 首次安装或镜像版本、提交变更时，admin 原子切换完整三服务快照；
 #    - 每次启动从 /app/runtime/current/<service> 运行，确保容器重建后仍保留 Web 安装的版本；
@@ -20,7 +20,13 @@ fi
 
 RUNTIME_DIR="${APP_RUNTIME_DIR:-}"
 BOOTSTRAP_DIR="/app/bootstrap"
-BOOTSTRAP_VERSION="${APP_VERSION:-0.1.0}"
+export APP_VERSION="${APP_VERSION:-$(cat /app/build-version)}"
+export APP_COMMIT="${APP_COMMIT:-$(cat /app/build-commit)}"
+# Local edits can change the image without changing HEAD.
+export CNCOPY_IMAGE_ID="$APP_VERSION:$APP_COMMIT"
+if [ "${CNCOPY_LOCAL_BUILD:-}" = 1 ]; then
+  export CNCOPY_IMAGE_ID="$CNCOPY_IMAGE_ID:$(cat /app/build-commit)"
+fi
 
 read_generation() {
   state_file="$1/update-state.json"
@@ -63,13 +69,14 @@ if [ "$SERVICE" = "admin" ]; then
 fi
 
 # 不允许混用旧镜像、缺失的服务或不同版本的 bootstrap。
-if [ "$(cat "$RUNTIME_DIR/image-id")" != "$BOOTSTRAP_VERSION:${APP_COMMIT:-dev}" ]; then
+if [ "$(cat "$RUNTIME_DIR/image-id")" != "$CNCOPY_IMAGE_ID" ]; then
   echo "[entrypoint] Image mismatch, recreate admin, web and gateway with the same tag" >&2
   exit 1
 fi
 START_GEN="$(read_generation "$RUNTIME_DIR")"
 # Pin the actual launch directory. Never infer a running process's version from a moving symlink.
 RELEASE="$(readlink -f "$CURRENT_LINK")"
+export CNCOPY_RELEASE_DIR="$RELEASE"
 RUN_DIR="$RELEASE/$SERVICE"
 IDENTITY="$START_GEN ${RELEASE##*/} $(sha256sum "$RELEASE/meta.json" | cut -d' ' -f1)"
 GATE="$RUNTIME_DIR/boot-ready"

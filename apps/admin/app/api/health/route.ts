@@ -1,3 +1,4 @@
+import { getBuildInfo } from '@cncopy/shared/build-info';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@cncopy/shared';
 import { createPool, ping } from '@cncopy/db';
@@ -19,7 +20,7 @@ export async function GET(): Promise<NextResponse> {
   logger.info('health_check', { status, db: dbUp ? 'up' : 'down' });
 
   return NextResponse.json(
-    { status, db: dbUp ? 'up' : 'down' },
+    { ...getBuildInfo(), status, db: dbUp ? 'up' : 'down' },
     { status: dbUp ? 200 : 503 },
   );
 }

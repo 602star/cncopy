@@ -1,4 +1,9 @@
 # syntax=docker/dockerfile:1
+FROM node:24-alpine AS identity
+ARG APP_VERSION
+ARG APP_COMMIT
+RUN --mount=type=bind,target=/src node /src/scripts/version.mjs --docker
+
 FROM node:24-alpine AS base
 RUN corepack enable
 WORKDIR /app
@@ -20,18 +25,19 @@ COPY --from=deps /app/workers ./workers
 COPY --from=deps /app/apps ./apps
 COPY package.json pnpm-workspace.yaml turbo.json tsconfig.base.json ./
 COPY content ./content
-COPY scripts/prepare-standalone.mjs ./scripts/prepare-standalone.mjs
+COPY scripts/prepare-standalone.mjs scripts/version.mjs ./scripts/
 RUN pnpm --filter @cncopy/web build \
   && node scripts/prepare-standalone.mjs web
 
 # --- runner: standalone output ---
 FROM node:24-alpine AS runner
 WORKDIR /app
-ARG APP_VERSION=0.1.0
-ARG APP_COMMIT=dev
+ARG APP_VERSION
+ARG APP_COMMIT
 ENV NODE_ENV=production
 ENV APP_VERSION=${APP_VERSION}
 ENV APP_COMMIT=${APP_COMMIT}
+COPY --from=identity /build-version /build-commit /app/
 ENV DATABASE_URL=file:/data/cncopy.db
 ENV UPLOAD_ROOT=/data/uploads
 RUN addgroup --system --gid 1001 nodejs \

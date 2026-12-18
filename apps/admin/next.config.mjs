@@ -1,8 +1,13 @@
 import { fileURLToPath } from 'node:url';
 
+import { buildInfo } from '../../scripts/version.mjs';
+
+const { version, commit } = buildInfo();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  env: { CNCOPY_BUILD_VERSION: version, CNCOPY_BUILD_COMMIT: commit },
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   // admin 未使用 next/image 优化，关闭以彻底避免打包 ~21MB 的 sharp / libvips
   images: { unoptimized: true },

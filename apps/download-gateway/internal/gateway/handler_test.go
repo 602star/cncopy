@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -20,6 +22,12 @@ func testConfig() *Config {
 }
 
 func TestHealthz(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APP_VERSION", "1.0.0")
+	t.Setenv("CNCOPY_RELEASE_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version":"1.1.0","commit":"updated"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
 	newHandler(&server{cfg: testConfig()}).ServeHTTP(rec, req)
@@ -31,6 +39,9 @@ func TestHealthz(t *testing.T) {
 	var body map[string]string
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode body: %v", err)
+	}
+	if body["version"] != "1.1.0" || body["commit"] != "updated" {
+		t.Errorf("healthz ignored runtime version: %v", body)
 	}
 	if body["status"] != "ok" {
 		t.Fatalf("healthz status field = %q, want %q", body["status"], "ok")

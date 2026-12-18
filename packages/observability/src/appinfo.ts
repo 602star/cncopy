@@ -1,3 +1,4 @@
+import { getBuildInfo } from '@cncopy/shared/build-info';
 /**
  * 应用版本信息 gauge（build info）。
  *
@@ -19,13 +20,12 @@ const appInfo = registerOrReuse<Gauge>(
 
 /**
  * 注册/更新本进程的应用信息。可多次调用（幂等：同名 label 组覆盖为 1）。
- * version / commit 从 env 读取（构建时注入），缺失时回退 'unknown'。
+ * 与健康检查和系统更新页面使用同一份运行版本信息。
  */
 export function setAppInfo(
   service: string,
   opts: { version?: string; commit?: string } = {},
 ): void {
-  const version = opts.version || process.env.APP_VERSION || process.env.npm_package_version || 'unknown';
-  const commit = opts.commit || process.env.GIT_COMMIT || 'unknown';
-  appInfo.set({ service, version, commit }, 1);
+  const info = getBuildInfo();
+  appInfo.set({ service, version: opts.version || info.version, commit: opts.commit || info.commit }, 1);
 }

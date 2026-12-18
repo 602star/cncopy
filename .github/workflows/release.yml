@@ -24,6 +24,8 @@ jobs:
   pack-release:
     name: Pack & Sign Release (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,18 +40,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate release tag and resolve build version
         id: ver
+        env:
+          RAW: ${{ inputs.version || github.ref_name }}
         run: |
-          if [ -n "${{ inputs.version }}" ]; then
-            RAW="${{ inputs.version }}"
-          else
-            RAW="${GITHUB_REF_NAME}"
-          fi
-          CLEAN="${RAW#v}"
-          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
-          echo "channel=${{ inputs.channel || 'stable' }}" >> "$GITHUB_OUTPUT"
+          VERSION="$(node scripts/version.mjs --release "$RAW")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "APP_COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
 
       - uses: actions/setup-go@v5
         with:
@@ -61,12 +63,12 @@ jobs:
         run: |
           mkdir -p bin
           CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.goarch }} \
-            go build -trimpath -ldflags="-s -w" -o bin/gateway ./cmd/gateway
+            go build -trimpath -ldflags="-s -w -X main.version=$APP_VERSION -X main.commit=$APP_COMMIT" -o bin/gateway ./cmd/gateway
 
       # 关键：在 node:24-alpine 容器内构建与打包，确保 better-sqlite3 原生模块匹配运行容器的 musl libc
       - name: Build standalone apps inside node:24-alpine
         run: |
-          docker run --rm -v "$PWD:/workspace" -w /workspace node:24-alpine sh -eu -c '
+          docker run --rm -e APP_VERSION -e APP_COMMIT -v "$PWD:/workspace" -w /workspace node:24-alpine sh -eu -c '
               corepack enable
               pnpm install --frozen-lockfile
               pnpm --filter @cncopy/web build
@@ -79,7 +81,7 @@ jobs:
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           RELEASE_VERSION: ${{ steps.ver.outputs.version }}
-          RELEASE_CHANNEL: ${{ steps.ver.outputs.channel }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'stable' }}
           RELEASE_PLATFORM: ${{ matrix.platform }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
@@ -117,31 +119,24 @@ jobs:
           path: dist-release
           merge-multiple: true
 
-      - name: Resolve tag
-        id: ver
-        run: |
-          RAW="${{ inputs.version || github.ref_name }}"
-          CLEAN="${RAW#v}"
-          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
-
       - name: Upload assets to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp deploy/scripts/{install.sh,migrate-storage.py,check-mounts.sh,snapshot.py,sqlite-capacity.py} \
             deploy/docker-compose/compose.prod.yml dist-release/
-          TAG="${{ steps.ver.outputs.tag }}"
+          TAG="v${{ needs.pack-release.outputs.version }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-release/* --clobber
           else
-            gh release create "$TAG" dist-release/* \
+            gh release create "$TAG" --target "$GITHUB_SHA" dist-release/* \
               --title "$TAG" \
               --generate-notes
           fi
 
   publish-images:
     name: Push GHCR Bootstrap Images
-    needs: publish-release
+    needs: [pack-release, publish-release]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -165,10 +160,7 @@ jobs:
         id: meta
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          RAW="${{ inputs.version || github.ref_name }}"
-          VER="${RAW#v}"
           echo "image=ghcr.io/${OWNER}/cncopy-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
-          echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -181,10 +173,10 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
-            APP_VERSION=${{ steps.meta.outputs.version }}
+            APP_VERSION=${{ needs.pack-release.outputs.version }}
             APP_COMMIT=${{ github.sha }}
           tags: |
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:${{ needs.pack-release.outputs.version }}
             ${{ steps.meta.outputs.image }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -1,3 +1,4 @@
+import { getBuildInfo } from '@cncopy/shared/build-info';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
@@ -101,24 +102,7 @@ export function createDefaultUpdater(overrides?: Partial<SystemUpdaterConfig>): 
     }
   }
 
-  let currentVersion = (process.env.APP_VERSION ?? '').trim();
-  let currentCommit = (process.env.APP_COMMIT ?? 'dev').trim();
-  const metaPath = path.join(runtimeDir, 'current', 'meta.json');
-  if (existsSync(metaPath)) {
-    try {
-      const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as {
-        version?: string;
-        commit?: string;
-      };
-      // 持久化 runtime/current/meta.json 代表 Web 一键更新后的真实运行版本，
-      // 必须优先于镜像构建期固化的 ENV APP_VERSION。
-      if (meta.version) currentVersion = meta.version;
-      if (meta.commit) currentCommit = meta.commit;
-    } catch {
-      // ignore
-    }
-  }
-  if (!currentVersion) currentVersion = '0.1.0';
+  const { version: currentVersion, commit: currentCommit } = getBuildInfo(runtimeDir);
 
   return {
     runtimeDir,

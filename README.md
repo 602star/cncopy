@@ -13,11 +13,11 @@
 
 | 工具 | 版本 |
 | --- | --- |
-| Node.js | 24 LTS(本地如为 20.x 也可先跑,CI 以 24 LTS 为准) |
+| Node.js | 24 LTS（本地、CI 与镜像统一主版本） |
 | pnpm | 通过 `package.json` 的 `packageManager` 字段锁定 |
 | Go | 1.26.x(仅 `apps/download-gateway` 需要) |
 | SQLite | 唯一数据层(better-sqlite3,本地与生产一致,无需 DB 服务器) |
-| Docker | 可选,用于本地编排 |
+| Docker | 可选，本地编排使用 Docker Compose 2.24.4 或更高版本 |
 
 > **部署约束**:控制库为 SQLite 单文件,`web` / `admin` / `download-gateway` / `github-sync`
 > 必须共享同一份**本地**文件(同机部署)。禁止将 `DATABASE_URL` / `GATEWAY_DATABASE_URL`
@@ -54,7 +54,7 @@ workers/
   github-sync/         # GitHub Release 元数据同步(条件请求 + upsert + removal)
   seo-submit/          # IndexNow/百度主动提交(Release 新增/更新时 best-effort 推送)
   maintenance/         # 平台级维护任务(过期数据清理等)
-deploy/docker-compose/ # core(migrate+web+admin) / download(gateway) profiles
+deploy/docker-compose/ # core(web+admin，内嵌迁移和维护) / download(gateway) profiles
 .github/workflows/     # CI
 ```
 
@@ -62,11 +62,11 @@ deploy/docker-compose/ # core(migrate+web+admin) / download(gateway) profiles
 
 ```bash
 # 1. 安装依赖(首次)
-pnpm install
+pnpm install --frozen-lockfile
 
 # 2. 准备环境变量
 cp .env.example .env
-# 编辑 .env,至少填入 DATABASE_URL
+# 编辑 .env，配置 DATABASE_URL、SESSION_SECRET、ADMIN_PASSWORD、TICKET_SIGNING_SECRET 和 REDEEM_CODE_PEPPER
 
 # 3. 执行迁移 + seed(默认写入仓库根 data/cncopy.db,自动创建)
 pnpm --filter @cncopy/db migrate
@@ -88,7 +88,7 @@ pnpm dev
 - Admin:`GET http://localhost:3001/api/health`
 - Gateway:`GET http://localhost:8080/healthz`
 
-> Gateway 是独立 Go 服务(非 pnpm 包):`cd apps/download-gateway && go run ./cmd/gateway`(默认监听 8080)。
+`pnpm dev` 和一键启动脚本会在 Go 和 `TICKET_SIGNING_SECRET` 可用时一起启动网关。网关与两端使用同一 `DATABASE_URL`，默认将本地缓存写入仓库的 `cache/`。仅开发前后台时使用 `pnpm dev:core`。切换启动方式前先停止原服务，避免端口冲突和同一数据库上重复调度。
 
 ## 常用命令
 
@@ -96,7 +96,9 @@ pnpm dev
 
 | 命令 | 说明 |
 | --- | --- |
-| `pnpm dev` | 开发模式启动 web + admin |
+| `pnpm dev` | 启动 Web、Admin 和可用的 Go 网关，Next.js 热更新 |
+| `pnpm docker:up` / `pnpm docker:down` | 在本地构建并启动生产模式三服务 / 停止并保留数据 |
+| `pnpm version:check` | 检查工作区版本并显示当前源码对应的版本和提交 |
 | `pnpm build` | 构建全部应用 |
 | `pnpm lint` | ESLint 检查 |
 | `pnpm typecheck` | TypeScript 类型检查 |
@@ -150,18 +152,24 @@ bash deploy/scripts/stop-services.sh     # 停止
 
 Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.prod.yml](deploy/docker-compose/compose.prod.yml)。已运行的旧布局请先阅读[存储迁移、备份与 PostgreSQL 容量评估](docs/DOCKER_STORAGE.md)，不要直接替换 Compose 或重新初始化数据库。
 
+### 版本与发布
+
+工作区包版本、发布版本和生产实例运行版本分别核对。用 `pnpm version:check` 检查工作区各包版本并查看当前构建信息。
+
+- 本地源码默认使用根 `package.json` 的版本。提交号独立显示。本地 Docker 同时比较源码摘要，避免同一次提交反复构建时继续运行旧文件。
+- 发布工作流从 Git 标签或手动发布输入读取版本，向签名更新包和三个镜像传入同一版本与提交号。手动构建指定版本时，可显式传入 `APP_VERSION` 和 `APP_COMMIT`。
+- 查看 Web、Admin 的 `/api/health` 和网关的 `/healthz` 返回的 `version`、`commit`，与后台「系统更新」核对。在线更新或回滚后以启动时选定的运行目录中 `meta.json` 为准。
+
 ### 本地 Docker 构建与开发
 
 ```bash
-# 核心服务 (migrate + web + admin + maintenance)
-docker compose -f deploy/docker-compose/compose.yml --profile core up -d --build
-
-# 含下载网关
-docker compose -f deploy/docker-compose/compose.yml --profile core --profile download up -d --build
+pnpm docker:up
+pnpm docker:down
 ```
 
-`core` profile 内置 `maintenance` 维护 Worker（常驻循环，默认每 5 分钟一轮），
-负责过期数据清理、审计日志轮转、过期兑换码禁用、定时备份等后台任务，无需单独启动。
+本地 Compose 继承生产模板的服务配置，使用本地镜像和独立的 runtime 命名卷。默认绑定回环地址，Admin 自动迁移并运行维护与同步任务，Web 和网关只读挂载运行目录。开发机不挂载生产 Release 凭据。源码热更新模式不挂载 runtime，不支持在线切换版本。
+
+`pnpm docker:up` 优先使用根目录 `.env`。管理员密码、会话密钥、票据密钥或兑换码 pepper 留空时，脚本会在本机生成 `.env.docker.local`，并且只用其中对应的缺失项。此文件不进入 Git 或镜像。若数据库中已有管理员密码，仍以数据库为准。需要开发模式与 Docker 共用登录和票据时，请在 `.env` 配置相同的本地凭据。
 
 Docker 中数据库固定为 `/data/cncopy.db`，Admin 上传和 Gateway 读取均使用
 `/data/uploads`，对应宿主机仓库的 `data/`。站点内容共享挂载到 `/app/content`，
