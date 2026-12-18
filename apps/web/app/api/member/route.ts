@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { createDb, mailEvents } from '@cncopy/db';
 import {
   bindMemberCode,
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
   const db = createDb(getPool());
   const member = requestMember(request, site.id);
   return reply({
-    available: !!(memberMailConfig(db) && process.env.TICKET_SIGNING_SECRET),
+    available: !!(memberMailConfig(db) && resolveAppSecret('ticket')),
     profile: member ? memberProfile(db, member) : null,
   });
 }
@@ -70,7 +71,7 @@ export async function POST(request: Request) {
     return reply({ ok: true });
   }
   if (action === 'send' || action === 'login') {
-    const secret = process.env.TICKET_SIGNING_SECRET;
+    const secret = resolveAppSecret('ticket');
     const config = memberMailConfig(db);
     if (!secret || !config) return unavailable();
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
   } else if (action === 'unsubscribe' && !('key' in body)) {
     if (member.unsubscribe_key) unsubscribeMember(db, site.id, member.unsubscribe_key);
   } else if (action === 'bind') {
-    const pepper = process.env.REDEEM_CODE_PEPPER;
+    const pepper = resolveAppSecret('redeem');
     if (!pepper) return error('本站暂未开启下载码。', 503);
     if (
       typeof body.code !== 'string' ||

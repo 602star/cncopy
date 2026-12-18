@@ -38,10 +38,43 @@ read_generation() {
   fi
 }
 
+ensure_app_secret() {
+  if [ "$SERVICE" != "admin" ]; then
+    return 0
+  fi
+  if [ -n "${APP_SECRET:-}" ]; then
+    return 0
+  fi
+  target="${APP_SECRET_FILE:-}"
+  if [ -z "$target" ] && [ -n "$RUNTIME_DIR" ]; then
+    target="$RUNTIME_DIR/.app-secret"
+  fi
+  if [ -z "$target" ]; then
+    return 0
+  fi
+  node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const crypto = require("node:crypto");
+    const target = process.argv[1];
+    try {
+      if (fs.readFileSync(target, "utf8").trim()) process.exit(0);
+    } catch {}
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const secret = crypto.randomBytes(32).toString("hex");
+    try {
+      fs.writeFileSync(target, secret + "\n", { flag: "wx", mode: 0o600 });
+    } catch (e) {
+      if (e && e.code !== "EEXIST") throw e;
+    }
+  ' "$target"
+}
+
 # 模式 A：未启用持久化 runtime 卷，直接从镜像内置目录启动
 if [ -z "$RUNTIME_DIR" ] || [ ! -d "$RUNTIME_DIR" ]; then
   case "$SERVICE" in
     admin)
+      ensure_app_secret
       cd "$BOOTSTRAP_DIR/admin"
       node apps/admin/run-migrate.mjs
       exec node apps/admin/server.js
@@ -117,6 +150,7 @@ maybe_auto_rollback() {
 }
 
 if [ "$SERVICE" = "admin" ]; then
+  ensure_app_secret
   set +e
   (cd "$RUN_DIR" && node apps/admin/run-migrate.mjs)
   MIGRATE_EXIT=$?

@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -212,6 +214,69 @@ func TestLoadConfigRequiresSecret(t *testing.T) {
 	_, err := LoadConfig(envMap(env))
 	if err == nil || !strings.Contains(err.Error(), "TICKET_SIGNING_SECRET") {
 		t.Errorf("LoadConfig() error = %v, want TICKET_SIGNING_SECRET error", err)
+	}
+}
+
+func TestLoadConfigAppSecretDerivation(t *testing.T) {
+	// 与 TS 侧 packages/shared/src/app-secret.test.ts 共享同一跨语言向量。
+	const wantTicket = "1de9dfe0af236c15f03abcea07375a06358520397eac007ccafe2675296f37f9"
+
+	env := validEnv()
+	delete(env, "TICKET_SIGNING_SECRET")
+	env["APP_SECRET"] = "  cncopy-test-master-secret\n"
+	cfg, err := LoadConfig(envMap(env))
+	if err != nil {
+		t.Fatalf("LoadConfig() with APP_SECRET unexpected error: %v", err)
+	}
+	if cfg.TicketSigningSecret != wantTicket {
+		t.Errorf("TicketSigningSecret = %q, want %q", cfg.TicketSigningSecret, wantTicket)
+	}
+
+	// 显式 TICKET_SIGNING_SECRET 优先于 APP_SECRET。
+	env["TICKET_SIGNING_SECRET"] = "explicit-override"
+	cfg, err = LoadConfig(envMap(env))
+	if err != nil {
+		t.Fatalf("LoadConfig() with explicit override unexpected error: %v", err)
+	}
+	if cfg.TicketSigningSecret != "explicit-override" {
+		t.Errorf("TicketSigningSecret = %q, want %q", cfg.TicketSigningSecret, "explicit-override")
+	}
+
+	// 纯空白 APP_SECRET 视为未配置。
+	delete(env, "TICKET_SIGNING_SECRET")
+	env["APP_SECRET"] = "   "
+	if _, err := LoadConfig(envMap(env)); err == nil {
+		t.Errorf("LoadConfig() with blank APP_SECRET should fail")
+	}
+
+	// 从 APP_RUNTIME_DIR/.app-secret 读取主密钥并派生。
+	tmpDir := t.TempDir()
+	runtimeSecret := filepath.Join(tmpDir, ".app-secret")
+	if err := os.WriteFile(runtimeSecret, []byte("  cncopy-test-master-secret\n"), 0o600); err != nil {
+		t.Fatalf("write .app-secret: %v", err)
+	}
+	delete(env, "APP_SECRET")
+	env["APP_RUNTIME_DIR"] = tmpDir
+	cfg, err = LoadConfig(envMap(env))
+	if err != nil {
+		t.Fatalf("LoadConfig() with APP_RUNTIME_DIR/.app-secret error: %v", err)
+	}
+	if cfg.TicketSigningSecret != wantTicket {
+		t.Errorf("TicketSigningSecret from runtime file = %q, want %q", cfg.TicketSigningSecret, wantTicket)
+	}
+
+	// APP_SECRET_FILE 优先于 APP_RUNTIME_DIR。
+	customFile := filepath.Join(tmpDir, "custom.secret")
+	if err := os.WriteFile(customFile, []byte("another-master"), 0o600); err != nil {
+		t.Fatalf("write custom secret: %v", err)
+	}
+	env["APP_SECRET_FILE"] = customFile
+	cfg, err = LoadConfig(envMap(env))
+	if err != nil {
+		t.Fatalf("LoadConfig() with APP_SECRET_FILE error: %v", err)
+	}
+	if cfg.TicketSigningSecret == wantTicket || len(cfg.TicketSigningSecret) != 64 {
+		t.Errorf("TicketSigningSecret from APP_SECRET_FILE = %q, expected distinct 64-char hex", cfg.TicketSigningSecret)
 	}
 }
 

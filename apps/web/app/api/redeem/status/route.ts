@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createDb } from '@cncopy/db';
 import { inspectRedeemCode } from '@cncopy/services';
 import { normalizeCode } from '@cncopy/shared';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { getPool } from '@/lib/db';
 import { resolvePrimarySiteForRoute } from '@/lib/site-context';
 import { clientIp } from '@/lib/client-ip';
@@ -16,10 +17,10 @@ const INSPECT_LIMIT_PER_IP = 30;
 const INSPECT_WINDOW_MS = 60_000;
 
 function readPepper(): string {
-  const v = process.env.REDEEM_CODE_PEPPER?.trim();
+  const v = resolveAppSecret('redeem')?.trim();
   if (v) return v;
   if (process.env.NODE_ENV !== 'production') return 'dev-redeem-code-pepper';
-  throw new Error('REDEEM_CODE_PEPPER is required in production');
+  throw new Error('REDEEM_CODE_PEPPER (or APP_SECRET) is required in production');
 }
 
 /**

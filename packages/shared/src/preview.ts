@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { resolveAppSecret } from './app-secret';
 
 /**
  * 站点预览临时令牌(纯逻辑,服务端专用,含 node:crypto)。
@@ -47,13 +48,15 @@ const DEV_DEFAULT_PREVIEW_SECRET = 'cncopy-dev-preview-secret';
 
 /**
  * 解析预览密钥:优先 PREVIEW_SECRET,回退 TICKET_SIGNING_SECRET(本地已配),
- * 开发环境再回退默认值;生产 fail-closed。
+ * 再回退 APP_SECRET 派生,开发环境回退默认值;生产 fail-closed。
  */
 export function previewSecretFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   const s = env.PREVIEW_SECRET;
   if (s) return s;
   const t = env.TICKET_SIGNING_SECRET;
   if (t) return t;
+  const derived = resolveAppSecret('preview', env);
+  if (derived) return derived;
   if (env.NODE_ENV !== 'production') return DEV_DEFAULT_PREVIEW_SECRET;
   throw new Error('PREVIEW_SECRET 未设置,无法签发/验证预览令牌');
 }

@@ -9,13 +9,14 @@ import {
   redeemCodes,
 } from '@cncopy/db';
 import { hashCode, normalizeCode } from '@cncopy/shared';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { defineApi, err, ok } from '@/lib/api';
 import { writeAudit } from '@/lib/audit';
 
 export const POST = defineApi({
   body: z.object({ code: z.string().trim().min(1).max(256) }),
   handler: async ({ db, ip }, { code }) => {
-    const pepper = process.env.REDEEM_CODE_PEPPER;
+    const pepper = resolveAppSecret('redeem');
     if (!pepper) return err('redeem_pepper_unconfigured', 503);
     const hash = hashCode(pepper, normalizeCode(code));
     const row = db

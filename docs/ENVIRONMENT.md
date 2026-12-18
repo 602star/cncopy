@@ -14,7 +14,9 @@
 
 | 变量 | 说明 |
 |------|------|
-| `SESSION_SECRET` | 会话签名密钥（生产必须替换为强随机值） |
+| `APP_SECRET` | **统一主密钥（可选）**：配置后自动用 `HMAC-SHA256(APP_SECRET, "cncopy:secret:v1:<purpose>")` 派生 `SESSION_SECRET`、`TICKET_SIGNING_SECRET`、`REDEEM_CODE_PEPPER`、`CARD_DERIVATION_SECRET`、`CARD_SIGNING_SECRET`、`PREVIEW_SECRET`（TS 与 Go 网关一致）。任一独立变量非空时优先使用独立变量 |
+| `APP_SECRET_FILE` | **持久化主密钥文件路径（可选）**：未设 `APP_SECRET` 时从该文件读取（默认 `<APP_RUNTIME_DIR>/.app-secret`）；`admin` 首次启动若文件不存在会自动生成 64 位随机密钥并持久化，`web` / `gateway` 只读共享 |
+| `SESSION_SECRET` | 会话签名密钥（未配置 `APP_SECRET` 时生产必须替换为强随机值） |
 | `ADMIN_PASSWORD` | 后台管理员密码（本地开发可用内置默认账号；生产通过 Secret 注入） |
 | `ADMIN_HOST` | 后台管理域名（Host 识别） |
 | `APP_BASE_DOMAIN` | 平台根域 / 内容 Host |

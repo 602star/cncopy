@@ -18,6 +18,7 @@ import {
 import { listPublicAssetNames } from '@/lib/releases';
 import { isPreviewRequest } from '@/lib/site-context';
 import { AdSlotKey } from '@cncopy/shared';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { themeToCssVars, themeDarkToCssVars, parseTheme, ToastContainer } from '@cncopy/ui';
 import Announcement from './Announcement';
 import AdSlot from './AdSlot';
@@ -93,7 +94,7 @@ export default async function SiteShell({
   const isPreview = await isPreviewRequest();
   const signedIn = !isPreview && (await cookies()).has(MEMBER_COOKIE);
   const updates = !isPreview && !!memberMailConfig(createDb(getPool()), 'updates');
-  const active = !isPreview && !!(memberMailConfig(createDb(getPool())) && process.env.TICKET_SIGNING_SECRET);
+  const active = !isPreview && !!(memberMailConfig(createDb(getPool())) && resolveAppSecret('ticket'));
 
   // 主题色 CSS 变量:品牌色常驻,表面色随亮/暗切换。
   const theme = parseTheme(site.theme);

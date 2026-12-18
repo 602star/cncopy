@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import bcrypt from 'bcryptjs';
 import { SETTINGS_KEYS } from '@cncopy/db';
 import { extractClientIp } from '@cncopy/shared';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { getIntSetting, getSetting } from './settings';
 import { createSession, isSessionActive } from './sessions';
 
@@ -13,10 +14,10 @@ const BCRYPT_ROUNDS = 10;
 const DEV_DEFAULT_SESSION_SECRET = 'cncopy-dev-only-session-secret-change-in-prod';
 
 function secret(): string {
-  const s = process.env.SESSION_SECRET;
+  const s = resolveAppSecret('session');
   if (s) return s;
   if (process.env.NODE_ENV !== 'production') return DEV_DEFAULT_SESSION_SECRET;
-  throw new Error('SESSION_SECRET 未设置,无法签发会话');
+  throw new Error('SESSION_SECRET 或 APP_SECRET 未设置,无法签发会话');
 }
 
 /** 会话有效期（毫秒）。由 settings 的 auth.session_ttl_hours 决定，默认 12h。 */
@@ -101,12 +102,12 @@ export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, BCRYPT_ROUNDS);
 }
 
-/** 开发环境默认管理员密码；生产必须通过部署环境注入 ADMIN_PASSWORD（否则无法登录）。 */
-const DEV_DEFAULT_PASSWORD = 'admin123456';
+/** 未配置 ADMIN_PASSWORD 且数据库尚未设置密码哈希时的初始默认密码（登录后请立即修改）。 */
+const DEFAULT_INITIAL_PASSWORD = 'admin';
 
 /**
  * 校验密码：DB 哈希优先（bcrypt），无哈希时回退 ADMIN_PASSWORD 环境变量，
- * 开发环境再回退到默认密码；生产 fail-closed（未配置则无法登录）。
+ * 均未配置时回退初始密码 'admin'。
  */
 export async function passwordMatches(input: string): Promise<boolean> {
   const stored = await getSetting(SETTINGS_KEYS.PASSWORD_HASH);
@@ -115,10 +116,7 @@ export async function passwordMatches(input: string): Promise<boolean> {
   const envPw = process.env.ADMIN_PASSWORD;
   if (envPw) return sha256Equal(input, envPw);
 
-  if (process.env.NODE_ENV !== 'production') {
-    return sha256Equal(input, DEV_DEFAULT_PASSWORD);
-  }
-  return false;
+  return sha256Equal(input, DEFAULT_INITIAL_PASSWORD);
 }
 
 /** 解析当前管理员账号名：ADMIN_USERNAME 环境变量优先，其次 settings，缺省 'admin'。 */

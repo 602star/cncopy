@@ -1,6 +1,9 @@
 package gateway
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"os"
@@ -9,6 +12,35 @@ import (
 	"strings"
 	"time"
 )
+
+// appSecretDomainPrefix 与 TS 侧 @cncopy/shared/app-secret 保持字节级一致。
+const appSecretDomainPrefix = "cncopy:secret:v1:"
+
+func deriveAppSecret(masterSecret, purpose string) string {
+	mac := hmac.New(sha256.New, []byte(masterSecret))
+	mac.Write([]byte(appSecretDomainPrefix + purpose))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func readAppMasterSecret(getenv func(string) string) string {
+	if direct := strings.TrimSpace(getenv("APP_SECRET")); direct != "" {
+		return direct
+	}
+	filePath := strings.TrimSpace(getenv("APP_SECRET_FILE"))
+	if filePath == "" {
+		if runtimeDir := strings.TrimSpace(getenv("APP_RUNTIME_DIR")); runtimeDir != "" {
+			filePath = filepath.Join(runtimeDir, ".app-secret")
+		}
+	}
+	if filePath == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
 
 // Config 汇总下载网关所需的全部配置(依据 V1_IMPLEMENTATION_PLAN.md §22 与 .env.example)。
 type Config struct {
@@ -93,10 +125,15 @@ func LoadConfig(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("GATEWAY_DATABASE_URL is required (control DB, e.g. file:./data/cncopy.db)")
 	}
 
-	// TICKET_SIGNING_SECRET(必填;不 trim,避免与 web/admin 的字节级差异)
+	// TICKET_SIGNING_SECRET(必填;不 trim,避免与 web/admin 的字节级差异;未设时回退 APP_SECRET / 持久化密钥文件派生)
 	cfg.TicketSigningSecret = getenv("TICKET_SIGNING_SECRET")
 	if cfg.TicketSigningSecret == "" {
-		return nil, fmt.Errorf("TICKET_SIGNING_SECRET is required (must match web/admin signing secret)")
+		if master := readAppMasterSecret(getenv); master != "" {
+			cfg.TicketSigningSecret = deriveAppSecret(master, "ticket")
+		}
+	}
+	if cfg.TicketSigningSecret == "" {
+		return nil, fmt.Errorf("TICKET_SIGNING_SECRET (or APP_SECRET / APP_SECRET_FILE) is required (must match web/admin signing secret)")
 	}
 
 	// CACHE_ROOT

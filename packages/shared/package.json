@@ -1,6 +1,6 @@
 {
   "name": "@cncopy/shared",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -11,13 +11,14 @@
     "./asset-classifier": "./src/asset-classifier.ts",
     "./enums": "./src/enums.ts",
     "./redirect": "./src/redirect.ts",
-    "./preview": "./src/preview.ts"
+    "./preview": "./src/preview.ts",
+    "./app-secret": "./src/app-secret.ts"
   },
   "scripts": {
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/shared.test.ts src/client-ip.test.ts src/logger.test.ts src/host.test.ts src/asset-classifier.test.ts src/redirect.test.ts src/redeem.test.ts src/ticket.test.ts src/rate-limit.test.ts src/rate-limit-store.test.ts src/local-url.test.ts src/contract.test.ts src/preview.test.ts",
-    "test:coverage": "node --import tsx --test --experimental-test-coverage src/shared.test.ts src/client-ip.test.ts src/logger.test.ts src/host.test.ts src/asset-classifier.test.ts src/redirect.test.ts src/redeem.test.ts src/ticket.test.ts src/rate-limit.test.ts src/rate-limit-store.test.ts src/local-url.test.ts src/contract.test.ts src/preview.test.ts"
+    "test": "node --import tsx --test src/shared.test.ts src/client-ip.test.ts src/logger.test.ts src/host.test.ts src/asset-classifier.test.ts src/redirect.test.ts src/redeem.test.ts src/ticket.test.ts src/rate-limit.test.ts src/rate-limit-store.test.ts src/local-url.test.ts src/contract.test.ts src/preview.test.ts src/app-secret.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage src/shared.test.ts src/client-ip.test.ts src/logger.test.ts src/host.test.ts src/asset-classifier.test.ts src/redirect.test.ts src/redeem.test.ts src/ticket.test.ts src/rate-limit.test.ts src/rate-limit-store.test.ts src/local-url.test.ts src/contract.test.ts src/preview.test.ts src/app-secret.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",

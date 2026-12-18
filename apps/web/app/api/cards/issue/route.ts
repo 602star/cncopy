@@ -1,6 +1,7 @@
 import { readBoundedBody } from '@/lib/bounded-body';
 import { createDb } from '@cncopy/db';
 import { issueCard, verifyCardRequest } from '@cncopy/services';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { getPool } from '@/lib/db';
 import { clientIp } from '@/lib/client-ip';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -17,9 +18,9 @@ function reply(data: unknown, status = 200) {
 
 export async function POST(request: Request) {
   const site = await resolvePrimarySiteForRoute(false);
-  const secret = process.env.CARD_DERIVATION_SECRET;
-  const signing = process.env.CARD_SIGNING_SECRET;
-  const pepper = process.env.REDEEM_CODE_PEPPER;
+  const secret = resolveAppSecret('card-derivation');
+  const signing = resolveAppSecret('card-signing');
+  const pepper = resolveAppSecret('redeem');
   if (
     !site ||
     !secret ||

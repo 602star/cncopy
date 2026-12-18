@@ -56,6 +56,14 @@ test('无 DB 哈希时回退 ADMIN_PASSWORD 环境变量', async () => {
   assert.equal(await passwordMatches('nope'), false);
 });
 
+test('无 DB 哈希且未配 ADMIN_PASSWORD 时回退初始密码 admin', async () => {
+  delete process.env.ADMIN_PASSWORD;
+  await setSettings({ [SETTINGS_KEYS.PASSWORD_HASH]: '' });
+
+  assert.equal(await passwordMatches('admin'), true);
+  assert.equal(await passwordMatches('admin123456'), false);
+});
+
 test('会话签发→校验通过→撤销后失效', async () => {
   const { token } = await issueSession({ ip: '1.2.3.4', userAgent: 'unit-test' });
 

@@ -8,6 +8,10 @@
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
+  // 若未显式配置 APP_SECRET 且存在持久化目标路径，首次启动自动生成主密钥文件
+  const { ensureAppSecretFile } = await import('@cncopy/shared/app-secret');
+  ensureAppSecretFile();
+
   if (process.env.AUTO_MIGRATE === 'true') {
     const { runMigrations } = await import('@cncopy/db');
     runMigrations();

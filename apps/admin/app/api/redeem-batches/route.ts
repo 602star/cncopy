@@ -1,5 +1,6 @@
 import { cardInventory, eq, redeemBatches, redeemCodes, sql } from '@cncopy/db';
 import { createRedeemBatch, InvalidRedeemScope } from '@cncopy/services';
+import { resolveAppSecret } from '@cncopy/shared/app-secret';
 import { writeAudit } from '@/lib/audit';
 import { redeemBatchCreateSchema } from '@/lib/validation';
 import { created, defineApi, err, ok } from '@/lib/api';
@@ -39,7 +40,7 @@ export const GET = defineApi({
 export const POST = defineApi({
   body: redeemBatchCreateSchema,
   handler: async ({ db, ip }, d) => {
-    const pepper = process.env.REDEEM_CODE_PEPPER;
+    const pepper = resolveAppSecret('redeem');
     if (!pepper) return err('redeem_pepper_unconfigured', 503);
 
     if (
@@ -48,7 +49,7 @@ export const POST = defineApi({
     ) {
       return err('invalid_expiry', 400, { message: '过期时间必须晚于当前时间及生效时间' });
     }
-    const cardSecret = d.auto_issue ? process.env.CARD_DERIVATION_SECRET : undefined;
+    const cardSecret = d.auto_issue ? resolveAppSecret('card-derivation') : undefined;
     if (d.auto_issue && (!cardSecret || cardSecret.length < 32)) {
       return err('card_secret_unconfigured', 503, { message: '请先配置自动发卡派生密钥' });
     }
