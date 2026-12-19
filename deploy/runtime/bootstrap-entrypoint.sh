@@ -70,6 +70,23 @@ ensure_app_secret() {
   ' "$target"
 }
 
+ensure_app_dirs() {
+  if [ "$SERVICE" = "admin" ]; then
+    for d in "${RUNTIME_DIR:-}" "${UPLOAD_ROOT:-}" "${APP_CONTENT_DIR:-}" "${CONTENT_SITES_DIR:-}" "${FULL_BACKUP_DIR:-}" "${AUDIT_ARCHIVE_DIR:-}"; do
+      if [ -n "$d" ]; then
+        mkdir -p "$d"
+      fi
+    done
+    if [ -n "${RELEASE_TOKEN_FILE:-}" ]; then
+      mkdir -p "$(dirname "$RELEASE_TOKEN_FILE")"
+    fi
+  elif [ "$SERVICE" = "gateway" ] && [ -n "${CACHE_ROOT:-}" ]; then
+    mkdir -p "$CACHE_ROOT"
+  fi
+}
+
+ensure_app_dirs
+
 # 模式 A：未启用持久化 runtime 卷，直接从镜像内置目录启动
 if [ -z "$RUNTIME_DIR" ] || [ ! -d "$RUNTIME_DIR" ]; then
   case "$SERVICE" in
@@ -102,7 +119,7 @@ if [ "$SERVICE" = "admin" ]; then
 fi
 
 # 不允许混用旧镜像、缺失的服务或不同版本的 bootstrap。
-if [ "$(cat "$RUNTIME_DIR/image-id")" != "$CNCOPY_IMAGE_ID" ]; then
+if [ "$(cat "$RUNTIME_DIR/image-id" 2>/dev/null || true)" != "$CNCOPY_IMAGE_ID" ]; then
   echo "[entrypoint] Image mismatch, recreate admin, web and gateway with the same tag" >&2
   exit 1
 fi
