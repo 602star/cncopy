@@ -1,6 +1,6 @@
 # 生产 Docker 存储、恢复和 SQLite 容量评估
 
-默认安装目录为 `/opt/cncopy`。生产环境使用 `compose.yml`，旧命令中的 `compose.prod.yml` 是指向它的软链接。安装脚本将启用的下载服务写入 `.env` 的 `COMPOSE_PROFILES`。在安装目录运行 `docker compose ps` 即可查看启用的服务。
+1Panel 直接部署时以编排目录为根目录。脚本默认安装目录为 `/opt/cncopy`。生产环境使用 `compose.yml`，旧命令中的 `compose.prod.yml` 是指向它的软链接。生产模板默认启用下载服务，安装脚本根据选择在 `.env` 设置 `UPDATE_REQUIRE_GATEWAY` 为 1 或 0。在安装目录运行 `docker compose ps` 即可查看启用的服务。
 
 ## 挂载与权限
 
@@ -13,7 +13,7 @@
 | runtime | /app/runtime | 读写 | 只读 | 只读 |
 | cache | /var/cache/release-gateway | 不挂载 | 不挂载 | 读写 |
 | logs | /data/audit-archive | 读写 | 不挂载 | 不挂载 |
-| secrets/release_read_token | /run/secrets/release_read_token | 只读 | 不挂载 | 不挂载 |
+| secrets | /run/secrets | 只读 | 不挂载 | 不挂载 |
 
 - `database/` 包括主库、事件缓冲库、SQLite 的 WAL 与共享内存文件，以及启动标记和锁。三个进程都可以修改主库。文件挂载权限不提供数据库表级隔离。请使用同一机器的本地磁盘。
 - 宿主机可看到 `database/uploads`、`database/backups` 等空挂载点。真实数据位于顶层目录。前台和网关以只读空文件系统遮挡备份和归档子路径。不要把敏感文件另存到 `database/`。

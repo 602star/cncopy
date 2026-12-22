@@ -12,7 +12,7 @@ run admin '
   for d in /data /data/uploads /data/backups /data/audit-archive /app/content /app/runtime; do echo "$1" > "$d/$1"; done
   test ! -e /var/cache/release-gateway/cache.db'
 services=(web)
-if "${compose[@]}" config --services | grep -qx gateway; then services+=(gateway); fi
+if "${compose[@]}" ps --all --services | grep -qx gateway; then services+=(gateway); fi
 for service in "${services[@]}"; do
   run "$service" '
     test "$(cat /data/"$1")" = "$1"

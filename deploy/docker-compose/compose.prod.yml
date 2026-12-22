@@ -1,12 +1,10 @@
-# 生产环境 Docker Compose（私有 GHCR 镜像 + Web 一键更新持久化运行时）
-#
-# 首次部署请运行 deploy/scripts/install.sh（会在宿主机完成 GHCR 登录、生成 secrets/ 与 .env）。
-#
-# 启动核心服务（admin + web，其中 admin 已内嵌 migrate 与 maintenance）：
-#   docker compose -f compose.prod.yml up -d
-#
-# 同时启用 Go 下载网关：
-#   docker compose -f compose.prod.yml --profile download up -d
+# 1Panel 新建编排直接粘贴全文（Docker Compose >= 2.24.0），默认启动三个服务。
+# 私有镜像需先在面板配置 GHCR 凭据。新部署账号和密码均为 admin，请在开放外部访问前修改密码。
+# 端口仅绑定本机，请用反向代理访问。已有安装保留原 .env、secrets 和所有数据目录。
+# 可在 .env 设置 UPDATE_REQUIRE_GATEWAY=0 仅启动后台和 Web。
+x-env: &env
+  - path: .env
+    required: false
 
 x-logging: &default-logging
   driver: local
@@ -15,17 +13,17 @@ x-logging: &default-logging
     max-file: "5"
 
 # Keep old in-container paths for previous signed versions. Only database/ is shared writable.
-# Missing database/runtime directories must not silently start a new installation.
+# Admin checks existing state before bootstrapping a fresh installation.
 x-database: &database
   type: bind
   source: ./database
   target: /data
-  bind: { create_host_path: false }
+  bind: { create_host_path: true }
 x-runtime: &runtime
   type: bind
   source: ./runtime
   target: /app/runtime
-  bind: { create_host_path: false }
+  bind: { create_host_path: true }
 x-restricted: &restricted
   - /data/backups:ro,noexec,nosuid,nodev,mode=000,size=4096
   - /data/full-backups:ro,noexec,nosuid,nodev,mode=000,size=4096
@@ -34,20 +32,19 @@ x-restricted: &restricted
 services:
   admin:
     logging: *default-logging
-    image: ghcr.io/${GHCR_OWNER}/cncopy-admin:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-602star}/cncopy-admin:${IMAGE_TAG:-latest}
     container_name: cncopy-admin
     restart: unless-stopped
     init: true
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - path: .env
-        required: true
+    env_file: *env
     environment:
       DATABASE_URL: file:/data/cncopy.db
       UPLOAD_ROOT: /data/uploads
       APP_RUNTIME_DIR: /app/runtime
       CARD_SIGNING_SECRET: ""
+      UPDATE_GITHUB_REPO: ${UPDATE_GITHUB_REPO:-602star/cncopy}
       RELEASE_TOKEN_FILE: /run/secrets/release_read_token
       UPDATE_PUBLIC_KEY_FILE: /app/update-public-key.pem
       FULL_BACKUP_DIR: /data/backups/full
@@ -57,9 +54,31 @@ services:
       MAINTENANCE_INTERVAL_MS: ${MAINTENANCE_INTERVAL_MS:-300000}
       NODE_OPTIONS: ${ADMIN_NODE_OPTIONS:---max-old-space-size=256}
     user: "0:0"
-    secrets:
-      - release_read_token
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -f /app/runtime/boot-ready ] && [ ! -s /data/cncopy.db ]; then
+          echo "Missing database, check the database mount" >&2
+          exit 1
+        fi
+        if [ -s /data/cncopy.db ] && [ ! -f /app/runtime/image-id ]; then
+          echo "Missing runtime, check the runtime mount" >&2
+          exit 1
+        fi
+        if [ -f /app/runtime/boot-ready ] && [ ! -s /app/runtime/.app-secret ] && [ -z "$${APP_SECRET:-}$${APP_SECRET_FILE:-}$${TICKET_SIGNING_SECRET:-}" ]; then
+          echo "Missing application secret, restore the original runtime or .env" >&2
+          exit 1
+        fi
+        # 兼容已部署的旧密码文件，新安装使用后台内置的初始密码。
+        if [ -z "$${ADMIN_PASSWORD:-}" ] && [ -f /run/secrets/initial/admin_password ]; then
+          ADMIN_PASSWORD="$$(cat /run/secrets/initial/admin_password)"
+          test -n "$$ADMIN_PASSWORD"
+          export ADMIN_PASSWORD
+        fi
+        exec /app/bootstrap-entrypoint.sh admin
     volumes:
+      - ./secrets:/run/secrets:ro
       - *runtime
       - *database
       - ./uploads:/data/uploads
@@ -84,15 +103,13 @@ services:
   web:
     tmpfs: *restricted
     logging: *default-logging
-    image: ghcr.io/${GHCR_OWNER}/cncopy-web:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-602star}/cncopy-web:${IMAGE_TAG:-latest}
     container_name: cncopy-web
     restart: unless-stopped
     init: true
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - path: .env
-        required: true
+    env_file: *env
     environment:
       ADMIN_USERNAME: ""
       ADMIN_PASSWORD: ""
@@ -129,16 +146,15 @@ services:
   gateway:
     tmpfs: *restricted
     logging: *default-logging
-    image: ghcr.io/${GHCR_OWNER}/cncopy-gateway:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_OWNER:-602star}/cncopy-gateway:${IMAGE_TAG:-latest}
     container_name: cncopy-gateway
-    profiles: ["download"]
+    deploy:
+      replicas: ${UPDATE_REQUIRE_GATEWAY:-1}
     restart: unless-stopped
     init: true
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - path: .env
-        required: true
+    env_file: *env
     environment:
       ADMIN_USERNAME: ""
       ADMIN_PASSWORD: ""
@@ -173,7 +189,3 @@ services:
       timeout: 3s
       retries: 6
       start_period: 10s
-
-secrets:
-  release_read_token:
-    file: ./secrets/release_read_token

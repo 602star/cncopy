@@ -4,6 +4,32 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
+# A pasted production template must resolve in an empty directory without the installer.
+if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
+  mkdir "$fixture/panel"
+  cp "$root/deploy/docker-compose/compose.prod.yml" "$fixture/panel/compose.yaml"
+  (
+    cd "$fixture/panel"
+    unset GHCR_OWNER IMAGE_TAG UPDATE_REQUIRE_GATEWAY COMPOSE_PROFILES
+    docker compose config --format json > fresh.json
+    printf 'GHCR_OWNER=example
+IMAGE_TAG=custom
+UPDATE_REQUIRE_GATEWAY=0
+' > .env
+    docker compose config --format json > existing.json
+    python3 - <<'PYCOMPOSE'
+import json
+from pathlib import Path
+for file, owner, tag, replicas in [('fresh', '602star', 'latest', 1), ('existing', 'example', 'custom', 0)]:
+    services = json.loads(Path(file + '.json').read_text())['services']
+    assert set(services) == {'admin', 'web', 'gateway'}
+    for name, service in services.items():
+        assert service['image'] == f'ghcr.io/{owner}/cncopy-{name}:{tag}'
+    assert services['gateway']['deploy']['replicas'] == replicas
+PYCOMPOSE
+  )
+fi
+
 export CNCOPY_INSTALL_DIR="$fixture/install"
 export PATH="$fixture:$PATH"
 cat > "$fixture/id" <<'SH'

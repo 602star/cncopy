@@ -152,6 +152,14 @@ bash deploy/scripts/stop-services.sh     # 停止
 
 Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.prod.yml](deploy/docker-compose/compose.prod.yml)。已运行的旧布局请先阅读[存储迁移、备份与 PostgreSQL 容量评估](docs/DOCKER_STORAGE.md)，不要直接替换 Compose 或重新初始化数据库。
 
+### 1Panel 直接部署
+
+1. 在 1Panel 新建编排，将 [compose.prod.yml](deploy/docker-compose/compose.prod.yml) 全文粘贴后启动。需要 Docker Compose 2.24.0 或更高版本。新项目无需创建 `.env`、上传脚本或填写环境变量。默认从 `ghcr.io/602star` 拉取 `latest`，私有镜像需在面板配置仓库凭据。
+2. 新部署的初始账号和密码均为 `admin`。首次登录后请立即修改密码，再开放外部访问。已有数据库密码、`.env` 中的 `ADMIN_PASSWORD` 和旧版初始密码文件按此顺序优先使用。
+3. 在同机反向代理中将 Web、后台、下载分别指向 `http://127.0.0.1:3456`、`http://127.0.0.1:3457`、`http://127.0.0.1:3458`。默认仅本机可访问。只部署前后台时设置 `UPDATE_REQUIRE_GATEWAY=0`。
+
+重建时沿用同一编排目录，保留所有数据目录、`runtime/.app-secret`、`secrets/` 和已有的 `.env`。私有仓库的后台在线更新可选用 `secrets/release_read_token`，启动时允许该文件不存在。
+
 ### 版本与发布
 
 发布前先修改根 `package.json` 的版本，运行 `pnpm version:sync` 同步工作区，再用 `pnpm version:check` 检查。发布标签或手动输入的版本必须与工作区一致。生产实例是否已升级需单独核对。

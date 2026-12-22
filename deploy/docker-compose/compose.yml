@@ -22,10 +22,11 @@ services:
     env_file: !override
       - path: ../../.env
         required: false
-    secrets: !reset []
+    entrypoint: !reset null
     environment:
       CNCOPY_LOCAL_BUILD: "1"
       RELEASE_TOKEN_FILE: ""
+      UPDATE_GITHUB_REPO: ""
       UPDATE_REQUIRE_GATEWAY: ${UPDATE_REQUIRE_GATEWAY:-0}
     volumes: !override
       - runtime:/app/runtime
@@ -61,6 +62,8 @@ services:
     build:
       <<: *build
       dockerfile: apps/download-gateway/Dockerfile
+    profiles: ["download"]
+    deploy: !reset null
     env_file: !override
       - path: ../../.env
         required: false
