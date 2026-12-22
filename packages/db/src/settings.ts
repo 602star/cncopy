@@ -74,6 +74,12 @@ export const SETTINGS_KEYS = {
   SYNC_INTERVAL_HOURS: 'sync.interval_hours',
   /** SQLite 慢查询阈值（毫秒），前端可调；默认 100。 */
   SQLITE_SLOW_QUERY_MS: 'observability.sqlite_slow_query_ms',
+  /** 运行监控趋势采样间隔（分钟，1-60）；默认 5。 */
+  OBSERVABILITY_SAMPLE_INTERVAL_MINUTES: 'observability.sample_interval_minutes',
+  /** 运行监控历史指标保留天数（1-365）；默认 30。 */
+  OBSERVABILITY_RETENTION_DAYS: 'observability.retention_days',
+  /** 运行监控默认进程视角：admin | web | both；默认 admin。 */
+  OBSERVABILITY_DEFAULT_PROCESS: 'observability.default_process',
   /** 下载事件（download_events）留存天数；默认 90。 */
   DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
   /** 下载会话（download_sessions）留存天数；默认 90。 */
@@ -143,6 +149,9 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.AUDIT_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.SYNC_INTERVAL_HOURS]: '24',
   [SETTINGS_KEYS.SQLITE_SLOW_QUERY_MS]: '100',
+  [SETTINGS_KEYS.OBSERVABILITY_SAMPLE_INTERVAL_MINUTES]: '5',
+  [SETTINGS_KEYS.OBSERVABILITY_RETENTION_DAYS]: '30',
+  [SETTINGS_KEYS.OBSERVABILITY_DEFAULT_PROCESS]: 'admin',
   [SETTINGS_KEYS.DOWNLOAD_EVENT_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.DOWNLOAD_SESSION_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.USERNAME]: 'admin',

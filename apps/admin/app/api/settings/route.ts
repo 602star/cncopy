@@ -78,6 +78,24 @@ export const PUT = defineApi({
     if (demoSiteEnabled !== undefined && !['true', 'false'].includes(demoSiteEnabled)) {
       return err('validation_failed', 400, { message: 'Web 示范测试站开关无效' });
     }
+    const obsInterval = entries[SETTINGS_KEYS.OBSERVABILITY_SAMPLE_INTERVAL_MINUTES];
+    if (
+      obsInterval !== undefined &&
+      (!Number.isSafeInteger(Number(obsInterval)) || Number(obsInterval) < 1 || Number(obsInterval) > 60)
+    ) {
+      return err('validation_failed', 400, { message: '运行监控采样间隔必须为 1 至 60 分钟的整数' });
+    }
+    const obsRetention = entries[SETTINGS_KEYS.OBSERVABILITY_RETENTION_DAYS];
+    if (
+      obsRetention !== undefined &&
+      (!Number.isSafeInteger(Number(obsRetention)) || Number(obsRetention) < 1 || Number(obsRetention) > 365)
+    ) {
+      return err('validation_failed', 400, { message: '运行监控指标保留天数必须为 1 至 365 天的整数' });
+    }
+    const obsProcess = entries[SETTINGS_KEYS.OBSERVABILITY_DEFAULT_PROCESS];
+    if (obsProcess !== undefined && !['admin', 'web', 'both'].includes(obsProcess)) {
+      return err('validation_failed', 400, { message: '默认监控进程视角无效' });
+    }
     const unknown = Object.keys(entries).filter((k) => !ALL_KEYS.has(k));
     if (unknown.length > 0) {
       return err('validation_failed', 400, { message: `未知设置项: ${unknown.join(', ')}` });

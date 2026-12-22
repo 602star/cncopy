@@ -7,6 +7,7 @@ export * from './tables';
 export * from './process';
 export * from './cgroup';
 export * from './usage';
+export * from './history';
 export * from './appinfo';
 export * from './handler';
 export * from './attach';

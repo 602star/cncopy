@@ -44,6 +44,9 @@ const K = {
   AUDIT_RETENTION_DAYS: 'audit.retention_days',
   SYNC_INTERVAL_HOURS: 'sync.interval_hours',
   SQLITE_SLOW_QUERY_MS: 'observability.sqlite_slow_query_ms',
+  OBSERVABILITY_SAMPLE_INTERVAL_MINUTES: 'observability.sample_interval_minutes',
+  OBSERVABILITY_RETENTION_DAYS: 'observability.retention_days',
+  OBSERVABILITY_DEFAULT_PROCESS: 'observability.default_process',
   DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
   DOWNLOAD_SESSION_RETENTION_DAYS: 'observability.download_session_retention_days',
   FREE_DIRECT_ENABLED: 'free_direct.enabled',
@@ -722,9 +725,36 @@ export default function SettingsPage() {
       </Card>
 
       {/* 可观测性 */}
+      <div id="observability-settings">
       <Card>
         <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">可观测性与数据留存</h2>
         <div className="grid gap-4 sm:grid-cols-3">
+          <Input
+            label="运行监控采样间隔（分钟）"
+            type="number"
+            min={1}
+            max={60}
+            value={form[K.OBSERVABILITY_SAMPLE_INTERVAL_MINUTES] ?? '5'}
+            onChange={(e) => setField(K.OBSERVABILITY_SAMPLE_INTERVAL_MINUTES, e.target.value)}
+          />
+          <Input
+            label="运行监控指标保留天数"
+            type="number"
+            min={1}
+            max={365}
+            value={form[K.OBSERVABILITY_RETENTION_DAYS] ?? '30'}
+            onChange={(e) => setField(K.OBSERVABILITY_RETENTION_DAYS, e.target.value)}
+          />
+          <Select
+            label="运行监控默认进程视角"
+            value={form[K.OBSERVABILITY_DEFAULT_PROCESS] ?? 'admin'}
+            onChange={(e) => setField(K.OBSERVABILITY_DEFAULT_PROCESS, e.target.value)}
+            options={[
+              { value: 'admin', label: '后台 Admin' },
+              { value: 'web', label: '前台 Web' },
+              { value: 'both', label: '同时对比（Admin + Web）' },
+            ]}
+          />
           <Input
             label="SQLite 慢查询阈值（毫秒）"
             type="number"
@@ -748,11 +778,11 @@ export default function SettingsPage() {
           />
         </div>
         <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
-          慢查询阈值由 web/admin 后台采样循环读取并热更新（默认 100ms，超过即计入
-          cncopy_sqlite_slow_queries_total 并告警）。下载事件/会话的留存由维护任务按天数清理，
-          防止大表无限膨胀。
+          运行监控趋势默认每 5 分钟采样一次、保留 30 天（最高可调至 365 天，单条约 100 字节，1 年约 10 MB）；
+          慢查询阈值由 web/admin 后台采样循环读取并热更新（默认 100ms）。
         </p>
       </Card>
+      </div>
 
       <div>
         <Button onClick={saveSettings} loading={saving}>

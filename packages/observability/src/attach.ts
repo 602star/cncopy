@@ -6,13 +6,28 @@
  *   1. instrumentDb 注入慢查询/锁竞争观测；
  *   2. 启动后台循环：定期刷新慢查询阈值(读 settings 表)、采样大表行数、DB 文件大小。
  */
+import { statSync } from 'node:fs';
 import type Database from 'better-sqlite3';
 import { instrumentDb, reportDbSize } from './sqlite';
 import { sampleTableRows } from './tables';
 import { refreshSlowQueryThreshold } from './threshold';
-import { enableDefaultMetrics, startProcessSampler } from './process';
+import { enableDefaultMetrics, latestProcessStats, sampleProcessStats, startProcessSampler } from './process';
 import { reportServiceUsage } from './usage';
+import { readContainerMemory } from './cgroup';
+import { recordObservabilitySample } from './history';
 import { setAppInfo } from './appinfo';
+
+const SAMPLE_INTERVAL_MINUTES_KEY = 'observability.sample_interval_minutes';
+const RETENTION_DAYS_KEY = 'observability.retention_days';
+
+function readWalBytes(dbPath: string): number | null {
+  if (!dbPath || dbPath === ':memory:' || dbPath.startsWith('file::memory:')) return null;
+  try {
+    return statSync(`${dbPath}-wal`).size;
+  } catch {
+    return 0;
+  }
+}
 
 /** 后台采样间隔（毫秒）。默认 60s，可 env 覆盖。 */
 const SAMPLE_INTERVAL_MS_DEFAULT = 60_000;
@@ -61,9 +76,45 @@ export function attachObservability(
   // 60s 发布会让读数看起来已经陈旧，而且进程刚启动时要等满一分钟才有完整数据。
   startProcessSampler(service, (stats) => reportServiceUsage(db, service, stats));
 
+  let lastHistorySampleAt = 0;
+
   const tick = async () => {
     await refreshSlowQueryThreshold(opts.readSetting);
     reportDbSize(service, opts.dbPath);
+
+    // 按设置中的采样间隔与留存天数，向 observability_samples 写入趋势历史样本。
+    try {
+      const intervalRaw = Number(await opts.readSetting(SAMPLE_INTERVAL_MINUTES_KEY));
+      const intervalMinutes = Number.isFinite(intervalRaw) && intervalRaw >= 1 && intervalRaw <= 60 ? intervalRaw : 5;
+      const retentionRaw = Number(await opts.readSetting(RETENTION_DAYS_KEY));
+      const retentionDays = Number.isFinite(retentionRaw) && retentionRaw >= 1 && retentionRaw <= 365 ? retentionRaw : 30;
+      const now = Date.now();
+      if (now - lastHistorySampleAt >= intervalMinutes * 60_000) {
+        const stats = latestProcessStats(service) ?? sampleProcessStats(service);
+        const container = readContainerMemory();
+        recordObservabilitySample(db, {
+          service,
+          rssBytes: stats.rssBytes,
+          heapUsedBytes: stats.heapUsedBytes,
+          heapTotalBytes: stats.heapTotalBytes,
+          externalBytes: stats.externalBytes,
+          arrayBuffersBytes: stats.arrayBuffersBytes,
+          cgroupUsedBytes: container.usedBytes,
+          cgroupLimitBytes: container.limitBytes,
+          cpuSingleCorePercent: stats.cpuSingleCorePercent,
+          cpuPercent: stats.cpuPercent,
+          eldP95Ms: stats.eventLoopLagP95Ms,
+          eldP99Ms: stats.eventLoopLagP99Ms,
+          eluPercent: stats.eventLoopUtilization,
+          walBytes: readWalBytes(opts.dbPath),
+          retentionDays,
+        });
+        lastHistorySampleAt = now;
+      }
+    } catch {
+      // 历史采样失败不影响业务。
+    }
+
     // 业务水位 gauge（限流 store / 事件缓冲 / 站点缓存），best-effort。
     try {
       await opts.onSample?.();
