@@ -10,6 +10,9 @@ const K = {
   LOGIN_MAX_ATTEMPTS: 'auth.login_max_attempts',
   LOGIN_LOCKOUT_MINUTES: 'auth.login_lockout_minutes',
   SESSION_TTL_HOURS: 'auth.session_ttl_hours',
+  ADMIN_HOST_ALLOWLIST_ENABLED: 'auth.admin_host_allowlist_enabled',
+  ADMIN_HOST_ALLOWLIST: 'auth.admin_host_allowlist',
+  WEB_DEMO_SITE_ENABLED: 'web.demo_site_enabled',
   FULL_BACKUP_ENABLED: 'backup.full_enabled',
   FULL_BACKUP_INTERVAL_HOURS: 'backup.full_interval_hours',
   BACKUP_ENABLED: 'backup.enabled',
@@ -340,6 +343,37 @@ export default function SettingsPage() {
             onChange={(e) => setField(K.SESSION_TTL_HOURS, e.target.value)}
           />
         </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Select
+            label="后台 Host 白名单校验"
+            options={BOOL_OPTIONS}
+            value={form[K.ADMIN_HOST_ALLOWLIST_ENABLED] ?? 'false'}
+            onChange={(e) => setField(K.ADMIN_HOST_ALLOWLIST_ENABLED, e.target.value)}
+          />
+          <div className="sm:col-span-2">
+            <Input
+              label="允许访问后台的域名或 IP（逗号分隔）"
+              type="text"
+              placeholder="例如 admin.example.com, 192.168.1.10"
+              value={form[K.ADMIN_HOST_ALLOWLIST] ?? ''}
+              onChange={(e) => setField(K.ADMIN_HOST_ALLOWLIST, e.target.value)}
+            />
+          </div>
+        </div>
+        <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
+          新部署默认关闭，允许任意域名或 IP 访问后台。开启后仅放行上述白名单、本机地址（localhost / 127.0.0.1）及环境变量 ADMIN_HOST，其余 Host 一律返回 404。
+        </p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Select
+            label="Web 示范测试站"
+            options={BOOL_OPTIONS}
+            value={form[K.WEB_DEMO_SITE_ENABLED] ?? 'true'}
+            onChange={(e) => setField(K.WEB_DEMO_SITE_ENABLED, e.target.value)}
+          />
+        </div>
+        <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
+          开启时，若尚未上线任何正式站点，访问 Web 端将展示内置示范网站用于测试；上线任意正式站点后自动切换为严格域名匹配。
+        </p>
       </Card>
 
       {/* 告警通知 */}

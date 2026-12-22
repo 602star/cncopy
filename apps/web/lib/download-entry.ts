@@ -4,6 +4,7 @@ import {
   resolvePanRedirectUrl,
   type DistributionStatus,
 } from '@cncopy/shared';
+import { DEMO_SITE_ID, demoDownloadEntry } from './demo-site';
 
 export interface DownloadEntry {
   label: string;
@@ -15,7 +16,12 @@ export interface DownloadEntry {
 export function downloadEntries(db: Db, ids: number[]) {
   const result = new Map<number, DownloadEntry>();
   if (!ids.length) return result;
-  const selected = JSON.stringify(ids);
+  if (ids.includes(DEMO_SITE_ID)) {
+    result.set(DEMO_SITE_ID, demoDownloadEntry());
+  }
+  const dbIds = ids.filter((id) => id !== DEMO_SITE_ID);
+  if (!dbIds.length) return result;
+  const selected = JSON.stringify(dbIds);
   const rows = db.all<{ site: number; tag: string; name: string; prerelease: number }>(sql`
     select s.id site,r.tag,a.name,r.prerelease
     from sites s join projects p on p.id=s.project_id
@@ -38,7 +44,7 @@ export function downloadEntries(db: Db, ids: number[]) {
       available: true,
     });
   }
-  const unresolved = ids.filter((id) => !result.has(id));
+  const unresolved = dbIds.filter((id) => !result.has(id));
   if (unresolved.length) {
     const links = db.all<{ site: number; status: DistributionStatus; url: string | null }>(sql`
       select s.id site,d.status,d.url from sites s left join site_rules sr on sr.site_id=s.id

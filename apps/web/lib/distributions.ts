@@ -8,6 +8,11 @@ import {
   type DistributionSummary,
   type PanDistribution,
 } from '@cncopy/services';
+import {
+  getDemoDistributionsForAssets,
+  getDemoGithubRedirectUrl,
+  isDemoProjectId,
+} from './demo-site';
 import { getPool } from './db';
 
 /**
@@ -19,6 +24,7 @@ export async function getGithubRedirectUrl(
   projectId: number,
   assetId: number,
 ): Promise<string | null> {
+  if (isDemoProjectId(projectId)) return getDemoGithubRedirectUrl(assetId);
   return findGithubRedirectUrl(createDb(getPool()), projectId, assetId);
 }
 
@@ -32,13 +38,18 @@ export async function getPanRedirect(
 export async function getDistributionsForAssets(
   assetIds: number[],
 ): Promise<Map<number, DistributionSummary[]>> {
-  return listDistributionsForAssets(createDb(getPool()), assetIds);
+  const demoMap = getDemoDistributionsForAssets(assetIds);
+  if (demoMap.size > 0 && demoMap.size === assetIds.length) return demoMap;
+  const dbMap = await listDistributionsForAssets(createDb(getPool()), assetIds);
+  for (const [k, v] of demoMap) dbMap.set(k, v);
+  return dbMap;
 }
 
 /** 读取某项目的全部网盘(PAN)渠道(项目级),供下载页展示。 */
 export async function getPanDistributionsForProject(
   projectId: number,
 ): Promise<PanDistribution[]> {
+  if (isDemoProjectId(projectId)) return [];
   return availablePanLinks(await listPanDistributionsForProject(createDb(getPool()), projectId));
 }
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { redeemCodes, sql, SETTINGS_KEYS, SENSITIVE_SETTING_KEYS } from '@cncopy/db';
+import { normalizeHostname } from '@cncopy/shared';
+import { buildAdminHostAllowlist } from '@/lib/admin-host';
 import { writeAudit } from '@/lib/audit';
 import { getAllSettings, getSetting, setSettings } from '@/lib/settings';
 import { rescheduleProjects } from '@/lib/sync-runner';
@@ -68,9 +70,37 @@ export const PUT = defineApi({
     if (full !== undefined && !['true', 'false'].includes(full)) {
       return err('validation_failed', 400, { message: '完整备份开关无效' });
     }
+    const hostAllowlistEnabled = entries[SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST_ENABLED];
+    if (hostAllowlistEnabled !== undefined && !['true', 'false'].includes(hostAllowlistEnabled)) {
+      return err('validation_failed', 400, { message: '后台 Host 白名单开关无效' });
+    }
+    const demoSiteEnabled = entries[SETTINGS_KEYS.WEB_DEMO_SITE_ENABLED];
+    if (demoSiteEnabled !== undefined && !['true', 'false'].includes(demoSiteEnabled)) {
+      return err('validation_failed', 400, { message: 'Web 示范测试站开关无效' });
+    }
     const unknown = Object.keys(entries).filter((k) => !ALL_KEYS.has(k));
     if (unknown.length > 0) {
       return err('validation_failed', 400, { message: `未知设置项: ${unknown.join(', ')}` });
+    }
+
+    // 防止误锁自己：开启 Host 白名单（或在开启状态下修改列表）时，要求当前访问的 Host 仍在白名单中。
+    const effectiveAllowlistEnabled =
+      hostAllowlistEnabled !== undefined
+        ? hostAllowlistEnabled === 'true'
+        : (await getSetting(SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST_ENABLED)) === 'true';
+    if (
+      effectiveAllowlistEnabled &&
+      (hostAllowlistEnabled !== undefined || entries[SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST] !== undefined)
+    ) {
+      const currentHost = normalizeHostname(request.headers.get('host'));
+      const nextHosts =
+        entries[SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST] ??
+        (await getSetting(SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST));
+      if (currentHost && !buildAdminHostAllowlist(nextHosts).has(currentHost)) {
+        return err('validation_failed', 400, {
+          message: `启用 Host 白名单前，请先将当前访问地址（${currentHost}）加入白名单，避免保存后无法访问后台`,
+        });
+      }
     }
 
     const toWrite: Record<string, string> = {};

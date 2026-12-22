@@ -3,6 +3,7 @@ import { previewClaimsFromToken, previewSecretFromEnv } from '@cncopy/shared/pre
 import { cache } from 'react';
 import { createDb, getSiteContentJson, contentRevision } from '@cncopy/db';
 import { readSiteContentFile, parseSiteContent, type SiteContent } from '@cncopy/site-bundle';
+import { DEMO_SITE_CONTENT, isDemoSite } from './demo-site';
 import { getPool } from './db';
 
 /**
@@ -45,6 +46,7 @@ export async function loadSiteContent(site: {
   id: number;
   slug: string;
 }, publishedOnly = false): Promise<SiteContent> {
+  if (isDemoSite(site)) return DEMO_SITE_CONTENT;
   if (!publishedOnly) {
     const token = (await headers()).get('x-cncopy-preview');
     const claims = token ? previewClaimsFromToken(previewSecretFromEnv(), token) : null;

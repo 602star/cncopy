@@ -2,6 +2,8 @@ import { headers } from 'next/headers';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { resolveSiteByHost } from './site-resolver';
 import { resolvePreviewSite } from './preview';
+import { buildDemoSite, shouldServeDemoSite } from './demo-site';
+import { getPool } from './db';
 import type { ResolvedSite } from '@cncopy/site-config';
 
 /**
@@ -49,10 +51,13 @@ export async function requirePrimarySite(): Promise<ResolvedSite> {
   if (resolution.kind === 'alias') {
     permanentRedirect(`https://${resolution.redirectTo}`);
   }
-  if (resolution.kind !== 'primary') {
-    notFound();
+  if (resolution.kind === 'primary') {
+    return resolution.site;
   }
-  return resolution.site;
+  if (resolution.kind === 'unknown' && shouldServeDemoSite(getPool())) {
+    return buildDemoSite(h.get('host'));
+  }
+  notFound();
 }
 
 /** generateMetadata 使用的非抛错解析:preview 或 primary 返回站点,其余返回 null。 */
@@ -63,7 +68,11 @@ export async function resolvePrimaryForMetadata(): Promise<ResolvedSite | null> 
   if (preview) return preview;
 
   const resolution = await resolveSiteByHost(h.get('host'));
-  return resolution.kind === 'primary' ? resolution.site : null;
+  if (resolution.kind === 'primary') return resolution.site;
+  if (resolution.kind === 'unknown' && shouldServeDemoSite(getPool())) {
+    return buildDemoSite(h.get('host'));
+  }
+  return null;
 }
 
 /** 404 页使用的非抛错解析:返回当前站品牌,未知站返回 null。 */
@@ -89,6 +98,13 @@ export async function peekSiteBrand(): Promise<{
       domain: site.domain,
     };
   }
+  if (resolution.kind === 'unknown' && shouldServeDemoSite(getPool())) {
+    const demo = buildDemoSite(h.get('host'));
+    return {
+      brand: demo.brandName ?? demo.nameZh ?? demo.domain,
+      domain: demo.domain,
+    };
+  }
   return null;
 }
 
@@ -103,5 +119,9 @@ export async function resolvePrimarySiteForRoute(allowPreview = true): Promise<R
   if (preview) return preview;
 
   const resolution = await resolveSiteByHost(h.get('host'));
-  return resolution.kind === 'primary' ? resolution.site : null;
+  if (resolution.kind === 'primary') return resolution.site;
+  if (resolution.kind === 'unknown' && shouldServeDemoSite(getPool())) {
+    return buildDemoSite(h.get('host'));
+  }
+  return null;
 }

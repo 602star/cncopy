@@ -17,9 +17,9 @@ import {
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<NextResponse> {
-  // 0. Host 白名单：非白名单 Host 直接 404，防止多域名下被任意域名调用登录接口。
+  // 0. Host 白名单（后台开启后生效）：非白名单 Host 直接 404。
   const h = await headers();
-  if (!isAllowedAdminHost(h.get('host'))) {
+  if (!(await isAllowedAdminHost(h.get('host')))) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
 
@@ -88,11 +88,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     userAgent,
   });
 
+  const isHttps =
+    request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https' ||
+    request.url.startsWith('https://');
   const res = NextResponse.json({ ok: true });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps,
     path: '/',
     expires: new Date(expiresAt),
   });

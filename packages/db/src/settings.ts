@@ -12,6 +12,12 @@ export const SETTINGS_KEYS = {
   LOGIN_LOCKOUT_MINUTES: 'auth.login_lockout_minutes',
   /** 会话有效期（小时）。 */
   SESSION_TTL_HOURS: 'auth.session_ttl_hours',
+  /** 后台 Host 白名单校验开关（默认关闭，新部署不启用）。 */
+  ADMIN_HOST_ALLOWLIST_ENABLED: 'auth.admin_host_allowlist_enabled',
+  /** 后台 Host 白名单列表（逗号或换行分隔，启用开关后生效）。 */
+  ADMIN_HOST_ALLOWLIST: 'auth.admin_host_allowlist',
+  /** Web 端示范测试站开关（无已上线站点时展示内置示范站）。 */
+  WEB_DEMO_SITE_ENABLED: 'web.demo_site_enabled',
   /** 定时备份开关。 */
   FULL_BACKUP_ENABLED: 'backup.full_enabled',
   FULL_BACKUP_INTERVAL_HOURS: 'backup.full_interval_hours',
@@ -103,6 +109,9 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.LOGIN_MAX_ATTEMPTS]: '5',
   [SETTINGS_KEYS.LOGIN_LOCKOUT_MINUTES]: '15',
   [SETTINGS_KEYS.SESSION_TTL_HOURS]: '12',
+  [SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST_ENABLED]: 'false',
+  [SETTINGS_KEYS.ADMIN_HOST_ALLOWLIST]: '',
+  [SETTINGS_KEYS.WEB_DEMO_SITE_ENABLED]: 'true',
   [SETTINGS_KEYS.FULL_BACKUP_ENABLED]: 'false',
   [SETTINGS_KEYS.FULL_BACKUP_INTERVAL_HOURS]: '24',
   [SETTINGS_KEYS.BACKUP_ENABLED]: 'false',

@@ -14,6 +14,13 @@ import {
   releases,
 } from '@cncopy/db';
 import { classifyAsset, isPortableAsset, isDownloadableAsset, ReleaseStatus } from '@cncopy/shared';
+import {
+  getDemoReleaseByTag,
+  isDemoProjectId,
+  listDemoAssetNames,
+  listDemoReleaseDownloads,
+  listDemoReleases,
+} from './demo-site';
 import { getPool } from './db';
 
 /**
@@ -46,6 +53,7 @@ export const listPublicReleases = cache(
     projectId: number,
     mode: 'summary' | 'latest' | 'changelog' = 'summary',
   ): Promise<ReleaseListItem[]> => {
+    if (isDemoProjectId(projectId)) return listDemoReleases(mode);
     const query = createDb(getPool())
       .select({
         id: releases.id,
@@ -65,6 +73,7 @@ export const listPublicReleases = cache(
 
 /** 结构化数据只需要文件名，保留所有公开版本覆盖的平台。 */
 export const listPublicAssetNames = cache(async (projectId: number) => {
+  if (isDemoProjectId(projectId)) return listDemoAssetNames();
   const rows = await createDb(getPool())
     .select({ name: releaseAssets.name })
     .from(releaseAssets)
@@ -80,6 +89,7 @@ export const listPublicAssetNames = cache(async (projectId: number) => {
 });
 
 export const listReleaseDownloads = cache(async (projectId: number, releaseId: number) => {
+  if (isDemoProjectId(projectId)) return listDemoReleaseDownloads(releaseId);
   return createDb(getPool())
     .select({
       id: releaseAssets.id,
@@ -110,6 +120,7 @@ export const getPublicReleaseByTag = cache(
     release: typeof releases.$inferSelect;
     assets: Array<typeof releaseAssets.$inferSelect>;
   } | null> => {
+    if (isDemoProjectId(projectId)) return getDemoReleaseByTag(tag);
     const db = createDb(getPool());
     const found = await db
       .select()
