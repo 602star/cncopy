@@ -51,6 +51,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-start "" /min cmd /c "ping -n 9 127.0.0.1 >nul & start http://localhost:3000"
+start "" /min cmd /c "ping -n 9 127.0.0.1 >nul & start http://localhost:3456"
 node scripts/dev.mjs
 if errorlevel 1 pause

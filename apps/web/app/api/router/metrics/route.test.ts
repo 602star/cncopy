@@ -18,7 +18,7 @@ describe('POST /api/router/metrics', () => {
   });
 
   it('无鉴权头时返回 401', async () => {
-    const req = new Request('http://localhost:3000/api/router/metrics', {
+    const req = new Request('http://localhost:3456/api/router/metrics', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ node_id: 'gw-01' }),
@@ -28,7 +28,7 @@ describe('POST /api/router/metrics', () => {
   });
 
   it('错误 Bearer Token 返回 401', async () => {
-    const req = new Request('http://localhost:3000/api/router/metrics', {
+    const req = new Request('http://localhost:3456/api/router/metrics', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -41,7 +41,7 @@ describe('POST /api/router/metrics', () => {
   });
 
   it('非法 node_id 或非法 endpoint 返回 400', async () => {
-    const badNode = new Request('http://localhost:3000/api/router/metrics', {
+    const badNode = new Request('http://localhost:3456/api/router/metrics', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -51,7 +51,7 @@ describe('POST /api/router/metrics', () => {
     });
     expect((await POST(badNode)).status).toBe(400);
 
-    const badEndpoint = new Request('http://localhost:3000/api/router/metrics', {
+    const badEndpoint = new Request('http://localhost:3456/api/router/metrics', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

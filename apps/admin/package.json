@@ -1,11 +1,11 @@
 {
   "name": "@cncopy/admin",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3001",
+    "dev": "next dev -p 3457",
     "build": "next build",
-    "start": "next start -p 3001",
+    "start": "next start -p 3457",
     "lint": "eslint app lib components",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test lib/form-validation.test.ts lib/auth.test.ts lib/login-throttle.test.ts lib/settings.test.ts lib/blob-store.test.ts lib/release-upload.test.ts lib/sync-runner.test.ts lib/embedded-maintenance.test.ts lib/stats.test.ts lib/event-queues.test.ts lib/sqlite-monitor.test.ts lib/operations.test.ts lib/fleet.test.ts lib/pan.test.ts",

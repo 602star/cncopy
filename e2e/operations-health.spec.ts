@@ -11,7 +11,7 @@ test('网关故障剔除和恢复，健康列表中每节点唯一，后台显�
       headers: { authorization: 'Bearer ' + token },
       data: {
         node_id: marker + suffix,
-        endpoint: marker + suffix + '.test:8080',
+        endpoint: marker + suffix + '.test:3458',
         healthy,
         bandwidth_usage: usage,
         bytes_sent: bytes,

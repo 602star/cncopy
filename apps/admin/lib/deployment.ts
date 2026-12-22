@@ -53,6 +53,6 @@ export function previewOrigin(webOrigin: string | null) {
       '//' +
       window.location.hostname +
       ':' +
-      (process.env.NEXT_PUBLIC_WEB_PORT || '3000')
+      (process.env.NEXT_PUBLIC_WEB_PORT || '3456')
   );
 }

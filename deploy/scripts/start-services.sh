@@ -24,9 +24,9 @@ fi
 export DATABASE_URL="${DATABASE_URL:-file:./data/cncopy.db}"
 export GATEWAY_DATABASE_URL="${GATEWAY_DATABASE_URL:-$DATABASE_URL}"
 export NODE_ENV="${NODE_ENV:-production}"
-WEB_PORT="${WEB_PORT:-3000}"
-ADMIN_PORT="${ADMIN_PORT:-3001}"
-GATEWAY_PORT="${GATEWAY_PORT:-8080}"
+WEB_PORT="${WEB_PORT:-3456}"
+ADMIN_PORT="${ADMIN_PORT:-3457}"
+GATEWAY_PORT="${GATEWAY_PORT:-3458}"
 
 # ---- 停止已有进程 ----
 info "Stopping any existing services..."

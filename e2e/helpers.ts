@@ -11,9 +11,9 @@ import type { APIRequestContext, Page } from '@playwright/test';
  * page 侧则用 addCookies 注入(同一 context 内 page 导航自动带 cookie)。
  */
 
-export const ADMIN_BASE_URL = process.env.E2E_ADMIN_BASE_URL ?? 'http://127.0.0.1:3001';
-export const WEB_BASE_URL = process.env.E2E_WEB_BASE_URL ?? 'http://127.0.0.1:3000';
-export const GATEWAY_BASE_URL = process.env.E2E_GATEWAY_BASE_URL ?? 'http://127.0.0.1:8080';
+export const ADMIN_BASE_URL = process.env.E2E_ADMIN_BASE_URL ?? 'http://127.0.0.1:3457';
+export const WEB_BASE_URL = process.env.E2E_WEB_BASE_URL ?? 'http://127.0.0.1:3456';
+export const GATEWAY_BASE_URL = process.env.E2E_GATEWAY_BASE_URL ?? 'http://127.0.0.1:3458';
 
 /** 手动上传资产的演示内容（与 ensureDemoAsset 落盘字节一致，供下载断言复用）。 */
 export const DEMO_ASSET_PAYLOAD = 'cncopy-e2e-demo-payload';

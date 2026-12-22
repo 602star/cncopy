@@ -32,7 +32,7 @@ func TestMetricsReporter_ReportsToLoopbackWithBearerToken(t *testing.T) {
 	// 传入 nil httpClient（与 run.go 使用独立 client 语义一致），验证可直接上报至 127.0.0.1 且携带 Bearer Token。
 	rep := NewMetricsReporter("gw-test-01", srv.URL, m, nil, t.TempDir(), nil, "secret-gw-token")
 	rep.ready = func() bool { return false }
-	rep.endpoint = "http://gw:8080"
+	rep.endpoint = "http://gw:3458"
 	rep.Report(context.Background())
 	if gotPayload.Healthy || gotPayload.Endpoint != rep.endpoint {
 		t.Fatalf("incorrect routing state: %+v", gotPayload)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and test real Linux images against disposable data; ports 3000/3001/8080 must be free.
+# Build and test real Linux images against disposable data; ports 3456/3457/3458 must be free.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
@@ -35,7 +35,7 @@ trap cleanup EXIT
 "${compose[@]}" build
 # Admin must auto-migrate an empty SQLite database on startup without a separate migrate container.
 "${compose[@]}" up -d
-for url in http://localhost:3001/api/health http://localhost:3000/api/health http://localhost:8080/readyz; do
+for url in http://localhost:3457/api/health http://localhost:3456/api/health http://localhost:3458/readyz; do
   ready=false
   for attempt in $(seq 1 90); do
     if curl -fsS "$url" >/dev/null 2>&1; then ready=true; break; fi
@@ -52,10 +52,10 @@ upload_relative="$(cat "$SMOKE_ROOT/upload-path.txt")"
 test "$("${compose[@]}" exec -T gateway cat "/data/uploads/$upload_relative")" = 'docker-upload-smoke'
 # Recreate containers against the original persistent mounts and repeat the health check.
 "${compose[@]}" up -d --force-recreate web admin gateway
-for url in http://localhost:3000/api/health http://localhost:3001/api/health http://localhost:8080/readyz; do
+for url in http://localhost:3456/api/health http://localhost:3457/api/health http://localhost:3458/readyz; do
   curl --retry 30 --retry-connrefused --retry-delay 1 --retry-all-errors -fsS "$url" >/dev/null
 done
 test "$("${compose[@]}" exec -T gateway cat "/data/uploads/$upload_relative")" = 'docker-upload-smoke'
-curl -fsS -H 'Host: demo.example.cn' http://localhost:3000/ | grep -F 'Docker shared content smoke' >/dev/null
+curl -fsS -H 'Host: demo.example.cn' http://localhost:3456/ | grep -F 'Docker shared content smoke' >/dev/null
 echo 'Docker smoke passed: images, migrations, login, static assets, shared uploads/content and recreation.'
 bash deploy/scripts/smoke-runtime.sh "cncopy-smoke-$$"

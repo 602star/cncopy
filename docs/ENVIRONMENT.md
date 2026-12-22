@@ -81,7 +81,7 @@
 | `EVENT_BATCH_SIZE` | `512` | 网关统计单批最大条数 |
 | `EVENT_FLUSH_INTERVAL` | `1s` | 网关低流量时的统计写入间隔 |
 | `GATEWAY_RETRY_PROXY_CIDRS` | 空 | 可为下载重试生成请求编号的直接代理 IP 或 CIDR，逗号分隔，详见 RUNBOOK |
-| `GATEWAY_PORT` | `8080` | 下载端口 |
+| `GATEWAY_PORT` | `3458` | 下载端口 |
 | `GATEWAY_MGMT_PORT` | `0` | 管理端口（0=禁用，单端口模式） |
 | `GATEWAY_ALLOW_LOCAL_DOWNLOAD_HOSTS` | `false` | 本地开发放行 loopback/私有 IP 的 Download Host 校验 |
 | `NODE_ID` | `gw-01` | 节点标识（指标上报） |
@@ -93,7 +93,7 @@
 | `METRICS_REPORT_URL` | — | Web 的 `/api/router/metrics` 地址，空则不启用 HTTP 上报 |
 | `GATEWAY_INTERNAL_TOKEN` | — | 网关与 Web 上报接口共用的 Bearer 密钥，未设置时回退到 `INTERNAL_TOKEN` |
 | `NODE_SELF_REPORT` | `true` | 同机直写心跳/指标（跨机节点设 false 改用 HTTP 上报） |
-| `NODE_ENDPOINT` | — | 代理可达地址，如 `gateway:8080`。留空保留后台地址，未配置地址的节点不参与路由 |
+| `NODE_ENDPOINT` | — | 代理可达地址，如 `gateway:3458`。留空保留后台地址，未配置地址的节点不参与路由 |
 
 ## 告警通知
 

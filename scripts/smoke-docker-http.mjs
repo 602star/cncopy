@@ -8,8 +8,8 @@ import process from 'node:process';
 /* global fetch, AbortSignal */
 
 assert.ok(process.env.CNCOPY_DATA_DIR && process.env.CNCOPY_CONTENT_DIR, 'Run via smoke-docker.sh with disposable mounts');
-const web = process.env.SMOKE_WEB_URL || 'http://localhost:3000';
-const admin = process.env.SMOKE_ADMIN_URL || 'http://localhost:3001';
+const web = process.env.SMOKE_WEB_URL || 'http://localhost:3456';
+const admin = process.env.SMOKE_ADMIN_URL || 'http://localhost:3457';
 async function request(base, route, options = {}, status = 200) {
   const response = await fetch(base + route, { ...options, signal: AbortSignal.timeout(15000) });
   assert.equal(response.status, status, `${route}: ${response.status} ${await response.clone().text()}`);
@@ -43,7 +43,7 @@ const expected = buildInfo();
 const { current } = await (await request(admin, '/api/updates/versions', { headers })).json();
 assert.equal(current.runtimeManaged, !process.env.SMOKE_WEB_URL);
 const identities = [current, await (await request(admin, '/api/health')).json(), await (await request(web, '/api/health')).json()];
-if (!process.env.SMOKE_WEB_URL) identities.push(await (await request('http://localhost:8080', '/healthz')).json());
+if (!process.env.SMOKE_WEB_URL) identities.push(await (await request('http://localhost:3458', '/healthz')).json());
 for (const info of identities) {
   assert.equal(info.version, expected.version);
   assert.equal(info.commit, expected.commit);

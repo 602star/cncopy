@@ -9,7 +9,7 @@ CN Copy Platform 提供模块化的 systemd 服务单元，支持多节点部署
 │  主节点 (Core)                                       │
 │  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │
 │  │ cncopy-web │  │cncopy-admin│  │ cncopy-migrate   │  │
-│  │  :3000    │  │  :3001    │  │ (oneshot)        │  │
+│  │  :3456    │  │  :3457    │  │ (oneshot)        │  │
 │  └──────────┘  └──────────┘  └──────────────────┘  │
 │              ↕ SQLite 控制库 (data/cncopy.db)        │
 └─────────────────────────────────────────────────────┘
@@ -17,7 +17,7 @@ CN Copy Platform 提供模块化的 systemd 服务单元，支持多节点部署
 ┌──────────────────────┐  ┌──────────────────────┐
 │  网关节点 DL-01       │  │  网关节点 DL-02       │
 │  cncopy-gateway       │  │  cncopy-gateway       │
-│  :8080                │  │  :8080                │
+│  :3458                │  │  :3458                │
 │  Cache: /var/cache/   │  │  Cache: /var/cache/   │
 │  ── 只读控制库 ──────▶│  │  ── 只读控制库 ──────▶│
 └──────────────────────┘  └──────────────────────┘
@@ -40,9 +40,9 @@ CN Copy Platform 提供模块化的 systemd 服务单元，支持多节点部署
 | 服务 | 类型 | 端口 | 部署位置 |
 |------|------|------|---------|
 | `cncopy-migrate.service` | oneshot | — | 主节点 |
-| `cncopy-web.service` | simple | 3000 | 主节点 |
-| `cncopy-admin.service` | simple | 3001 | 主节点 |
-| `cncopy-gateway.service` | simple | 8080 | 主节点 或 独立网关节点 |
+| `cncopy-web.service` | simple | 3456 | 主节点 |
+| `cncopy-admin.service` | simple | 3457 | 主节点 |
+| `cncopy-gateway.service` | simple | 3458 | 主节点 或 独立网关节点 |
 | `cncopy-maintenance.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟） |
 | `cncopy-quota-recovery.service` + `.timer` | oneshot + timer | — | 主节点（每 15 秒回收中断下载的额度） |
 | `cncopy-full-backup.service` + `.timer` | oneshot + timer | — | 主节点（每 5 分钟独立检查完整备份） |
@@ -113,9 +113,9 @@ nginx 配置模板 `deploy/nginx/download-routed.conf.template` 已支持多网�
 upstream gateway_backend {
     least_conn;
     keepalive 32;
-    server dl-01.example.com:8080 weight=5 max_fails=3 fail_timeout=30s;
-    server dl-02.example.com:8080 weight=5 max_fails=3 fail_timeout=30s;
-    server dl-03.example.com:8080 weight=3 max_fails=3 fail_timeout=30s;
+    server dl-01.example.com:3458 weight=5 max_fails=3 fail_timeout=30s;
+    server dl-02.example.com:3458 weight=5 max_fails=3 fail_timeout=30s;
+    server dl-03.example.com:3458 weight=3 max_fails=3 fail_timeout=30s;
 }
 ```
 

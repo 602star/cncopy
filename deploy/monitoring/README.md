@@ -55,7 +55,7 @@ docker compose --profile core --profile monitoring up -d
 
 ## 手动接入
 
-1. 替换 `prometheus.yml` 中的 `gateway:8080` / 标签后并入 Prometheus 配置。
+1. 替换 `prometheus.yml` 中的 `gateway:3458` / 标签后并入 Prometheus 配置。
 2. `GatewayReadyzFailing` 依赖 [blackbox_exporter](https://github.com/prometheus/blackbox_exporter)
    (`module http_2xx`);未部署时可删除 `gateway-readyz` job 与对应告警。
 3. 将 `alerts.yml` 通过 `rule_files` 加载,并把告警路由到 Alertmanager。

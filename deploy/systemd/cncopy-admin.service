@@ -9,7 +9,7 @@ User=cncopy
 Group=cncopy
 WorkingDirectory=REPO_ROOT_PLACEHOLDER
 Environment=NODE_ENV=production
-Environment=PORT=3001
+Environment=PORT=3457
 Environment=HOSTNAME=0.0.0.0
 # systemd 模式下由 cncopy-maintenance.timer 独立调度维护任务，关闭 admin 内嵌维护循环避免双跑
 Environment=EMBEDDED_MAINTENANCE=false

@@ -254,7 +254,7 @@ export default function NodesPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="节点 ID" value={form.node_id} error={errors.node_id} onChange={(e) => setForm({ ...form, node_id: e.target.value })} placeholder="node-sh-01" disabled={!!editing} />
           <Input label="名称" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="上海节点" />
-          <Input label="地址 (IP/域名)" value={form.endpoint} error={errors.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} placeholder="gateway.example.cn:8080" />
+          <Input label="地址 (IP/域名)" value={form.endpoint} error={errors.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} placeholder="gateway.example.cn:3458" />
           <Input label="区域" value={form.region} onChange={(e) => setForm({ ...form, region: e.target.value })} placeholder="beijing" />
           <Input label="最大带宽 (Mbps)" value={form.max_bandwidth_mbps} error={errors.max_bandwidth_mbps} onChange={(e) => setForm({ ...form, max_bandwidth_mbps: e.target.value })} />
           <Input label="权重 (1-10)" value={form.weight} error={errors.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} />

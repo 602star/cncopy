@@ -47,7 +47,7 @@ type Config struct {
 	OriginIdleTimeout       time.Duration // GATEWAY_ORIGIN_IDLE_TIMEOUT
 	StrictIntegrity         bool          // GATEWAY_STRICT_INTEGRITY
 	RetryProxies            []netip.Prefix
-	Port                    int           // GATEWAY_PORT,默认 8080
+	Port                    int           // GATEWAY_PORT,默认 3458
 	MgmtPort                int           // GATEWAY_MGMT_PORT,管理端口,默认 0=禁用(单端口模式)
 	DatabaseURL             string        // GATEWAY_DATABASE_URL,必填(控制库,含票据扣减写入)
 	TicketSigningSecret     string        // TICKET_SIGNING_SECRET,必填(须与 web/admin 一致)
@@ -81,7 +81,7 @@ type Config struct {
 }
 
 const (
-	defaultPort                   = 8080
+	defaultPort                   = 3458
 	defaultCacheRoot              = "/var/cache/release-gateway"
 	defaultUploadRoot             = "./data/uploads"
 	defaultTrustedHosts           = "github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com"

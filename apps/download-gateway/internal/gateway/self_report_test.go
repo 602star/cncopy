@@ -172,7 +172,7 @@ func TestSelfReporterHealthAndDrain(t *testing.T) {
 		}
 	}
 	report(true, 1)
-	if _, err := db.Exec("UPDATE gateway_nodes SET endpoint='gw:8080'"); err != nil {
+	if _, err := db.Exec("UPDATE gateway_nodes SET endpoint='gw:3458'"); err != nil {
 		t.Fatal(err)
 	}
 	report(false, 0)
@@ -180,7 +180,7 @@ func TestSelfReporterHealthAndDrain(t *testing.T) {
 	s.draining.Store(1)
 	report(true, 0)
 	var endpoint string
-	if err := db.QueryRow("SELECT endpoint FROM gateway_nodes").Scan(&endpoint); err != nil || endpoint != "gw:8080" {
+	if err := db.QueryRow("SELECT endpoint FROM gateway_nodes").Scan(&endpoint); err != nil || endpoint != "gw:3458" {
 		t.Fatalf("endpoint=%s: %v", endpoint, err)
 	}
 }

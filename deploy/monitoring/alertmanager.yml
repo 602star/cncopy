@@ -4,7 +4,7 @@
 # 与 maintenance 巡检告警共用同一套渠道（Webhook + 邮件 + Bark）。
 #
 # 流程：Prometheus 触发 alerts.yml 规则 → Alertmanager 分组/去重 →
-#       POST http://admin:3001/api/alerts/alertmanager → 应用读取 settings 表
+#       POST http://admin:3457/api/alerts/alertmanager → 应用读取 settings 表
 #       渠道配置并发发送（钉钉/飞书/通用 Webhook、邮件、Bark）。
 #
 # 说明：
@@ -34,7 +34,7 @@ route:
 receivers:
   - name: 'app-notify'
     webhook_configs:
-      - url: 'http://admin:3001/api/alerts/alertmanager'
+      - url: 'http://admin:3457/api/alerts/alertmanager'
         send_resolved: true
         # 生产环境建议配置 ALERTMANAGER_WEBHOOK_TOKEN 并启用下方 Bearer 鉴权
         # http_config:

@@ -102,7 +102,7 @@ func downloadServer(t *testing.T, path string) (*server, Repo) {
 	t.Cleanup(func() { cache.Close() })
 
 	cfg := &Config{
-		Port:                8080,
+		Port:                3458,
 		DatabaseURL:         "file:" + path,
 		TicketSigningSecret: testSecret,
 		CacheRoot:           dir,

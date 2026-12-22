@@ -9,7 +9,7 @@ User=cncopy
 Group=cncopy
 WorkingDirectory=REPO_ROOT_PLACEHOLDER
 Environment=NODE_ENV=production
-Environment=PORT=3000
+Environment=PORT=3456
 Environment=HOSTNAME=0.0.0.0
 EnvironmentFile=REPO_ROOT_PLACEHOLDER/.env
 ExecStart=/usr/bin/pnpm --filter @cncopy/web start

@@ -42,5 +42,5 @@ fi
 # ---- 每次启动检查原生模块并迁移，首次建库才写入演示数据 ----
 pnpm dev:prepare --seed-if-new
 
-info "Web http://localhost:3000  Admin http://localhost:3001/login  Gateway http://localhost:8080/healthz"
+info "Web http://localhost:3456  Admin http://localhost:3457/login  Gateway http://localhost:3458/healthz"
 exec node scripts/dev.mjs

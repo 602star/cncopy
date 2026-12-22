@@ -129,7 +129,7 @@ GATEWAY_STRICT_INTEGRITY=false
 TRUSTED_GITHUB_HOSTS=github.com,objects.githubusercontent.com,codeload.github.com,release-assets.githubusercontent.com
 
 # 监听端口
-GATEWAY_PORT=8080
+GATEWAY_PORT=3458
 
 # 可选 GeoIP 数据库(GeoLite2-Country.mmdb 路径;为空则禁用「国家/地区分布」统计)
 # GEOIP_DB=/opt/cncopy/data/GeoLite2-Country.mmdb
@@ -233,7 +233,7 @@ echo "  Config:  \$INSTALL_DIR/.env"
 echo "  Cache:   \$CACHE_DIR"
 echo "  Status:  systemctl status cncopy-gateway"
 echo "  Logs:    journalctl -u cncopy-gateway -f"
-echo "  Health:  curl http://localhost:8080/healthz"
+echo "  Health:  curl http://localhost:3458/healthz"
 INSTALL_SCRIPT
 
 chmod +x "$DEPLOY_DIR/install.sh"
@@ -274,6 +274,6 @@ echo "  Next steps:"
 echo "  1. Edit TICKET_SIGNING_SECRET in .env (must match web/admin)"
 echo "  2. Ensure GATEWAY_DATABASE_URL points to the shared SQLite file"
 echo "  3. Register this node in the admin panel (Router API)"
-echo "  4. Verify: curl http://<host>:8080/healthz"
+echo "  4. Verify: curl http://<host>:3458/healthz"
 echo "  5. Add to nginx upstream: bash deploy/scripts/router-update.sh"
 echo ""

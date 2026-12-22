@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 配合 download-routed.conf.template 每 30 秒运行，脚本与 nginx 在同一主机执行。
 set -euo pipefail
-api=${1:-http://web:3000/api/router}
+api=${1:-http://web:3456/api/router}
 config=${2:-/etc/nginx/conf.d/gateway-upstream.conf}
 work=$(mktemp -d "${config}.XXXXXX")
 trap 'rm -rf "$work"' EXIT

@@ -203,9 +203,9 @@ bash deploy/scripts/backup.sh
 
 ### 多节点故障切换
 
-1. 每个节点配置唯一 `NODE_ID`，`NODE_ENDPOINT` 填写 Nginx 能访问的 HTTP 地址，如 `gateway-a:8080`。可留空并在后台设置地址。保持下载域名与 Host 透传，所有候选节点必须能读取同一份票据和对应文件。不要跨主机挂载 SQLite 数据库。
+1. 每个节点配置唯一 `NODE_ID`，`NODE_ENDPOINT` 填写 Nginx 能访问的 HTTP 地址，如 `gateway-a:3458`。可留空并在后台设置地址。保持下载域名与 Host 透传，所有候选节点必须能读取同一份票据和对应文件。不要跨主机挂载 SQLite 数据库。
 2. 同机部署使用 `NODE_SELF_REPORT=true`。HTTP 上报时关闭同机直写，配置 Web 服务的 `METRICS_REPORT_URL`（路径为 `/api/router/metrics`）和双方一致的 `GATEWAY_INTERNAL_TOKEN`。指标上报不复制票据、控制库或文件。
-3. 在 Nginx 主机配置 `deploy/nginx/download-routed.conf.template` 和独立的 `gateway-upstream.conf`。确认 Python 3、curl 和 nginx 在执行路径中。每 30 秒运行一次 `bash deploy/scripts/router-update.sh http://web:3000/api/router /etc/nginx/conf.d/gateway-upstream.conf`，按实际部署替换地址和路径。默认单节点 `download.conf` 不会自动切换。模板仅连接 HTTP 节点，跳过 HTTPS 地址。
+3. 在 Nginx 主机配置 `deploy/nginx/download-routed.conf.template` 和独立的 `gateway-upstream.conf`。确认 Python 3、curl 和 nginx 在执行路径中。每 30 秒运行一次 `bash deploy/scripts/router-update.sh http://web:3456/api/router /etc/nginx/conf.d/gateway-upstream.conf`，按实际部署替换地址和路径。默认单节点 `download.conf` 不会自动切换。模板仅连接 HTTP 节点，跳过 HTTPS 地址。
 4. 检查后台「节点」和 `GET /api/router`。节点健康以每个节点的最新上报为准。心跳或指标超过 60 秒、健康检查失败、排水期间或手动禁用时，节点不再进入下一轮配置。恢复后自动加入。切换适用于新请求和响应头发送前的失败，已传输的数据流无法迁移，需用原链接重试或续传。
 5. 网络错误、异常响应保留上一次配置，Nginx 校验或重载失败时恢复原文件。路由明确报告全离线时停止分配，Nginx 返回 502。用 `bash deploy/scripts/router-update.test.sh` 可离线验证配置生成和回滚。
 

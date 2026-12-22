@@ -29,7 +29,7 @@ COPY deploy/runtime/bootstrap-entrypoint.sh /app/bootstrap-entrypoint.sh
 RUN chmod +x /app/bootstrap-entrypoint.sh /app/bootstrap/gateway/gateway
 # 手动上传资产根目录(默认 ./data/uploads,须与 SQLite 控制库同机;部署时挂载持久卷)
 ENV UPLOAD_ROOT=/data/uploads
-EXPOSE 8080
+EXPOSE 3458
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=6 \
-  CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:3458/healthz >/dev/null || exit 1
 ENTRYPOINT ["/app/bootstrap-entrypoint.sh", "gateway"]

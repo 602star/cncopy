@@ -51,7 +51,7 @@ test('最新健康指标覆盖同秒旧记录，禁用、占位地址及过期�
         node_id: id,
         name: id,
         weight: id === 'a' ? 10 : 3,
-        endpoint: id === 'e' ? 'auto-registered' : id + ':8080',
+        endpoint: id === 'e' ? 'auto-registered' : id + ':3458',
         last_heartbeat_at: now,
         created_at: after(-100),
         enabled: id !== 'c',
@@ -177,7 +177,7 @@ test('带宽按累计字节差和 Mbps 计算，同秒去重，负载降权，�
     .values({
       node_id: 'a',
       name: 'a',
-      endpoint: 'a:8080',
+      endpoint: 'a:3458',
       weight: 10,
       max_bandwidth_mbps: 100,
       last_heartbeat_at: now,

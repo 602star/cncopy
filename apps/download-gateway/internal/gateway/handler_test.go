@@ -12,7 +12,7 @@ import (
 func testConfig() *Config {
 	// 与 config 加载无关的健康骨架测试,用最小配置即可。
 	return &Config{
-		Port:                8080,
+		Port:                3458,
 		DatabaseURL:         "file:./data/cncopy.db",
 		TicketSigningSecret: "test-secret",
 		CacheRoot:           "/tmp/release-gateway",

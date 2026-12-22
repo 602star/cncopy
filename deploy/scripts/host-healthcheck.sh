@@ -7,8 +7,8 @@
 # 环境变量（建议写入 /etc/cncopy/host-healthcheck.env，chmod 600）：
 #   BARK_SERVER_URL      - 默认 https://api.day.app（不含末尾斜杠）
 #   BARK_DEVICE_KEY      - Bark 推送 Key（仅走 JSON POST body，不写入 URL 或日志）
-#   ADMIN_HEALTH_URL     - 默认 http://127.0.0.1:3001/api/health
-#   WEB_HEALTH_URL       - 默认 http://127.0.0.1:3000/api/health
+#   ADMIN_HEALTH_URL     - 默认 http://127.0.0.1:3457/api/health
+#   WEB_HEALTH_URL       - 默认 http://127.0.0.1:3456/api/health
 #   CONTAINERS           - 空格分隔的容器名，默认 "cncopy-admin cncopy-web"
 #   DISK_PATH            - 检查磁盘的路径，默认 "/"
 #   DISK_MAX_PERCENT     - 磁盘使用率告警阈值，默认 85
@@ -18,8 +18,8 @@ set -euo pipefail
 
 BARK_SERVER_URL="${BARK_SERVER_URL:-https://api.day.app}"
 BARK_DEVICE_KEY="${BARK_DEVICE_KEY:-}"
-ADMIN_HEALTH_URL="${ADMIN_HEALTH_URL:-http://127.0.0.1:3001/api/health}"
-WEB_HEALTH_URL="${WEB_HEALTH_URL:-http://127.0.0.1:3000/api/health}"
+ADMIN_HEALTH_URL="${ADMIN_HEALTH_URL:-http://127.0.0.1:3457/api/health}"
+WEB_HEALTH_URL="${WEB_HEALTH_URL:-http://127.0.0.1:3456/api/health}"
 CONTAINERS="${CONTAINERS:-cncopy-admin cncopy-web}"
 DISK_PATH="${DISK_PATH:-/}"
 DISK_MAX_PERCENT="${DISK_MAX_PERCENT:-85}"

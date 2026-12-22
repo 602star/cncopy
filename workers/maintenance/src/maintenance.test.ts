@@ -311,7 +311,7 @@ describe('cleanMetrics', () => {
 
   it('should delete old metrics', async () => {
     seedBase(pool);
-    pool.prepare(`INSERT INTO gateway_nodes (node_id, name, endpoint) VALUES ('gw-01', 'gateway', 'http://gw:8080')`).run();
+    pool.prepare(`INSERT INTO gateway_nodes (node_id, name, endpoint) VALUES ('gw-01', 'gateway', 'http://gw:3458')`).run();
     const old = Math.floor(Date.now() / 1000) - 10 * 86400;
     const recent = Math.floor(Date.now() / 1000);
 

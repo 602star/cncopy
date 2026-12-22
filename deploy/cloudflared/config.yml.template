@@ -6,14 +6,14 @@ credentials-file: <CREDENTIALS_PATH>
 ingress:
   # 站点(多站点各一条;Host→site 的最终解析由 web 的 Site Engine 完成)
   - hostname: <SITE_DOMAIN>
-    service: http://localhost:3000
+    service: http://localhost:3456
   - hostname: www.<SITE_DOMAIN>
-    service: http://localhost:3000
+    service: http://localhost:3456
   # 后台(不外宣,可在 CF Access 配 IP/身份策略)
   - hostname: <ADMIN_HOST>
-    service: http://localhost:3001
+    service: http://localhost:3457
   # 下载直链(大文件流式,由 gateway 处理)
   - hostname: <DOWNLOAD_DOMAIN>
-    service: http://localhost:8080
+    service: http://localhost:3458
   # 兜底:拒绝未声明域名
   - service: http_status:404

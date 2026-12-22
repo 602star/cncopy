@@ -48,6 +48,6 @@ if (-not (Test-Path "node_modules")) {
 pnpm dev:prepare --seed-if-new
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Start-Process -WindowStyle Hidden powershell -ArgumentList "-Command Start-Sleep 8; Start-Process 'http://localhost:3000'"
+Start-Process -WindowStyle Hidden powershell -ArgumentList "-Command Start-Sleep 8; Start-Process 'http://localhost:3456'"
 node scripts/dev.mjs
 exit $LASTEXITCODE

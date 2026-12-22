@@ -42,7 +42,7 @@ boot() {
   done
   "${compose[@]}" exec -T admin node --input-type=module -e '
     import assert from "node:assert/strict";
-    for (const endpoint of ["127.0.0.1:3001/api/health", "web:3000/api/health", "gateway:8080/healthz"]) {
+    for (const endpoint of ["127.0.0.1:3457/api/health", "web:3456/api/health", "gateway:3458/healthz"]) {
       const data = await (await fetch("http://" + endpoint)).json();
       assert.equal(data.version, process.env.APP_VERSION);
       assert.equal(data.commit, process.env.APP_COMMIT);

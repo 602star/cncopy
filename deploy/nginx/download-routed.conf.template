@@ -4,8 +4,8 @@
 
 # 动态 upstream 映射 (由 router-update.sh 自动生成)
 # upstream gateway_backend {
-#     server node1.example.com:8080 weight=5;
-#     server node2.example.com:8080 weight=3;
+#     server node1.example.com:3458 weight=5;
+#     server node2.example.com:3458 weight=3;
 # }
 
 # 下载域名虚拟主机:高速直链数据面,大文件流式转发。

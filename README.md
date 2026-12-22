@@ -84,9 +84,9 @@ pnpm dev
 
 启动后健康检查:
 
-- Web:`GET http://localhost:3000/api/health`
-- Admin:`GET http://localhost:3001/api/health`
-- Gateway:`GET http://localhost:8080/healthz`
+- Web:`GET http://localhost:3456/api/health`
+- Admin:`GET http://localhost:3457/api/health`
+- Gateway:`GET http://localhost:3458/healthz`
 
 `pnpm dev` 和一键启动脚本会在 Go 和 `TICKET_SIGNING_SECRET` 可用时一起启动网关。网关与两端使用同一 `DATABASE_URL`，默认将本地缓存写入仓库的 `cache/`。仅开发前后台时使用 `pnpm dev:core`。切换启动方式前先停止原服务，避免端口冲突和同一数据库上重复调度。
 
@@ -185,7 +185,7 @@ Web/Admin 镜像使用完整 monorepo 依赖构建，并通过
 验证方式：
 
 - `pnpm verify:standalone`：构建两应用，在源码目录外使用临时数据库验证独立运行、登录、内容和静态资源。
-- `bash deploy/scripts/smoke-docker.sh`：Linux 上构建全部镜像，以临时数据验证迁移、上传目录互通、内容持久化及容器重建；需要 Docker Compose、Node.js 24 和空闲的 3000/3001/8080 端口。
+- `bash deploy/scripts/smoke-docker.sh`：Linux 上构建全部镜像，以临时数据验证迁移、上传目录互通、内容持久化及容器重建；需要 Docker Compose、Node.js 24 和空闲的 3456/3457/3458 端口。
 
 上述两项已接入 CI。Docker 冒烟脚本保留临时目录用于排错，不使用工作数据库。
 

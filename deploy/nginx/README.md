@@ -23,9 +23,9 @@ nginx -s reload
 | `nginx.conf` | 主配置(events + http),include `real-ip.conf` 与三个 server 块 |
 | `real-ip.conf` | 真实客户端 IP 还原(Cloudflare IPv4/IPv6 + 内网/Docker 反代) |
 | `security-headers.conf` | 共享安全头(CSP/HSTS/X-Frame-Options/Referrer-Policy/Permissions-Policy) |
-| `site.conf.template` | 站点 Host → `web:3000` |
-| `admin.conf` | 后台 Host → `admin:3001` |
-| `download.conf` | 下载 Host → `gateway:8080`(大文件流式,`proxy_buffering off`) |
+| `site.conf.template` | 站点 Host → `web:3456` |
+| `admin.conf` | 后台 Host → `admin:3457` |
+| `download.conf` | 下载 Host → `gateway:3458`(大文件流式,`proxy_buffering off`) |
 | `generated/` | 由 `generate-nginx-config.sh` 自动生成(不提交 Git) |
 
 ## 占位符

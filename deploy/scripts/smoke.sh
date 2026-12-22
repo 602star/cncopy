@@ -5,9 +5,9 @@ set -euo pipefail
 # 覆盖:三服务健康检查、Host→site 解析(known/unknown)、后台鉴权与 Project 创建。
 
 BASE="http://localhost"
-WEB_PORT=3000
-ADMIN_PORT=3001
-GATEWAY_PORT=8080
+WEB_PORT=3456
+ADMIN_PORT=3457
+GATEWAY_PORT=3458
 
 export DATABASE_URL="${DATABASE_URL:-file:./data/cncopy.db}"
 

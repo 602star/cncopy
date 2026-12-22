@@ -70,7 +70,7 @@ RUN chmod +x /app/bootstrap-entrypoint.sh \
   && mkdir -p /data/uploads \
   && chown -R nextjs:nodejs /data /app/content /app/bootstrap
 USER nextjs
-EXPOSE 3001
-ENV PORT=3001
+EXPOSE 3457
+ENV PORT=3457
 ENV HOSTNAME=0.0.0.0
 ENTRYPOINT ["/app/bootstrap-entrypoint.sh", "admin"]

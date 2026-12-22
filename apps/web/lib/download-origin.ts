@@ -8,7 +8,7 @@ import { loadConfig } from '@cncopy/config';
  * `sites.download_domain`(回退 `sites.domain`)。但本地开发时
  * (`pnpm dev` 经 localhost / 127.0.0.1 / 局域网私有 IP 访问)站点配置里
  * 仍是正式域名，若照搬会跳到线上下载域名。此时应指向本地 gateway
- * (`http://<host>:8080`,端口由 GATEWAY_PORT 覆盖)。
+ * (`http://<host>:3458`,端口由 GATEWAY_PORT 覆盖)。
  */
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
@@ -65,10 +65,10 @@ export function isLocalHost(host: string | null | undefined): boolean {
   return isPrivateIPv4(hostname);
 }
 
-/** 本地 gateway 端口(默认 8080,与 download-gateway 默认一致)。 */
+/** 本地 gateway 端口(默认 3458,与 download-gateway 默认一致)。 */
 function localGatewayPort(): string {
   const raw = loadConfig().GATEWAY_PORT;
-  return raw && /^\d+$/.test(raw) ? raw : '8080';
+  return raw && /^\d+$/.test(raw) ? raw : '3458';
 }
 
 /**

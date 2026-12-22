@@ -23,8 +23,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
-	if cfg.Port != 8080 {
-		t.Errorf("Port = %d, want 8080", cfg.Port)
+	if cfg.Port != 3458 {
+		t.Errorf("Port = %d, want 3458", cfg.Port)
 	}
 	if cfg.CacheRoot != "/var/cache/release-gateway" {
 		t.Errorf("CacheRoot = %q, want default", cfg.CacheRoot)

@@ -207,7 +207,7 @@ async function main(): Promise<void> {
   }
 
   // 本地开发便利：将 localhost / 127.0.0.1 作为 demo 租户的 PRIMARY Host，
-  // 使 `pnpm dev` 后直接访问 http://localhost:3000 即可渲染（无需改 hosts 文件）。
+  // 使 `pnpm dev` 后直接访问 http://localhost:3456 即可渲染（无需改 hosts 文件）。
   // is_canonical=false，保持 demo.example.cn 仍为 canonical PRIMARY（ALIAS 重定向目标）。
   const devHosts = ['localhost', '127.0.0.1'].map((hostname) =>
     SeedHostSchema.parse({ hostname, host_type: HostType.PRIMARY, is_canonical: false }),

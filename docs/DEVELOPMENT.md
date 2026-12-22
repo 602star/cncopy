@@ -20,7 +20,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env    # Windows: copy .env.example .env
 pnpm --filter @cncopy/db migrate
 pnpm --filter @cncopy/db seed
-pnpm dev                # web(3000) + admin(3001)，Go 和票据密钥可用时启动 gateway(8080)
+pnpm dev                # web(3456) + admin(3457)，Go 和票据密钥可用时启动 gateway(3458)
 ```
 
 使用 `pnpm version:check` 查看源码版本。生产模式本地验收用 `pnpm docker:up` 和 `pnpm docker:down`，详见[版本与发布](../README.md#版本与发布)。

@@ -34,7 +34,7 @@ export type HostResolution =
 
 /**
  * 规范化 Host:转小写、去掉端口、去掉末尾点。
- * 例如 "Project-A.CN:3000." -> "project-a.cn"。
+ * 例如 "Project-A.CN:3456." -> "project-a.cn"。
  */
 export function normalizeHostname(host: string | null | undefined): string {
   if (!host) return '';

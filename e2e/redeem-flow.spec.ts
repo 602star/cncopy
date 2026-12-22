@@ -55,7 +55,7 @@ test('兑换码:后台生成 → 前台兑换 → 直链真实下载到文件', 
   expect(ticket).not.toMatch(/\s/);
 
   // 端到端闭环：真实请求下载网关，验证 ticket 校验 + local:// 资产落盘。
-  // 直链指向本地 gateway（resolveDownloadOrigin 在本地 Host 下落到 127.0.0.1:8080）。
+  // 直链指向本地 gateway（resolveDownloadOrigin 在本地 Host 下落到 127.0.0.1:3458）。
   const downloadRes = await request.get(href!);
   expect(downloadRes.status(), `gateway download failed: ${await downloadRes.text()}`).toBe(200);
   const statusUrl = `${WEB_BASE_URL}/api/download/status`;

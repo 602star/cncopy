@@ -16,9 +16,9 @@ ROOT = Path(os.environ.get("APP_RUNTIME_DIR", "/app/runtime"))
 STATE = ROOT / "update-state.json"
 DB = Path(os.environ.get("DATABASE_URL", "file:/data/cncopy.db").removeprefix("file:"))
 BACKUPS = DB.parent / "backups"
-SERVICES = {"admin": "http://127.0.0.1:3001/api/health", "web": "http://web:3000/api/health"}
+SERVICES = {"admin": "http://127.0.0.1:3457/api/health", "web": "http://web:3456/api/health"}
 if os.environ.get("UPDATE_REQUIRE_GATEWAY", "1") != "0":
-    SERVICES["gateway"] = "http://gateway:8080/readyz"
+    SERVICES["gateway"] = "http://gateway:3458/readyz"
 
 
 def now():

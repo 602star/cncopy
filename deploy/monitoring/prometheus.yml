@@ -17,7 +17,7 @@ scrape_configs:
   - job_name: "download-gateway"
     metrics_path: /metrics
     static_configs:
-      - targets: ["gateway:8080"]
+      - targets: ["gateway:3458"]
         labels:
           service: download-gateway
 
@@ -25,7 +25,7 @@ scrape_configs:
   - job_name: "web"
     metrics_path: /api/metrics
     static_configs:
-      - targets: ["web:3000"]
+      - targets: ["web:3456"]
         labels:
           service: web
 
@@ -33,7 +33,7 @@ scrape_configs:
   - job_name: "admin"
     metrics_path: /api/metrics
     static_configs:
-      - targets: ["admin:3001"]
+      - targets: ["admin:3457"]
         labels:
           service: admin
 
@@ -44,7 +44,7 @@ scrape_configs:
     params:
       module: [http_2xx]
     static_configs:
-      - targets: ["http://gateway:8080/readyz"]
+      - targets: ["http://gateway:3458/readyz"]
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -60,8 +60,8 @@ scrape_configs:
       module: [http_2xx]
     static_configs:
       - targets:
-          - "http://web:3000/api/health"
-          - "http://admin:3001/api/health"
+          - "http://web:3456/api/health"
+          - "http://admin:3457/api/health"
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
