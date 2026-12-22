@@ -29,6 +29,7 @@ import { Badge, Button, Card, Skeleton, Input } from '@cncopy/ui';
 import { apiGet } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import { SegmentedControl } from '../_components/SegmentedControl';
+import { VisitAnalyticsTab } from './VisitAnalyticsTab';
 
 type StatsData = ReturnType<typeof readStats>;
 
@@ -137,6 +138,7 @@ export default function StatsPage() {
     ...rawData,
     siteRanking: rankSites(rawData.siteRanking, metric),
   }), [rawData, metric]);
+  const [activeTab, setActiveTab] = useState<'visits' | 'downloads'>('visits');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -144,6 +146,7 @@ export default function StatsPage() {
   const [customTo, setCustomTo] = useState(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }));
 
   useEffect(() => {
+    if (activeTab !== 'downloads') return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -162,7 +165,7 @@ export default function StatsPage() {
     return () => {
       active = false;
     };
-  }, [range, siteId, customFrom, customTo, reload]);
+  }, [activeTab, range, siteId, customFrom, customTo, reload]);
 
   // 主渠道分布:将 pan:QUARK 等细分归并为「网盘」,redeem_fail:* 归并为「兑换失败」。
   const channelData = useMemo(() => {
@@ -257,22 +260,59 @@ export default function StatsPage() {
   );
 
   return (
-    <div className="animate-fade-in">
+    <div>
       <PageHeader
-        title="数据统计"
-        description="上海时区 · 下载请求、教程转化、领取后行为与广告指标"
+        title={activeTab === 'visits' ? '访问分析' : '数据统计'}
+        description={
+          activeTab === 'visits'
+            ? '前台页面访问量 PV、独立访客 UV、实时活跃、来源与搜索引擎、地区及终端分布'
+            : '上海时区 · 下载请求、教程转化、领取后行为与广告指标'
+        }
         actions={
-          <>
-            <SegmentedControl
-              options={RANGES.map((r) => ({ value: r.value, label: r.label }))}
-              value={range}
-              onChange={setRange}
-            />
-            <ResourceSelect kind="站点" ariaLabel="筛选站点" placeholder="全部站点" value={siteId} onChange={setSiteId} options={directory.options} />
-            <Button variant="secondary" disabled={loading || !data || !!error} onClick={() => data && exportCsv(data, sites)}>导出 CSV</Button>
-          </>
+          activeTab === 'downloads' ? (
+            <>
+              <SegmentedControl
+                options={RANGES.map((r) => ({ value: r.value, label: r.label }))}
+                value={range}
+                onChange={setRange}
+              />
+              <ResourceSelect kind="站点" ariaLabel="筛选站点" placeholder="全部站点" value={siteId} onChange={setSiteId} options={directory.options} />
+              <Button variant="secondary" disabled={loading || !data || !!error} onClick={() => data && exportCsv(data, sites)}>导出 CSV</Button>
+            </>
+          ) : undefined
         }
       />
+
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        {(
+          [
+            ['visits', '访问分析'],
+            ['downloads', '下载与转化统计'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setActiveTab(key)}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === key
+                ? 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)] shadow-sm'
+                : 'border border-[var(--color-border)] bg-[var(--color-card-background)] text-[var(--color-foreground)] hover:bg-[var(--color-border)]/60'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'visits' ? (
+        <VisitAnalyticsTab
+          siteId={siteId}
+          onSiteChange={setSiteId}
+          siteOptions={directory.options}
+        />
+      ) : (
+        <>
 
       {range === 'custom' && <Card className="mb-4"><div className="flex flex-wrap items-end gap-4"><Input type="date" label="开始日期（上海）" value={customFrom} onChange={event => setCustomFrom(event.target.value)} /><Input type="date" label="结束日期（包含当天）" value={customTo} onChange={event => setCustomTo(event.target.value)} /></div></Card>}
       {data && <p className="mb-4 text-xs text-[var(--color-muted-foreground)]">统计时区：Asia/Shanghai（UTC+8）；近 7 / 30 天均含今日。{data.scope.from ? `起始 ${new Date(data.scope.from).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}` : '全部留存数据'}，截至 {new Date(data.scope.to).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}。</p>}
@@ -664,6 +704,8 @@ export default function StatsPage() {
               </div>
             </Card>
           </div>
+        </>
+      )}
         </>
       )}
     </div>

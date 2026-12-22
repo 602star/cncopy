@@ -49,6 +49,7 @@ const K = {
   OBSERVABILITY_DEFAULT_PROCESS: 'observability.default_process',
   DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
   DOWNLOAD_SESSION_RETENTION_DAYS: 'observability.download_session_retention_days',
+  PAGE_VIEW_RETENTION_DAYS: 'observability.page_view_retention_days',
   FREE_DIRECT_ENABLED: 'free_direct.enabled',
   FREE_DIRECT_WINDOW_DAYS: 'free_direct.window_days',
   FREE_DIRECT_MAX_USES: 'free_direct.max_uses',
@@ -775,6 +776,14 @@ export default function SettingsPage() {
             min={1}
             value={form[K.DOWNLOAD_SESSION_RETENTION_DAYS] ?? '90'}
             onChange={(e) => setField(K.DOWNLOAD_SESSION_RETENTION_DAYS, e.target.value)}
+          />
+          <Input
+            label="访问分析日志留存天数"
+            type="number"
+            min={1}
+            max={365}
+            value={form[K.PAGE_VIEW_RETENTION_DAYS] ?? '90'}
+            onChange={(e) => setField(K.PAGE_VIEW_RETENTION_DAYS, e.target.value)}
           />
         </div>
         <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">

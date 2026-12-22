@@ -25,6 +25,7 @@ import BackToTop from './BackToTop';
 import { BrandLogo } from './BrandLogo';
 import { DesktopNav } from './NavLinks';
 import { MobileNav } from './MobileNav';
+import PageViewTracker from './PageViewTracker';
 import ThemeToggle from './ThemeToggle';
 
 /** 品牌色(亮/暗两种模式共用,用户切换主题时保持不变)。 */
@@ -272,6 +273,7 @@ export default async function SiteShell({
 
       {/* 弹窗广告(全站,客户端延时 + 频控) */}
       {!account && <AdSlot siteId={site.id} slotKey={AdSlotKey.POPUP} path={path} />}
+      {!isPreview && <PageViewTracker />}
 
       <BackToTop />
     </div>

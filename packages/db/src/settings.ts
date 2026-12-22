@@ -84,6 +84,8 @@ export const SETTINGS_KEYS = {
   DOWNLOAD_EVENT_RETENTION_DAYS: 'observability.download_event_retention_days',
   /** 下载会话（download_sessions）留存天数；默认 90。 */
   DOWNLOAD_SESSION_RETENTION_DAYS: 'observability.download_session_retention_days',
+  /** 前台访问分析（page_views）留存天数；默认 90。 */
+  PAGE_VIEW_RETENTION_DAYS: 'observability.page_view_retention_days',
   /** 管理员登录账号（用户名），缺省 admin。 */
   USERNAME: 'auth.username',
   /** 管理员密码 bcrypt 哈希（空则回退 ADMIN_PASSWORD 环境变量）。 */
@@ -154,6 +156,7 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.OBSERVABILITY_DEFAULT_PROCESS]: 'admin',
   [SETTINGS_KEYS.DOWNLOAD_EVENT_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.DOWNLOAD_SESSION_RETENTION_DAYS]: '90',
+  [SETTINGS_KEYS.PAGE_VIEW_RETENTION_DAYS]: '90',
   [SETTINGS_KEYS.USERNAME]: 'admin',
   [SETTINGS_KEYS.PASSWORD_HASH]: '',
   [SETTINGS_KEYS.FREE_DIRECT_ENABLED]: 'false',

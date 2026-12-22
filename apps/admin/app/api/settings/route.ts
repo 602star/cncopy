@@ -96,6 +96,13 @@ export const PUT = defineApi({
     if (obsProcess !== undefined && !['admin', 'web', 'both'].includes(obsProcess)) {
       return err('validation_failed', 400, { message: '默认监控进程视角无效' });
     }
+    const pvRetention = entries[SETTINGS_KEYS.PAGE_VIEW_RETENTION_DAYS];
+    if (
+      pvRetention !== undefined &&
+      (!Number.isSafeInteger(Number(pvRetention)) || Number(pvRetention) < 1 || Number(pvRetention) > 365)
+    ) {
+      return err('validation_failed', 400, { message: '访问分析日志留存天数必须为 1 至 365 天的整数' });
+    }
     const unknown = Object.keys(entries).filter((k) => !ALL_KEYS.has(k));
     if (unknown.length > 0) {
       return err('validation_failed', 400, { message: `未知设置项: ${unknown.join(', ')}` });

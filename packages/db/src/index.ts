@@ -39,3 +39,4 @@ export * from './conversions';
 export { alias } from 'drizzle-orm/sqlite-core';
 
 export * from './publication';
+export * from './page-views';
