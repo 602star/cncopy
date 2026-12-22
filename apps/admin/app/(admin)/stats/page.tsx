@@ -138,7 +138,7 @@ export default function StatsPage() {
     ...rawData,
     siteRanking: rankSites(rawData.siteRanking, metric),
   }), [rawData, metric]);
-  const [activeTab, setActiveTab] = useState<'visits' | 'downloads'>('visits');
+  const [activeTab, setActiveTab] = useState<'downloads' | 'visits'>('downloads');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -262,7 +262,7 @@ export default function StatsPage() {
   return (
     <div>
       <PageHeader
-        title={activeTab === 'visits' ? '访问分析' : '数据统计'}
+        title="数据统计"
         description={
           activeTab === 'visits'
             ? '前台页面访问量 PV、独立访客 UV、实时活跃、来源与搜索引擎、地区及终端分布'
@@ -286,8 +286,8 @@ export default function StatsPage() {
       <div className="mb-5 flex flex-wrap items-center gap-2">
         {(
           [
-            ['visits', '访问分析'],
             ['downloads', '下载与转化统计'],
+            ['visits', '访问分析'],
           ] as const
         ).map(([key, label]) => (
           <button

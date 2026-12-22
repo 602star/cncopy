@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import { request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
  * E2E 共享辅助:admin 登录(直登 API 拿会话 cookie)、seed 侧数据准备。
@@ -23,20 +23,26 @@ export function adminPassword(): string {
   return process.env.ADMIN_PASSWORD ?? 'cncopy-dev-admin';
 }
 
-/** 登录 admin 并返回 cookie 头字符串(形如 "cncopy_admin_session=...")。 */
-export async function adminCookieHeader(request: APIRequestContext): Promise<string> {
-  const res = await request.post(`${ADMIN_BASE_URL}/api/auth/login`, {
-    data: { username: 'admin', password: adminPassword() },
-  });
-  if (res.status() !== 200) {
-    throw new Error(`admin login failed: HTTP ${res.status()} ${await res.text()}`);
+/** 登录 admin 并返回 cookie 头字符串(形如 "cncopy_admin_session=...")。使用独立 context 避免污染测试的匿名 request cookie jar。 */
+export async function adminCookieHeader(_request?: APIRequestContext): Promise<string> {
+  void _request;
+  const ctx = await pwRequest.newContext();
+  try {
+    const res = await ctx.post(`${ADMIN_BASE_URL}/api/auth/login`, {
+      data: { username: 'admin', password: adminPassword() },
+    });
+    if (res.status() !== 200) {
+      throw new Error(`admin login failed: HTTP ${res.status()} ${await res.text()}`);
+    }
+    const setCookie = res.headersArray()
+      .filter((h) => h.name.toLowerCase() === 'set-cookie')
+      .map((h) => (h.value.split(';')[0] ?? '').trim())
+      .filter(Boolean);
+    if (setCookie.length === 0) throw new Error('admin login returned no cookie');
+    return setCookie.join('; ');
+  } finally {
+    await ctx.dispose();
   }
-  const setCookie = res.headersArray()
-    .filter((h) => h.name.toLowerCase() === 'set-cookie')
-    .map((h) => (h.value.split(';')[0] ?? '').trim())
-    .filter(Boolean);
-  if (setCookie.length === 0) throw new Error('admin login returned no cookie');
-  return setCookie.join('; ');
 }
 
 /** 把 admin 会话注入 page 的 context(page 导航将自动携带)。 */
