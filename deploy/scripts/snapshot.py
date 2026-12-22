@@ -29,11 +29,12 @@ def configure_installation():
     if not raw:
         return
     base = Path(raw).resolve(strict=True)
-    if not (base / "compose.yml").is_file() or not (base / "database/cncopy.db").is_file():
+    storage = base / "data" if (base / "data/database").is_dir() else base
+    if not (base / "compose.yml").is_file() or not (storage / "database/cncopy.db").is_file():
         raise ValueError("Expected a migrated Docker installation")
-    os.environ.update(DATABASE_URL=str(base / "database/cncopy.db"),
-                      CONTENT_SITES_DIR=str(base / "content/sites"),
-                      UPLOAD_ROOT=str(base / "uploads"),
+    os.environ.update(DATABASE_URL=str(storage / "database/cncopy.db"),
+                      CONTENT_SITES_DIR=str(storage / "content/sites"),
+                      UPLOAD_ROOT=str(storage / "uploads"),
                       BACKUP_DIR=str(base / "backups/full"),
                       COMPOSE_FILE=str(base / "compose.yml"))
 
@@ -76,10 +77,60 @@ def checksum(path):
         return hash_stream(stream)
 
 
+def analytics_path(source):
+    return source.with_name("analytics.db" if source.name == DB else source.name + ".analytics.db")
+
+
+DETACH = """CREATE TRIGGER detach_conversion AFTER DELETE ON conversion_visits BEGIN
+  UPDATE download_tickets SET conversion_visit_id=NULL WHERE conversion_visit_id=OLD.id;
+END"""
+
+
+def attach_analytics(conn, source, mode="ro"):
+    if not conn.execute("SELECT 1 FROM main.sqlite_master WHERE name='cncopy_storage'").fetchone():
+        return False
+    if not conn.execute("SELECT 1 FROM main.cncopy_storage").fetchone():
+        return False
+    file = analytics_path(source)
+    if file.is_symlink() or not file.is_file():
+        raise ValueError("Missing analytics database")
+    conn.execute("ATTACH DATABASE ? AS analytics", (file.as_uri() + "?mode=" + mode,))
+    if not conn.execute("SELECT 1 FROM main.cncopy_storage JOIN analytics.cncopy_storage USING(id)").fetchone():
+        raise ValueError("Analytics database mismatch")
+    return True
+
+
 def online_backup(source, dest):
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src:
+    # Pin both WAL read snapshots before copying. Emit one portable SQLite file.
+    with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True)) as src:
+        split = attach_analytics(src, source, "rw")
+        src.execute("PRAGMA query_only=ON")
+        src.execute("BEGIN")
         with closing(sqlite3.connect(dest)) as dst:
+            if split:
+                src.execute("SELECT 1 FROM main.cncopy_storage JOIN analytics.cncopy_storage USING(id)").fetchone()
             src.backup(dst, pages=1024)
+            if not split:
+                return
+            with TemporaryDirectory(dir=dest.parent) as tmp:
+                copy = Path(tmp) / "analytics.db"
+                with closing(sqlite3.connect(copy)) as aux:
+                    src.backup(aux, name="analytics", pages=1024)
+                dst.execute("ATTACH DATABASE ? AS analytics", (str(copy),))
+                with dst:
+                    dst.execute("DELETE FROM main.cncopy_storage")
+                    for kind, name, sql in dst.execute("""SELECT type,name,sql FROM analytics.sqlite_master
+                            WHERE name NOT GLOB 'sqlite_*' AND name!='cncopy_storage'
+                            AND sql IS NOT NULL ORDER BY type DESC""").fetchall():
+                        if kind not in ("table", "index") or not re.fullmatch("[a-zA-Z0-9_]+", name):
+                            raise ValueError("Unexpected analytics object")
+                        dst.execute(sql)
+                        if kind == "table":
+                            dst.execute(f'INSERT INTO main."{name}" SELECT * FROM analytics."{name}"')
+                            dst.execute("DELETE FROM main.sqlite_sequence WHERE name=?", (name,))
+                            dst.execute("INSERT INTO main.sqlite_sequence SELECT * FROM analytics.sqlite_sequence WHERE name=?", (name,))
+                    dst.execute(DETACH)
+                dst.execute("DETACH DATABASE analytics")
 
 
 def verify_fts(conn):
@@ -91,6 +142,9 @@ def verify_fts(conn):
 def verify_database(db, uploads):
     # FTS5 requires a writable connection even for this check. Only open staged copies here.
     with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)) as probe:
+        if (probe.execute("SELECT 1 FROM sqlite_master WHERE name='cncopy_storage'").fetchone()
+                and probe.execute("SELECT 1 FROM cncopy_storage").fetchone()):
+            raise ValueError("Incomplete backup: use a portable snapshot containing both databases")
         verify_fts(probe)
         probe.rollback()
     with closing(sqlite3.connect(db.as_uri() + "?immutable=1", uri=True)) as conn:
@@ -200,6 +254,9 @@ def backup(paths, interval_hours=None):
                 print("[backup] not due")
                 return
             required = paths[DB].stat().st_size
+            aux = analytics_path(paths[DB])
+            if aux.is_file():
+                required += aux.stat().st_size
             for directory in (paths[CONTENT], paths[UPLOADS]):
                 for item in directory.rglob("*"):
                     if item.is_file() and not item.name.startswith(".tmp-"):
@@ -291,7 +348,10 @@ def install(staged, database=None, private_root=None):
             if target.exists():
                 old = target.with_name(target.name + suffix)
                 # Keep SQLite's safety copy and its WAL under the same basename.
-                if new is None and database:
+                if new is None and database and target.name.startswith(analytics_path(database).name):
+                    aux = analytics_path(database)
+                    old = Path(str(aux) + suffix + str(target)[len(str(aux)):])
+                elif new is None and database:
                     old = Path(str(database) + suffix + str(target)[len(str(database)):])
                 if private_root:
                     # Keep replaced databases/queues outside the shared database mount.
@@ -374,6 +434,9 @@ def restore(paths, source, rehearsal=False):
             with stopped_writers():
                 # Pending events belong to the old database, even when IDs are reused.
                 db = paths[DB]
+                aux = analytics_path(db)
+                for extra in ("", "-wal", "-shm", "-journal"):
+                    staged[Path(str(aux) + extra)] = None
                 for item in db.parent.iterdir():
                     if (item.name.startswith(db.name + ".") and item.is_file()
                             and re.fullmatch(r"\.(?:web-(?:ad|download)|gateway-[a-f0-9]{16})\.db(?:-(?:wal|shm|journal))?",
@@ -391,6 +454,11 @@ def control_schema(conn, schema):
     objects = conn.execute(f"""SELECT type,name,tbl_name,sql FROM {schema}.sqlite_master
         WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB 'releases_fts*'
         ORDER BY type,name""").fetchall()
+    if schema == "main" and any(r[1] == "analytics" for r in conn.execute("PRAGMA database_list")):
+        objects += conn.execute("""SELECT type,name,tbl_name,sql FROM analytics.sqlite_master
+                    WHERE name NOT GLOB 'sqlite_*' AND name!='cncopy_storage'""").fetchall()
+        objects.append(("trigger", "detach_conversion", "conversion_visits", DETACH))
+        objects.sort(key=lambda row: row[:2])
     if not any(row[1] == "__drizzle_migrations" for row in objects):
         raise ValueError("incompatible_schema")
     migrations = conn.execute(f"SELECT hash,created_at FROM {schema}.__drizzle_migrations ORDER BY rowid").fetchall()
@@ -414,6 +482,11 @@ def restore_control(paths, source, ip_hash=None):
         shutil.copyfile(source, staged)
         with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True, timeout=5)) as conn:
             conn.execute("PRAGMA foreign_keys=OFF")
+            split = attach_analytics(conn, db, "rw")
+            stats = set()
+            if split:
+                stats = {row[0] for row in conn.execute("""SELECT name FROM analytics.sqlite_master
+                    WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name!='cncopy_storage'""")}
             conn.execute("ATTACH DATABASE ? AS incoming", (str(staged),))
             schema, history = control_schema(conn, "main")
             if not history or (schema, history) != control_schema(conn, "incoming"):
@@ -439,10 +512,22 @@ def restore_control(paths, source, ip_hash=None):
                         raise ValueError("safety_copy_failed")
                 old.chmod(0o600)
                 old.rename(safety)
-                for table in tables + ["sqlite_sequence"]:
+                for table in tables:
+                    if split and table == "cncopy_storage":
+                        continue
+                    target = "analytics" if table in stats else "main"
                     name = '"' + table.replace('"', '""') + '"'
-                    conn.execute(f"DELETE FROM main.{name}")
-                    conn.execute(f"INSERT INTO main.{name} SELECT * FROM incoming.{name}")
+                    conn.execute(f"DELETE FROM {target}.{name}")
+                    conn.execute(f"INSERT INTO {target}.{name} SELECT * FROM incoming.{name}")
+                conn.execute("DELETE FROM main.sqlite_sequence")
+                if split:
+                    conn.execute("DELETE FROM analytics.sqlite_sequence")
+                for name, seq in conn.execute("SELECT name,seq FROM incoming.sqlite_sequence").fetchall():
+                    target = "analytics" if name in stats else "main"
+                    conn.execute(f"INSERT INTO {target}.sqlite_sequence VALUES (?,?)", (name, seq))
+                if split and (conn.execute("PRAGMA analytics.foreign_key_check").fetchone() or
+                              conn.execute("PRAGMA analytics.integrity_check").fetchone() != ("ok",)):
+                    raise ValueError("analytics_integrity_check")
                 # Never re-enable old login sessions or resume transfers from the snapshot.
                 reset_runtime(conn)
                 # Queue writers check this generation inside their control DB transaction.

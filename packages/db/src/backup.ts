@@ -1,3 +1,7 @@
+import Database from 'better-sqlite3';
+import { randomUUID } from 'node:crypto';
+import { renameSync, rmSync } from 'node:fs';
+import { mergeAnalytics } from './analytics.mjs';
 import { createPool } from './client';
 
 /**
@@ -8,10 +12,37 @@ import { createPool } from './client';
  */
 export async function snapshotDbTo(targetPath: string, sourcePath?: string): Promise<string> {
   const db = createPool(sourcePath);
+  const stage = targetPath + '.' + randomUUID() + '.tmp';
   try {
-    await db.backup(targetPath);
+    const split = (db.pragma('database_list') as { name: string }[]).some(
+      (row) => row.name === 'analytics',
+    );
+    if (split) {
+      db.exec('BEGIN');
+      db.prepare('SELECT 1 FROM main.cncopy_storage JOIN analytics.cncopy_storage USING(id)').get();
+      // better-sqlite3 supports attached databases ahead of the current @types release.
+      const options: Database.BackupOptions & { attached: string } = {
+        attached: 'analytics',
+        progress: () => 1024,
+      };
+      await db.backup(stage + '.analytics', options);
+    }
+    await db.backup(stage);
+    if (split) db.exec('COMMIT');
+    const snapshot = new Database(stage);
+    try {
+      if (split) mergeAnalytics(snapshot, stage + '.analytics');
+    } finally {
+      snapshot.close();
+    }
+    renameSync(stage, targetPath);
   } finally {
     db.close();
+    for (const suffix of ['', '.analytics']) {
+      for (const sidecar of ['', '-shm', '-wal', '-journal']) {
+        rmSync(stage + suffix + sidecar, { force: true });
+      }
+    }
   }
   return targetPath;
 }

@@ -21,6 +21,7 @@ interface ServiceUsage {
 
 interface ObsSnapshot {
   sqlite: SqliteReport | null;
+  analytics: SqliteReport | null;
   slowQueryThresholdMs: number;
   sqliteQueries: { op: string; total: number }[];
   sqliteSlowQueries: { op: string; total: number }[];
@@ -178,7 +179,7 @@ export default function ObservabilityPage() {
         </Card>
       ) : !data ? null : (
         <>
-          <SqlitePanel report={data.sqlite} formatBytes={formatBytes} />
+          <SqlitePanel analytics={data.analytics} report={data.sqlite} formatBytes={formatBytes} />
           <h2 className="mb-3 font-semibold">Admin 进程累计统计</h2>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>

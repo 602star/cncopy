@@ -250,6 +250,38 @@ class SnapshotTest(unittest.TestCase):
         self.conn.commit()
         return {snapshot.DB: self.db, snapshot.UPLOADS: self.db.parent / "uploads"}, source
 
+    def test_split_snapshot_and_online_restore(self):
+        paths, source = self.control_fixture()
+        stats = snapshot.analytics_path(self.db)
+        self.conn.executescript("""
+            CREATE TABLE cncopy_storage(id TEXT PRIMARY KEY NOT NULL);
+            INSERT INTO cncopy_storage VALUES('pair');
+            CREATE TABLE download_tickets(conversion_visit_id);
+        """)
+        with sqlite3.connect(stats) as aux:
+            aux.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE cncopy_storage(id TEXT PRIMARY KEY NOT NULL);
+                INSERT INTO cncopy_storage VALUES('pair');
+                CREATE TABLE conversion_visits(id INTEGER PRIMARY KEY AUTOINCREMENT);
+                INSERT INTO conversion_visits VALUES(25);
+                CREATE UNIQUE INDEX visit_index ON conversion_visits(id);
+            """)
+            snapshot.online_backup(self.db, source)
+            aux.execute("DELETE FROM conversion_visits")
+            aux.commit()
+            safety = snapshot.restore_control(paths, source)
+            self.assertEqual(aux.execute("SELECT id FROM conversion_visits").fetchone(), (25,))
+            self.assertEqual(aux.execute("SELECT id FROM cncopy_storage").fetchone(), ('pair',))
+            self.assertEqual(self.conn.execute("SELECT id FROM cncopy_storage").fetchone(), ('pair',))
+            with sqlite3.connect(source.parent / safety) as before:
+                self.assertFalse(before.execute("SELECT id FROM conversion_visits").fetchone())
+                self.assertFalse(before.execute("SELECT id FROM cncopy_storage").fetchone())
+            aux.execute("UPDATE cncopy_storage SET id='other'")
+            aux.commit()
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                snapshot.online_backup(self.db, source)
+
     def test_control_restore_keeps_safety_copy_and_advances_generation(self):
         paths, source = self.control_fixture()
         safety = snapshot.restore_control(paths, source)

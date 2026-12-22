@@ -18,14 +18,40 @@ UPDATE_REQUIRE_GATEWAY=0
 ' > .env
     docker compose config --format json > existing.json
     python3 - <<'PYCOMPOSE'
-import json
+import json, subprocess
 from pathlib import Path
 for file, owner, tag, replicas in [('fresh', '602star', 'latest', 1), ('existing', 'example', 'custom', 0)]:
     services = json.loads(Path(file + '.json').read_text())['services']
-    assert set(services) == {'admin', 'web', 'gateway'}
+    assert set(services) == {'storage-init', 'admin', 'web', 'gateway'}
     for name, service in services.items():
+        if name == 'storage-init':
+            assert service['image'] == services['admin']['image']
+            continue
         assert service['image'] == f'ghcr.io/{owner}/cncopy-{name}:{tag}'
     assert services['gateway']['deploy']['replicas'] == replicas
+    assert services['admin']['depends_on']['storage-init']['condition'] == 'service_completed_successfully'
+    for service in ('admin', 'web', 'gateway'):
+        mounts = {m['target']: m for m in services[service]['volumes']}
+        assert mounts['/data']['source'].endswith('/data/database')
+        assert mounts['/data/uploads']['source'].endswith('/data/uploads')
+        if service != 'admin':
+            assert mounts['/data/uploads']['read_only'] and mounts['/app/runtime']['read_only']
+            assert '/run/secrets' not in mounts and '/data/backups' not in mounts
+# Run the exact inline migrator without requiring registry credentials.
+command = services['storage-init']['entrypoint']
+for name in ('database','runtime','secrets','uploads','content','logs'):
+    Path(name).mkdir()
+    (Path(name) / 'original').write_text(name)
+    (Path('data') / name).mkdir(parents=True)
+Path('data/logs/conflict').touch()
+assert subprocess.run(command, capture_output=True).returncode != 0
+assert Path('database/original').is_file()
+Path('data/logs/conflict').unlink()
+for _ in range(2):
+    subprocess.run(command, check=True)
+for name in ('database','runtime','secrets','uploads','content','logs'):
+    assert (Path('data') / name / 'original').read_text() == name
+    assert not Path(name).exists()
 PYCOMPOSE
   )
 fi
@@ -75,7 +101,7 @@ public_install() {
     bash "$root/deploy/scripts/install.sh" > "$fixture/log" 2>&1
 }
 public_install
-test "$(cat "$CNCOPY_INSTALL_DIR/secrets/release_read_token")" = read-only
+test "$(cat "$CNCOPY_INSTALL_DIR/data/secrets/release_read_token")" = read-only
 mkdir "$fixture/release"
 cp "$root/deploy/scripts/install.sh" "$root/deploy/docker-compose/compose.prod.yml" "$fixture/release/"
 export CNCOPY_INSTALL_DIR="$fixture/public"
@@ -84,12 +110,12 @@ printf 'test/cncopy\n\n\n0.0.1\ny\n' |
   bash "$fixture/release/install.sh" > "$fixture/log" 2>&1
 cmp "$fixture/release/compose.prod.yml" "$CNCOPY_INSTALL_DIR/compose.prod.yml"
 test -L "$CNCOPY_INSTALL_DIR/compose.prod.yml"
-for dir in database uploads backups/full runtime cache logs content/sites; do test -d "$CNCOPY_INSTALL_DIR/$dir"; done
-test -f "$CNCOPY_INSTALL_DIR/secrets/release_read_token"
-test ! -s "$CNCOPY_INSTALL_DIR/secrets/release_read_token"
+for dir in data/database data/uploads backups/full data/runtime cache data/logs data/content/sites; do test -d "$CNCOPY_INSTALL_DIR/$dir"; done
+test -f "$CNCOPY_INSTALL_DIR/data/secrets/release_read_token"
+test ! -s "$CNCOPY_INSTALL_DIR/data/secrets/release_read_token"
 grep -qx 'IMAGE_TAG=0.0.1' "$CNCOPY_INSTALL_DIR/.env"
 
-mkdir "$CNCOPY_INSTALL_DIR/data"
+mkdir -p "$CNCOPY_INSTALL_DIR/data"
 touch "$CNCOPY_INSTALL_DIR/data/cncopy.db"
 if public_install; then echo 'Legacy layout not rejected'; exit 1; fi
 grep -q 'migrate-storage.py' "$fixture/log"

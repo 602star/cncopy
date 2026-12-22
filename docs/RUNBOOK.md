@@ -146,15 +146,15 @@
 手工备份在宿主机运行，需要 Python 3.9+ 和 sqlite3、fcntl 标准库。脚本读取进程环境变量，相对路径基于仓库根目录。默认使用 `data/cncopy.db`、`content/sites`、`data/uploads` 和 `backups`。使用生产 Compose 时请按宿主机实际挂载路径设置，例如以下命令在仓库根目录执行。
 
 ```bash
-export DATABASE_URL=file:./deploy/docker-compose/data/cncopy.db
-export CONTENT_SITES_DIR=./deploy/docker-compose/content/sites
+export DATABASE_URL=file:./deploy/docker-compose/data/database/cncopy.db
+export CONTENT_SITES_DIR=./deploy/docker-compose/data/content/sites
 export UPLOAD_ROOT=./deploy/docker-compose/data/uploads
 export COMPOSE_FILE=./deploy/docker-compose/compose.prod.yml
 export BACKUP_DIR=/srv/cncopy-backups
 bash deploy/scripts/backup.sh
 ```
 
-- 每个快照目录包含 SQLite 在线快照 `cncopy.db`、`content-sites.tar.gz`、`uploads.tar` 和 SHA256 清单 `manifest.json`。包含上传图片，跳过 `.tmp-*` 和缓存，不打包仓库的 `.env`。数据库可能含敏感配置，需限制访问并另存异机。如需自行调度可使用外部定时任务，默认保留最近 14 份和最近 4 个自然周各一份，可用 `KEEP_DAILY` 和 `KEEP_WEEKLY` 调整。
+- 每个快照目录包含合并业务库和统计库的 SQLite 在线快照 `cncopy.db`、`content-sites.tar.gz`、`uploads.tar` 和 SHA256 清单 `manifest.json`。包含上传图片，跳过 `.tmp-*` 和缓存，不打包仓库的 `.env`。数据库可能含敏感配置，需限制访问并另存异机。如需自行调度可使用外部定时任务，默认保留最近 14 份和最近 4 个自然周各一份，可用 `KEEP_DAILY` 和 `KEEP_WEEKLY` 调整。
 - 快照按顺序读取数据库和文件。大量发布或批量上传时建议暂停内容写入。归档内的本地下载文件会按数据库引用核对项目、大小及已有 SHA256，校验失败不发布快照。
 - 恢复前确认目标路径和可用空间。运行 `bash deploy/scripts/restore.sh "$BACKUP_DIR/实际时间戳"`。脚本在临时目录校验清单、SQLite 完整性和上传文件，随后停止所选 Compose 项目正在运行的写入服务，整体替换对应目录和数据库，最后只启动先前运行的服务。未设置 `COMPOSE_FILE` 时使用 `deploy/docker-compose/compose.yml`。
 - 非 Compose 部署先手动停掉所有写入者和网关，使用 `RESTORE_OFFLINE=1 bash deploy/scripts/restore.sh <快照目录>`，确认成功后再启动。恢复会保留同目录下的 `.pre-restore.*` 副本，替换失败会尝试回滚。检查站点、图片与本地下载后再清理副本。旧版目录及单独 `.db` 不覆盖现有上传目录，缺少被引用文件时拒绝恢复。
@@ -234,7 +234,7 @@ GET 先预占票据的一次请求额度。正常发送文件、已发出文件�
 
 常驻维护和后台内嵌维护每 15 秒独立检查在途额度。systemd 部署安装并启用 `cncopy-quota-recovery.timer`。其他部署可独立定期执行 `pnpm --filter @cncopy/maintenance quota-once`。仅运行常规巡检时回收会延迟到下一次巡检。每轮最多处理 1,000 个预占，多个调度进程并发执行不会重复返还。网关指标 `ticket_reserved_total`、`ticket_confirmed_total`、`ticket_refunded_total` 分别记录预占、确认和主动返还，后台 `cncopy_ticket_recovered_total` 记录异常回收。关注 `ticket_settlement_errors_total` 和 `origin_idle_timeouts_total`。上游读取正文连续等待超过 `GATEWAY_ORIGIN_IDLE_TIMEOUT`（默认 45 秒）会取消回源并释放资源。
 
-下载和广告统计在控制库旁使用 `.web-download.db`、`.web-ad.db` 和 `.gateway-<节点哈希>.db` 后缀的独立队列。目录须持久化且允许写入，每个网关使用唯一且稳定的 `NODE_ID`。通过 `cncopy_event_buffer_depth` 和 `event_writer_queue_depth` 查看积压。快照只包含已写入控制库的统计。正式恢复脚本停写后将原队列及日志移至对应的 `.pre-restore.*` 安全副本，防止旧事件污染恢复后的数据库。手动替换控制库时也需先停写并隔离这些文件。
+下载和广告统计在控制库旁使用 `.web-download.db`、`.web-ad.db` 和 `.gateway-<节点哈希>.db` 后缀的独立队列。目录须持久化且允许写入，每个网关使用唯一且稳定的 `NODE_ID`。通过 `cncopy_event_buffer_depth` 和 `event_writer_queue_depth` 查看积压。快照只包含已写入统计库的数据。正式恢复脚本停写后将原队列及日志移至对应的 `.pre-restore.*` 安全副本，防止旧事件污染恢复后的数据库。手动替换控制库时也需先停写并隔离这些文件。
 
 在「运维 → 统计事件队列」查看待写入数量、最早入队时间、隔离数量与错误原因。队列文件首次启动自动升级，旧记录可能缺少入队时间。临时锁冲突走退避重试。单条约束或格式错误每小时重试，连续失败 3 次后转入隔离表，不再占用待写入名额。修复原因后点击「重放隔离事件」，每次最多重放 100 条且不超过剩余容量，原事件编号保持不变。隔离表仍会占用磁盘空间。
 
@@ -416,10 +416,10 @@ web/admin 由 `packages/observability` 提供 Node 进程默认指标;gateway �
 
 ## Docker 安装与版本切换
 
-1Panel 可[直接粘贴生产模板](../README.md#1panel-直接部署)。使用交互式安装脚本时，从同一 GitHub Release 下载 `install.sh` 和 `compose.prod.yml` 放在同一目录，执行 `sudo bash install.sh`。镜像标签去掉开头的 v。公开 Release 可留空只读令牌，GHCR 镜像是否可匿名拉取取决于包的可见性。已完成 Docker 登录可跳过用户名。保留原有安装目录时，已有 `.env` 中的标签优先。升级或回滚后，启动器会在运行满 35 秒并通过健康检查后确认任务完成。
+1Panel 可[直接粘贴生产模板](../README.md#1panel-直接部署)。使用交互式安装脚本时，从同一 GitHub Release 下载 `install.sh` 和 `compose.prod.yml` 放在同一目录，执行 `sudo bash install.sh`。镜像标签去掉开头的 v。公开 Release 可留空只读令牌，GHCR 镜像是否可匿名拉取取决于包的可见性。已完成 Docker 登录可跳过用户名。升级时留空镜像标签会沿用原有 `.env` 中的标签，输入新标签则更新该项。升级或回滚后，启动器会在运行满 35 秒并通过健康检查后确认任务完成。
 
 - 脚本安装用 `bash deploy/scripts/install.sh`，需要支持 `up --wait --wait-timeout` 的 Compose v2。仅启用核心服务时检查 Admin 和 Web。启用下载服务时还会检查网关的 `/readyz`。本地 Compose 的三个服务共用根目录 `.env` 的 `TICKET_SIGNING_SECRET`。
-- 安装器自动补齐 `CARD_DERIVATION_SECRET` 和 `CARD_SIGNING_SECRET`。备份并妥善保管安装目录的 `.env`，有未发放库存时不要更换派生密钥。GeoLite2 数据库由部署者按需自行放到 `data/`，不随源码分发。
+- 安装器自动补齐 `CARD_DERIVATION_SECRET` 和 `CARD_SIGNING_SECRET`。备份并妥善保管安装目录的 `.env`，有未发放库存时不要更换派生密钥。GeoLite2 数据库由部署者按需自行放到生产安装目录下的 `data/database/`，不随源码分发。
 - 发布前在 GitHub Actions 设置 `UPDATE_SIGNING_PRIVATE_KEY`，必须与 `deploy/runtime/update-public-key.pem` 匹配。新实例可用 `node scripts/generate-signing-key.mjs` 生成独立密钥对。只提交公钥，私钥离线备份。老实例轮换公钥时须先让验证端信任新公钥。签名缺失或密钥不匹配会中止发布。
 - 生成的版本标签须与镜像中的 `APP_VERSION` 匹配，所有服务使用同一提交构建。切换镜像前备份数据库、上传目录和内容，在安装目录修改 `IMAGE_TAG`，然后执行 `docker compose -f compose.prod.yml pull` 和 `docker compose -f compose.prod.yml up -d --wait --wait-timeout 180`。只启用前后台时在 `.env` 设置 `UPDATE_REQUIRE_GATEWAY=0`。
 - 首次使用新版启动器（旧卷无 `image-id`）会启用所选镜像内的完整版本。迁移前核对标签，以免覆盖后台选中的较新版本。相同镜像版本和提交重启时保留后台升级或回滚结果。更换任一标识会切换完整快照。老版本仅含 Admin 的残缺快照不可回滚。回滚代码不会自动还原数据库。

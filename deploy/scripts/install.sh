@@ -6,7 +6,7 @@
 #
 # 安全约定：
 #   - GHCR 拉取凭据仅在宿主机执行 `docker login ghcr.io`，不进入镜像；
-#   - 私有 Release 读取凭据写入受限权限的 secrets/release_read_token（chmod 600），仅挂载给 admin 容器。
+#   - 私有 Release 读取凭据写入受限权限的 data/secrets/release_read_token（chmod 600），仅挂载给 admin 容器。
 
 set -euo pipefail
 umask 077
@@ -24,15 +24,17 @@ docker compose version >/dev/null 2>&1 || err "未检测到 Docker Compose v2 �
 ARCH="$(uname -m)"
 info "检测到系统：$(uname -s) / ${ARCH}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -e "$INSTALL_DIR/data/cncopy.db" ] || grep -q 'app_runtime:/app/runtime' "$INSTALL_DIR/compose.prod.yml" 2>/dev/null; then
-  err "检测到旧数据布局。请先运行 migrate-storage.py，避免启动空库或丢失历史版本。"
+  [ -f "$SCRIPT_DIR/migrate-storage.py" ] && [ -s "$INSTALL_DIR/data/cncopy.db" ] && \
+    grep -q 'app_runtime:/app/runtime' "$INSTALL_DIR/compose.prod.yml" 2>/dev/null || \
+    err "检测到旧数据布局。请核对原编排与 migrate-storage.py，避免启动空库。"
+  info "检查并迁移旧版命名卷"
+  python3 "$SCRIPT_DIR/migrate-storage.py" --root "$INSTALL_DIR" --apply
 fi
-if [ -f "$INSTALL_DIR/compose.yml" ] && ! grep -q 'source: ./database' "$INSTALL_DIR/compose.yml"; then
+if [ -f "$INSTALL_DIR/compose.yml" ] && ! grep -Eq 'source: \./(data/)?database$' "$INSTALL_DIR/compose.yml"; then
   err "安装目录存在其他 Compose 配置，已停止。"
 fi
-mkdir -p "$INSTALL_DIR"/{secrets,database,uploads,backups/full,content/sites,runtime,cache,logs}
-chmod 700 "$INSTALL_DIR/secrets"
-
 read -rp "请输入 GitHub 仓库（格式 owner/repo，例如 myorg/cncopy）: " GITHUB_REPO
 [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || err "仓库名格式不正确"
 GHCR_OWNER="$(echo "${GITHUB_REPO%%/*}" | tr '[:upper:]' '[:lower:]')"
@@ -48,7 +50,51 @@ fi
 
 read -rsp "Release 只读 Token（私有仓库需 Contents: Read-only，公开仓库或保留现有凭据时留空）: " RELEASE_TOKEN
 echo
-TOKEN_FILE="$INSTALL_DIR/secrets/release_read_token"
+read -rp "请输入镜像标签（新装默认 latest，升级留空沿用原标签）: " IMAGE_TAG
+SELECTED_TAG="$IMAGE_TAG"
+IMAGE_TAG="${IMAGE_TAG:-latest}"
+[[ "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || err "镜像标签格式不正确"
+
+read -rp "是否同时启用 Go 下载网关 (download-gateway)? [y/N]: " ENABLE_GATEWAY
+
+mkdir -p "$INSTALL_DIR"/{backups/full,cache}
+if [ -f "$INSTALL_DIR/compose.yml" ] && grep -q 'source: ./database$' "$INSTALL_DIR/compose.yml"; then
+  info "升级旧版挂载，保留原编排配置和凭据"
+  template="$SCRIPT_DIR/../docker-compose/compose.prod.yml"
+  [ -f "$template" ] || template="$SCRIPT_DIR/compose.prod.yml"
+  grep -q '^  storage-init:' "$template" || err "缺少新版生产编排模板"
+  (
+    cd "$INSTALL_DIR"
+    tmp="$(mktemp ./compose-upgrade.XXXXXX)"
+    trap 'rm -f "$tmp" "$tmp.init"' EXIT
+    # Preserve image, bind overrides and all other local service settings.
+    awk '/^  storage-init:/{copy=1} /^  admin:/{copy=0} copy' "$template" > "$tmp.init"
+    sed -E 's@\./(database|runtime|uploads|content|secrets|logs)(:|$)@./data/\1\2@g' compose.yml |
+      awk -v init="$tmp.init" '/^  admin:$/ {while ((getline line < init)>0) print line; print; print "    depends_on:\n      storage-init:\n        condition: service_completed_successfully"; next} {print}' > "$tmp"
+    rm "$tmp.init"
+    grep -q '^  storage-init:' "$tmp" || err "未识别旧版编排，请核对服务配置"
+    docker compose -f "$tmp" config -q
+    docker compose -f "$tmp" pull storage-init
+    docker compose -f compose.yml stop
+    cp -p compose.yml "backups/compose-before-layout-$(date +%s).yml"
+    mv "$tmp" compose.yml
+  )
+fi
+if [ ! -f "$INSTALL_DIR/compose.yml" ]; then
+  for template in "$SCRIPT_DIR/../docker-compose/compose.prod.yml" "$SCRIPT_DIR/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"; do
+    if [ -f "$template" ] && grep -q '^  storage-init:' "$template"; then
+      cp "$template" "$INSTALL_DIR/compose.yml"
+      break
+    fi
+  done
+fi
+if [ -d "$INSTALL_DIR/database" ] || [ -d "$INSTALL_DIR/runtime" ] || [ -d "$INSTALL_DIR/secrets" ]; then
+  (cd "$INSTALL_DIR" && docker compose -f compose.yml run --rm --no-deps storage-init)
+fi
+mkdir -p "$INSTALL_DIR"/data/{secrets,database,uploads,content/sites,runtime,logs}
+chmod 700 "$INSTALL_DIR/data/secrets"
+
+TOKEN_FILE="$INSTALL_DIR/data/secrets/release_read_token"
 if [ -n "$RELEASE_TOKEN" ]; then
   printf '%s' "$RELEASE_TOKEN" > "$TOKEN_FILE"
 elif [ ! -f "$TOKEN_FILE" ]; then
@@ -57,12 +103,6 @@ elif [ ! -f "$TOKEN_FILE" ]; then
 fi
 chmod 600 "$TOKEN_FILE"
 unset RELEASE_TOKEN
-
-read -rp "请输入初始镜像标签（默认 latest，或具体版本如 1.0.0）: " IMAGE_TAG
-IMAGE_TAG="${IMAGE_TAG:-latest}"
-[[ "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || err "镜像标签格式不正确"
-
-read -rp "是否同时启用 Go 下载网关 (download-gateway)? [y/N]: " ENABLE_GATEWAY
 
 # 生成强随机密钥（首次安装）
 gen_hex() { openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -88,6 +128,12 @@ EOF
   info "已生成随机配置：$INSTALL_DIR/.env（初始管理员密码：${ADMIN_PASS}，登录后请立即修改）"
 else
   info "检测到已有 $INSTALL_DIR/.env，保留现有配置。"
+  if [ -n "$SELECTED_TAG" ] && ! grep -qxF "IMAGE_TAG=$SELECTED_TAG" "$INSTALL_DIR/.env"; then
+    tmp_env="$(mktemp "$INSTALL_DIR/.env.XXXXXX")"
+    sed '/^IMAGE_TAG=/d' "$INSTALL_DIR/.env" > "$tmp_env"
+    printf 'IMAGE_TAG=%s\n' "$SELECTED_TAG" >> "$tmp_env"
+    mv "$tmp_env" "$INSTALL_DIR/.env"
+  fi
 fi
 
 # 升级旧安装只补齐缺失/空值。重新生成派生密钥会破坏仍在售的库存。
@@ -101,17 +147,8 @@ for key in CARD_DERIVATION_SECRET CARD_SIGNING_SECRET; do
   fi
 done
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Preserve local overrides and never install a legacy template into the new layout.
 cd "$INSTALL_DIR"
-if [ ! -f compose.yml ]; then
-  for template in "$SCRIPT_DIR/../docker-compose/compose.prod.yml" "$SCRIPT_DIR/compose.prod.yml" "$INSTALL_DIR/compose.prod.yml"; do
-    if [ -f "$template" ] && grep -q 'source: ./database' "$template"; then
-      cp "$template" compose.yml
-      break
-    fi
-  done
-fi
 [ -f compose.yml ] || err "未找到新布局的 compose.prod.yml，请和安装脚本一同下载。"
 if [ -f compose.prod.yml ] && [ ! -L compose.prod.yml ]; then
   cmp -s compose.prod.yml compose.yml || err "两个 Compose 文件配置不同，请检查本地修改。"
@@ -120,9 +157,9 @@ fi
 ln -sfn compose.yml compose.prod.yml
 for tool in snapshot.py check-mounts.sh sqlite-capacity.py; do
   if [ -f "$SCRIPT_DIR/$tool" ]; then
-    mkdir -p tools
-    if [ ! "$SCRIPT_DIR/$tool" -ef "tools/$tool" ]; then
-      install -m 700 "$SCRIPT_DIR/$tool" "tools/$tool"
+    mkdir -p data/tools
+    if [ ! "$SCRIPT_DIR/$tool" -ef "data/tools/$tool" ]; then
+      install -m 700 "$SCRIPT_DIR/$tool" "data/tools/$tool"
     fi
   fi
 done

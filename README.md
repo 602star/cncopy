@@ -1,6 +1,6 @@
 # 多站点中文软件分发平台
 
-一套核心代码承载多个已获授权的软件中文站:通过 HTTP `Host` 解析 `site_id`,共享 Site Engine、Admin、GitHub Release 元数据同步、网盘分发、兑换码高速直链、SEO/AI Search、统计与广告。数据层为 SQLite 单文件,本地与生产一致。
+一套核心代码承载多个已获授权的软件中文站:通过 HTTP `Host` 解析 `site_id`,共享 Site Engine、Admin、GitHub Release 元数据同步、网盘分发、兑换码高速直链、SEO/AI Search、统计与广告。数据层由 SQLite 业务库和统计库组成，本地与生产一致。
 
 > 架构事实源: [`docs/AI_DEVELOPMENT_SPEC.md`](docs/AI_DEVELOPMENT_SPEC.md)
 > 实施规格: [`docs/V1_IMPLEMENTATION_PLAN.md`](docs/V1_IMPLEMENTATION_PLAN.md)
@@ -19,8 +19,8 @@
 | SQLite | 唯一数据层(better-sqlite3,本地与生产一致,无需 DB 服务器) |
 | Docker | 可选，本地编排使用 Docker Compose 2.24.4 或更高版本 |
 
-> **部署约束**:控制库为 SQLite 单文件,`web` / `admin` / `download-gateway` / `github-sync`
-> 必须共享同一份**本地**文件(同机部署)。禁止将 `DATABASE_URL` / `GATEWAY_DATABASE_URL`
+> **部署约束**:业务库与统计库使用同一台机器上的本地磁盘，`web` / `admin` / `download-gateway` / `github-sync`
+> 必须共享同一个数据库目录。禁止将 `DATABASE_URL` / `GATEWAY_DATABASE_URL`
 > 指向 NFS/SMB 等网络共享路径(SQLite 锁语义不可靠);网关启动时会拒绝 UNC 路径
 > (可用 `ALLOW_REMOTE_SQLITE=1` 显式豁免)。多节点需另行设计数据面。
 > 同理,手动上传资产目录 `UPLOAD_ROOT`(admin 写、网关读)也必须与上述数据同机共享
@@ -150,7 +150,7 @@ bash deploy/scripts/stop-services.sh     # 停止
 
 ### Docker 生产安装
 
-Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.prod.yml](deploy/docker-compose/compose.prod.yml)。已运行的旧布局请先阅读[存储迁移、备份与 PostgreSQL 容量评估](docs/DOCKER_STORAGE.md)，不要直接替换 Compose 或重新初始化数据库。
+Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.prod.yml](deploy/docker-compose/compose.prod.yml)。生产数据分为 `data/`、`cache/` 和 `backups/`。后台启动时自动将旧版数据库拆分为 `data/database/cncopy.db` 和 `data/database/analytics.db`。详见[升级、备份与恢复](docs/DOCKER_STORAGE.md)。
 
 ### 1Panel 直接部署
 
@@ -158,7 +158,7 @@ Linux 生产安装使用 [install.sh](deploy/scripts/install.sh) 与 [compose.pr
 2. 新部署的初始账号和密码均为 `admin`。首次登录后请立即修改密码，再开放外部访问。已有数据库密码、`.env` 中的 `ADMIN_PASSWORD` 和旧版初始密码文件按此顺序优先使用。
 3. 在同机反向代理中将 Web、后台、下载分别指向 `http://127.0.0.1:3456`、`http://127.0.0.1:3457`、`http://127.0.0.1:3458`。默认仅本机可访问。只部署前后台时设置 `UPDATE_REQUIRE_GATEWAY=0`。
 
-重建时沿用同一编排目录，保留所有数据目录、`runtime/.app-secret`、`secrets/` 和已有的 `.env`。私有仓库的后台在线更新可选用 `secrets/release_read_token`，启动时允许该文件不存在。
+旧版已有 `database/` 的安装，请先备份并停止原编排，在原目录换用新版生产模板和配套镜像。一次性服务 `storage-init` 会把旧目录迁入 `data/`，成功退出后启动后台。保留所有原目录、已有的 `.env` 和自定义配置。主密钥和私有仓库凭据迁移后分别位于 `data/runtime/.app-secret` 和 `data/secrets/release_read_token`。更早的命名卷安装见[迁移说明](docs/DOCKER_STORAGE.md)。
 
 ### 版本与发布
 
@@ -179,7 +179,7 @@ pnpm docker:down
 
 `pnpm docker:up` 优先使用根目录 `.env`。管理员密码、会话密钥、票据密钥或兑换码 pepper 留空时，脚本会在本机生成 `.env.docker.local`，并且只用其中对应的缺失项。此文件不进入 Git 或镜像。若数据库中已有管理员密码，仍以数据库为准。需要开发模式与 Docker 共用登录和票据时，请在 `.env` 配置相同的本地凭据。
 
-Docker 中数据库固定为 `/data/cncopy.db`，Admin 上传和 Gateway 读取均使用
+Docker 中业务库为 `/data/cncopy.db`，统计库为 `/data/analytics.db`，Admin 上传和 Gateway 读取均使用
 `/data/uploads`，对应宿主机仓库的 `data/`。站点内容共享挂载到 `/app/content`，
 对应仓库的 `content/`；Web 只读，Admin 写入的文件副本在容器重建后仍保留。
 可通过 `CNCOPY_DATA_DIR`、`CNCOPY_CONTENT_DIR` 指定宿主机绝对目录；自定义内容目录

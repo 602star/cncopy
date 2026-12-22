@@ -3,7 +3,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 images="${1:?Expected the project name of the local compose build}"
-fixture="$(mktemp -d)"
+fixture="$(cd "$(mktemp -d)" && pwd -P)"
 cd "$fixture"
 mkdir -p database uploads backups/full runtime cache logs content/sites secrets
 touch secrets/release_read_token
@@ -18,7 +18,7 @@ ADMIN_BIND=127.0.0.1:0
 WEB_BIND=127.0.0.1:0
 GATEWAY_BIND=127.0.0.1:0
 ENV
-echo 'services:' > local.yml
+printf 'services:\n  storage-init:\n    image: %s-admin\n' "$images" > local.yml
 for service in admin web gateway; do
   cat >> local.yml <<YAML
   $service:
@@ -50,6 +50,7 @@ boot() {
   '
 }
 boot
+test -f data/database/analytics.db && test -f data/secrets/release_read_token || exit 1
 bash "$root/deploy/scripts/check-mounts.sh" "${compose[@]}"
 "${compose[@]}" exec -T admin node -e '
   const fs = require("node:fs");

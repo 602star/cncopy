@@ -12,15 +12,15 @@
   },
   "scripts": {
     "generate": "drizzle-kit generate",
-    "migrate": "drizzle-kit migrate",
+    "migrate": "tsx scripts/prepare-dev.ts",
     "seed": "tsx scripts/seed.ts",
     "seed:ads-demo": "tsx scripts/seed-ads-demo.ts",
     "verify:m4": "tsx scripts/acceptance-m4.ts",
     "verify:backup": "tsx scripts/verify-backup.ts",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/schema.test.ts",
-    "test:coverage": "node --import tsx --test --experimental-test-coverage src/schema.test.ts"
+    "test": "node --import tsx --test src/schema.test.ts src/analytics.test.ts",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage src/schema.test.ts src/analytics.test.ts"
   },
   "dependencies": {
     "@cncopy/shared": "workspace:*",

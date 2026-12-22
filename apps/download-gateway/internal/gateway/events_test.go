@@ -454,3 +454,35 @@ func TestEventTransactionLocksBeforeReadingGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSplitEventReconnect(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cncopy.db")
+	const pair = "CREATE TABLE cncopy_storage(id TEXT PRIMARY KEY); INSERT INTO cncopy_storage VALUES ('pair');"
+	for file, schema := range map[string]string{path: pair, filepath.Join(dir, "analytics.db"): pair + testEventSchema()} {
+		db, err := sql.Open("sqlite", file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec(schema); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+	}
+	db, err := openEventDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxIdleConns(0)
+	writer := eventWriter{db: db}
+	for i := 0; i < 2; i++ {
+		if err := writer.writeBatch([]downloadResult{{eventID: "once", channel: "gateway", siteID: 1, assetID: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM analytics.download_sessions").Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+}

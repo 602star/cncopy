@@ -1,5 +1,6 @@
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { createConnection, createDb, migrationsFolder } from './client';
+import { splitAnalytics } from './analytics.mjs';
+import { resolveDbFile, createConnection, createDb, migrationsFolder } from './client';
 
 /**
  * 纯运行时 SQLite 迁移入口（不依赖 drizzle-kit / tsx）。
@@ -14,6 +15,7 @@ export function runMigrations(
   const conn = createConnection(connectionString);
   try {
     migrate(createDb(conn), { migrationsFolder: folder });
+    splitAnalytics(conn, resolveDbFile(connectionString));
   } finally {
     conn.close();
   }

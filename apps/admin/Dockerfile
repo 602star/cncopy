@@ -10,6 +10,9 @@ WORKDIR /app
 
 # --- deps: install workspace dependencies ---
 FROM base AS deps
+# Allow better-sqlite3 to build locally when the musl prebuild is unavailable.
+RUN apk add --no-cache python3 make g++
+ENV npm_config_nodedir=/usr/local
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages ./packages
 COPY workers ./workers
@@ -62,6 +65,7 @@ COPY --from=build /app/content /app/content
 COPY deploy/runtime/bootstrap-entrypoint.sh /app/bootstrap-entrypoint.sh
 COPY --from=web-build /app/apps/web/.next/standalone /app/bootstrap/web
 COPY --from=gateway-build /out/gateway /app/bootstrap/gateway/gateway
+COPY deploy/scripts/snapshot.py /app/snapshot.py
 COPY deploy/runtime/update-public-key.pem deploy/runtime/init-runtime.mjs deploy/runtime/runtime_control.py /app/
 RUN chmod +x /app/bootstrap-entrypoint.sh \
   && rm -rf /app/bootstrap/web/content /app/bootstrap/admin/content \

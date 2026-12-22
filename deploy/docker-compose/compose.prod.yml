@@ -1,6 +1,6 @@
 # 1Panel 新建编排直接粘贴全文（Docker Compose >= 2.24.0），默认启动三个服务。
 # 私有镜像需先在面板配置 GHCR 凭据。新部署账号和密码均为 admin，请在开放外部访问前修改密码。
-# 端口仅绑定本机，请用反向代理访问。已有安装保留原 .env、secrets 和所有数据目录。
+# 端口仅绑定本机，请用反向代理访问。已有安装保留原 .env、data/secrets 和所有数据目录。
 # 可在 .env 设置 UPDATE_REQUIRE_GATEWAY=0 仅启动后台和 Web。
 x-env: &env
   - path: .env
@@ -16,12 +16,12 @@ x-logging: &default-logging
 # Admin checks existing state before bootstrapping a fresh installation.
 x-database: &database
   type: bind
-  source: ./database
+  source: ./data/database
   target: /data
   bind: { create_host_path: true }
 x-runtime: &runtime
   type: bind
-  source: ./runtime
+  source: ./data/runtime
   target: /app/runtime
   bind: { create_host_path: true }
 x-restricted: &restricted
@@ -30,7 +30,56 @@ x-restricted: &restricted
   - /data/audit-archive:ro,noexec,nosuid,nodev,mode=000,size=4096
 
 services:
+  # Only this short-lived, offline process can see the installation root.
+  storage-init:
+    image: ghcr.io/${GHCR_OWNER:-602star}/cncopy-admin:${IMAGE_TAG:-latest}
+    network_mode: none
+    read_only: true
+    restart: "no"
+    user: "0:0"
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - .:/install
+    working_dir: /install
+    entrypoint:
+      - python3
+      - -IBc
+      - |
+        import fcntl, os
+        from pathlib import Path
+        os.umask(0o077)
+        root = Path(".")
+        fcntl.flock(os.open(root, os.O_RDONLY), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        data = root / "data"
+        if data.is_symlink() or (data / "cncopy.db").exists():
+            raise SystemExit("Legacy volume layout: run migrate-storage.py first")
+        data.mkdir(exist_ok=True)
+        paths = ["database", "uploads", "content", "runtime", "logs", "secrets"]
+        if (root / "tools/snapshot.py").is_file():
+            paths.append("tools")
+        for name in paths:
+            old, new = root / name, data / name
+            for item in (old, new):
+                if item.is_symlink() or (item.exists() and not item.is_dir()):
+                    raise SystemExit("Invalid storage directory: " + str(item))
+            if old.exists() and new.exists() and any(old.iterdir()) and any(new.iterdir()):
+                raise SystemExit("Conflicting storage directories: " + name)
+        if (root / "database").is_dir() and any((root / "database").iterdir()):
+            lock = os.open("database/.cncopy-runtime.lock", os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for name in paths:
+            old, new = root / name, data / name
+            if old.exists():
+                if new.exists() and any(new.iterdir()):
+                    old.rmdir()
+                else:
+                    old.rename(new)
+            new.mkdir(exist_ok=True)
+
   admin:
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
     logging: *default-logging
     image: ghcr.io/${GHCR_OWNER:-602star}/cncopy-admin:${IMAGE_TAG:-latest}
     container_name: cncopy-admin
@@ -78,13 +127,13 @@ services:
         fi
         exec /app/bootstrap-entrypoint.sh admin
     volumes:
-      - ./secrets:/run/secrets:ro
+      - ./data/secrets:/run/secrets:ro
       - *runtime
       - *database
-      - ./uploads:/data/uploads
+      - ./data/uploads:/data/uploads
       - ./backups:/data/backups
-      - ./logs:/data/audit-archive
-      - ./content:/app/content
+      - ./data/logs:/data/audit-archive
+      - ./data/content:/app/content
     ports:
       - "${ADMIN_BIND:-127.0.0.1:3457}:3457"
     healthcheck:
@@ -123,8 +172,8 @@ services:
       - <<: *runtime
         read_only: true
       - *database
-      - ./uploads:/data/uploads:ro
-      - ./content:/app/content:ro
+      - ./data/uploads:/data/uploads:ro
+      - ./data/content:/app/content:ro
     ports:
       - "${WEB_BIND:-127.0.0.1:3456}:3456"
     depends_on:
@@ -176,7 +225,7 @@ services:
       - <<: *runtime
         read_only: true
       - *database
-      - ./uploads:/data/uploads:ro
+      - ./data/uploads:/data/uploads:ro
       - ./cache:/var/cache/release-gateway
     ports:
       - "${GATEWAY_BIND:-127.0.0.1:3458}:3458"

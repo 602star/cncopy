@@ -160,7 +160,7 @@ func Run() {
 	// 同机直写心跳/指标(默认开启;跨机部署通过 NODE_SELF_REPORT=false 关闭)。
 	// 复用 ticketDB 读写连接,使同机 gateway 稳定出现在 admin 节点列表。
 	if cfg.NodeSelfReport {
-		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.ticketDB, gw.metrics, cfg.CacheRoot, gw.proc)
+		selfReporter := NewSelfReporter(cfg.NodeID, cfg.NodeEndpoint, gw.controlDB, gw.metrics, cfg.CacheRoot, gw.proc)
 		selfReporter.ready = gw.routingReady
 		bgWG.Add(1)
 		go func() {

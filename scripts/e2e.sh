@@ -60,7 +60,7 @@ trap cleanup EXIT
 
 echo "[e2e] preparing database at $E2E_DIR"
 mkdir -p "$E2E_DIR"
-rm -f "$E2E_DIR/cncopy.db" "$E2E_DIR/cncopy.db-wal" "$E2E_DIR/cncopy.db-shm"
+rm -f "$E2E_DIR"/{cncopy,analytics}.db{,-wal,-shm,-journal}
 
 pnpm --filter @cncopy/db migrate
 pnpm --filter @cncopy/db seed

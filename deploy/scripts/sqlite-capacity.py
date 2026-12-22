@@ -82,6 +82,11 @@ def main():
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro", uri=True)) as db:
         ddl = db.execute("""SELECT sql FROM sqlite_master WHERE tbl_name IN ('audit_logs','download_events')
                           AND type IN ('table','index') AND sql IS NOT NULL ORDER BY type DESC""").fetchall()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='cncopy_storage'").fetchone() and db.execute("SELECT id FROM cncopy_storage").fetchone():
+            aux = source.with_name("analytics.db" if source.name == "cncopy.db" else source.name + ".analytics.db")
+            with closing(sqlite3.connect(aux.as_uri()+"?mode=ro", uri=True)) as stats:
+                ddl += stats.execute("""SELECT sql FROM sqlite_master WHERE tbl_name='download_events'
+                                AND type IN ('table','index') AND sql IS NOT NULL ORDER BY type DESC""").fetchall()
     # Same filesystem as installation, never inside the live database mount.
     with tempfile.TemporaryDirectory(dir=source.parent.parent, prefix=".wal-probe-") as tmp:
         file = Path(tmp)/"probe.db"

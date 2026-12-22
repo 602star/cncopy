@@ -22,6 +22,7 @@ from contextlib import contextmanager, closing
 ROOT = Path(__file__).resolve().parents[2]
 WORK = Path.cwd()
 DB = WORK / "control.db"
+ANALYTICS = WORK / "control.db.analytics.db"
 CACHE = WORK / "cache"
 UPLOAD = WORK / "uploads"
 SITES = WORK / "sites"
@@ -228,6 +229,7 @@ def load():
         wave("origin-down-hot", [2]*16)
         assert CALLS[2] == 1
     with closing(sqlite3.connect(DB)) as db:
+        db.execute("ATTACH DATABASE ? AS analytics", (str(ANALYTICS),))
         print("attempts", db.execute("select state,outcome,count(*),min(bytes_sent) from download_attempts group by state,outcome").fetchall(),
               "events", db.execute("select count(*) from download_events").fetchone()[0])
         assert db.execute("select count(*) from download_attempts where outcome='CLIENT_ABORT'").fetchone()[0] == 0
@@ -277,6 +279,8 @@ def sustained(seconds):
 
 def scalar(query, args=()):
     with closing(sqlite3.connect(DB)) as db:
+        if "download_sessions" in query or "download_events" in query:
+            db.execute("ATTACH DATABASE ? AS analytics", (str(ANALYTICS),))
         return db.execute(query, args).fetchone()[0]
 
 
@@ -485,6 +489,7 @@ def backup():
         db.execute("delete from site_contents")
         db.commit()
     snapshot("restore", source)
+    subprocess.run(["node", ROOT / "scripts/run-migrate.mjs"], env=env(), check=True)
     assert content.read_bytes() == original and scalar("select content_json from site_contents") == original.decode()
     assert scalar("select count(*) from admin_sessions") == 0
     assert scalar("pragma integrity_check") == "ok"

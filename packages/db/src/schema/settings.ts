@@ -11,3 +11,8 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(),
   updated_at: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 });
+
+/** 在线数据库配对标识。可移植备份保留此表但不携带安装标识。 */
+export const storage = sqliteTable('cncopy_storage', {
+  id: text('id').primaryKey(),
+});

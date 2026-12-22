@@ -77,6 +77,8 @@ def migrate(root, template, apply):
     old, new = root / 'compose.prod.yml', root / 'compose.yml'
     data = root / 'data'
     env = root / '.env'
+    for name in ('content','secrets'):
+        require(not (root/name).is_symlink(), 'Unexpected symlink: ' + name)
     require(old.is_file() and not old.is_symlink() and (data / 'cncopy.db').is_file(), 'Expected legacy installation')
     for path in [new, *(root / d for d in ['database', 'backups', 'runtime', 'cache', 'uploads', 'logs'])]:
         require(not path.exists() and not path.is_symlink(), f'Refusing to overwrite {path}')
@@ -109,6 +111,11 @@ def migrate(root, template, apply):
         after = json.loads(output('docker','compose','-f',temp.name,'--profile','download','config','--format','json'))
         for svc, a in before['services'].items():
             b = after['services'][svc]
+            if svc == 'admin':
+                deps = b.get('depends_on', {})
+                deps.pop('storage-init', None)
+                if not deps:
+                    b.pop('depends_on', None)
             for key in set(a) | set(b):
                 if key not in ('volumes','tmpfs','environment'):
                     require(a.get(key) == b.get(key), f'Keep custom {svc}.{key} in the new template first')
@@ -118,6 +125,11 @@ def migrate(root, template, apply):
                     require(b['environment'].get(key) == value, f'Unexpected {svc} environment change: {key}')
             for mount in a['volumes']:
                 if mount['target'] not in ('/data','/app/runtime','/var/cache/release-gateway'):
+                    mount = dict(mount)
+                    for name in ('content', 'secrets'):
+                        prefix = str(root/name)
+                        if mount.get('source') == prefix or mount.get('source', '').startswith(prefix + '/'):
+                            mount['source'] = str(root/'data'/name) + mount['source'][len(prefix):]
                     require(mount in b['volumes'], f'Keep custom {svc} mounts in the new template first')
             if svc in running:
                 require(b['image'] == running[svc]['Config']['Image'], f'Image changed for {svc}')
@@ -149,7 +161,7 @@ def migrate(root, template, apply):
                 continue
             if item.name.endswith(('-wal','-shm','-journal')):
                 continue
-            if item.name == 'cncopy.db' or re.fullmatch(r'cncopy\.db\.(web-ad|web-download|gateway-[a-f0-9]{16})\.db',item.name):
+            if item.name in ('cncopy.db', 'analytics.db') or re.fullmatch(r'cncopy\.db\.(web-ad|web-download|gateway-[a-f0-9]{16})\.db',item.name):
                 backup(item, database / item.name)
             elif item.name.endswith('.mmdb') or item.name.startswith('.cncopy-'):
                 shutil.copy2(item, database)
@@ -168,10 +180,20 @@ def migrate(root, template, apply):
         legacy.mkdir()
         shutil.copy2(old, legacy / old.name)
         shutil.copy2(env, legacy / env.name)
-        for name in ['database','runtime','uploads','logs','cache','backups']:
+        (stage/'data').mkdir()
+        for name in ['database','runtime','uploads','logs']:
+            (stage/name).rename(stage/'data'/name)
+        for name in ['cache','backups']:
             (stage/name).rename(root/name)
             moved.append(name)
         legacy = root / 'backups' / legacy.name
+        data.rename(legacy / 'data')
+        (stage/'data').rename(data)
+        moved.append('data')
+        for name in ('content','secrets'):
+            if (root/name).is_dir():
+                (root/name).rename(data/name)
+                moved.append('data/'+name)
         (stage / 'new-env').write_text(next_env)
         (stage / 'new-env').replace(env)
         new.write_text(config)
@@ -179,8 +201,7 @@ def migrate(root, template, apply):
         (stage / 'alias').replace(old)
         switched = True
         run(*base, 'up','-d','--pull','never','--wait','--wait-timeout','180', *services)
-        require(check_runtime(root/'runtime') == current, 'Version changed unexpectedly')
-        data.rename(legacy / 'data')
+        require(check_runtime(root/'data/runtime') == current, 'Version changed unexpectedly')
     except BaseException:
         if switched:
             run(*base, 'stop', *services)
@@ -189,16 +210,21 @@ def migrate(root, template, apply):
             (legacy / old.name).replace(old)
             new.unlink(missing_ok=True)
         for name in reversed(moved):
-            (root/name).rename(stage/name)
+            if name.startswith('data/'):
+                (root/name).rename(root/Path(name).name)
+            else:
+                (root/name).rename(stage/name)
+        if (stage/'backups'/legacy.name/'data').exists():
+            (stage/'backups'/legacy.name/'data').rename(data)
         print(f'Restoring original deployment. Partial copy retained at {stage}', flush=True)
         run(*base, 'up','-d','--pull','never','--wait','--wait-timeout','180', *services)
         raise
     stage.rmdir()
     for name in ('snapshot.py', 'check-mounts.sh', 'sqlite-capacity.py'):
         script = Path(__file__).resolve().parent / name
-        if script.is_file() and not (root/'tools').is_symlink():
-            (root/'tools').mkdir(exist_ok=True)
-            target = root/'tools'/name
+        if script.is_file() and not (root/'data/tools').is_symlink():
+            (root/'data/tools').mkdir(exist_ok=True)
+            target = root/'data/tools'/name
             if not target.exists() and not target.is_symlink():
                 shutil.copyfile(script, target)
                 target.chmod(0o700)

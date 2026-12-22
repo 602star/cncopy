@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import sys
@@ -11,6 +12,11 @@ import urllib.request
 from contextlib import closing
 from datetime import datetime, timezone
 from uuid import uuid4
+
+# The launcher uses its own trusted backup code even during a release switch.
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE if (HERE / "snapshot.py").is_file() else HERE.parent / "scripts"))
+from snapshot import analytics_path, attach_analytics, online_backup, DETACH
 
 ROOT = Path(os.environ.get("APP_RUNTIME_DIR", "/app/runtime"))
 STATE = ROOT / "update-state.json"
@@ -51,9 +57,15 @@ def release(name):
 
 
 def schema(db):
-    return db.execute("""SELECT type, name, sql FROM sqlite_master
+    objects = db.execute("""SELECT type, name, sql FROM sqlite_master
         WHERE name NOT LIKE 'sqlite_%' AND name != '__drizzle_migrations'
         ORDER BY type, name""").fetchall()
+    if any(r[1] == "analytics" for r in db.execute("PRAGMA database_list")):
+        objects += db.execute("""SELECT type,name,sql FROM analytics.sqlite_master
+            WHERE name NOT LIKE 'sqlite_%' AND name!='cncopy_storage'""").fetchall()
+        objects.append(("trigger", "detach_conversion", DETACH))
+        objects.sort(key=lambda row: row[:2])
+    return objects
 
 
 def expected_schema(folder):
@@ -67,7 +79,14 @@ def expected_schema(folder):
             sql = (migrations / (entry["tag"] + ".sql")).read_bytes()
             history.append((entry["when"], hashlib.sha256(sql).hexdigest()))
             db.executescript(sql.decode())
-        return history, schema(db)
+        objects = schema(db)
+        # Portable backups and attached tables have no cross-file foreign keys.
+        if any(name == "cncopy_storage" for _, name, _ in objects):
+            stats = {"system_logs", "service_metrics", "gateway_metrics", "ad_events", "search_visits",
+                     "conversion_visits", "download_events", "download_sessions"}
+            objects = [(kind, name, re.sub(r",\s*FOREIGN KEY [^,\n]+", "", sql, flags=re.I)
+                        if name in stats else sql) for kind, name, sql in objects]
+        return history, objects
 
 
 def readonly(file):
@@ -79,6 +98,10 @@ def readonly(file):
 def check(file, expected):
     try:
         with closing(readonly(file)) as db:
+            if file == DB and attach_analytics(db, file):
+                if (db.execute("PRAGMA analytics.quick_check").fetchone() != ("ok",)
+                        or db.execute("PRAGMA analytics.foreign_key_check").fetchone()):
+                    return "统计库完整性检查失败"
             db.execute("BEGIN")
             if db.execute("PRAGMA quick_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
                 return "数据库完整性或外键检查失败"
@@ -87,7 +110,7 @@ def check(file, expected):
                 return f"迁移记录或 SQL 摘要不匹配（数据库 {len(history)} 条，目标 {len(expected[0])} 条）"
             if schema(db) != expected[1]:
                 return "实际表、索引或视图定义与目标版本不一致"
-    except sqlite3.Error:
+    except (sqlite3.Error, ValueError):
         return "数据库无法打开或缺少迁移记录"
     return ""
 
@@ -140,8 +163,8 @@ def restore(state, target):
     safety = BACKUPS / ("pre-restore-" + task["id"] + ".db")
     if not task.get("safetyBackup"):
         temp = safety.with_suffix(".tmp")
-        with closing(readonly(DB)) as current, closing(sqlite3.connect(temp)) as dest:
-            current.backup(dest)
+        online_backup(DB, temp)
+        with closing(sqlite3.connect(temp)) as dest:
             if dest.execute("PRAGMA quick_check").fetchone() != ("ok",):
                 raise ValueError("恢复前保护快照校验失败")
         temp.replace(safety)
@@ -151,6 +174,12 @@ def restore(state, target):
         raise ValueError("缺少恢复前保护快照")
     with closing(readonly(source)) as src, closing(sqlite3.connect(DB)) as dest:
         src.backup(dest)
+    # Writers are stopped. The restored portable database will split on next boot.
+    aux = analytics_path(DB)
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        file = Path(str(aux) + suffix)
+        if file.exists():
+            file.rename(BACKUPS / (safety.name + ".analytics" + suffix))
     task["restoredAt"] = now()
     save(STATE, state)
 

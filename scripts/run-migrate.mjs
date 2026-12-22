@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, URL } from 'node:url';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
 /**
  * 纯运行时 SQLite 迁移脚本（不依赖 drizzle-kit / tsx）。
@@ -79,6 +79,11 @@ try {
   conn.pragma('foreign_keys = ON');
   conn.pragma('busy_timeout = 5000');
   migrate(drizzle(conn), { migrationsFolder: migrationsDir });
+  const { splitAnalytics } = await import(pathToFileURL(path.join(root, 'packages/db/src/analytics.mjs')).href);
+  // During an online update the outgoing release is still serving requests.
+  // The launcher runs this again for the selected release before opening its boot gate.
+  const running = process.env.CNCOPY_RELEASE_DIR;
+  if (!running || path.resolve(running, 'admin') === root) splitAnalytics(conn, dbFile);
   console.log(`[migrate] SQLite migrations up to date (${dbFile}).`);
 } finally {
   conn.close();

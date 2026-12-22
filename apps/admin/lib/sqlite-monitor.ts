@@ -1,3 +1,5 @@
+import { analyticsPath } from '@cncopy/db';
+import { existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -9,6 +11,7 @@ const windowMs = 900_000;
 interface Sample {
   at: number;
   size: number;
+  wal?: number;
   counter: { id: string; changes: number } | null;
   lock: { busy: boolean; ms: number | null } | null;
   web: { at: number; queries: number; slow: number; locks: number; threshold: number } | null;
@@ -88,6 +91,7 @@ export class SqliteHistory {
       busy,
       lockAvailable: !!last.lock,
       size: last.size,
+      wal: last.wal ?? 0,
       growth: last.size - baseline.size,
       since: baseline.at,
       queues: last.queues,
@@ -97,7 +101,10 @@ export class SqliteHistory {
 }
 
 export type SqliteReport = NonNullable<ReturnType<SqliteHistory['snapshot']>>;
-const state = globalThis as typeof globalThis & { __cncopySqliteHistory?: SqliteHistory };
+const state = globalThis as typeof globalThis & {
+  __cncopySqliteHistory?: SqliteHistory;
+  __cncopyAnalyticsHistory?: SqliteHistory;
+};
 
 export function startSqliteMonitor(file: string) {
   if (
@@ -108,12 +115,15 @@ export function startSqliteMonitor(file: string) {
   )
     return;
   const history = (state.__cncopySqliteHistory = new SqliteHistory());
+  const aux = analyticsPath(file);
+  const analytics = (state.__cncopyAnalyticsHistory = new SqliteHistory());
   let active = false;
   async function tick() {
     if (active) return;
     active = true;
     try {
       history.add(await sampleSqlite(file));
+      if (existsSync(aux)) analytics.add(await sampleSqlite(aux));
     } catch {
       // 观测进程异常时保留短暂容错，超时后 UI 明确显示数据不可用。
     } finally {
@@ -126,4 +136,8 @@ export function startSqliteMonitor(file: string) {
 
 export function sqliteReport() {
   return state.__cncopySqliteHistory?.snapshot() ?? null;
+}
+
+export function analyticsReport() {
+  return state.__cncopyAnalyticsHistory?.snapshot() ?? null;
 }

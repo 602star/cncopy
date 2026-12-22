@@ -108,6 +108,10 @@ func (e *eventWriter) writeBatch(batch []downloadResult) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Reserve the destination before checking generation, including during online restore.
+	if _, err := tx.ExecContext(ctx, "UPDATE download_sessions SET id=id WHERE 0"); err != nil {
+		return err
+	}
 	var generation int64
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&generation); err != nil {
 		return err

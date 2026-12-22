@@ -10,9 +10,11 @@ function duration(ms: number) {
 
 export function SqlitePanel({
   report: r,
+  analytics,
   formatBytes,
 }: {
   report: SqliteReport | null;
+  analytics: SqliteReport | null;
   formatBytes: (bytes: number) => string;
 }) {
   if (!r)
@@ -33,7 +35,11 @@ export function SqlitePanel({
         : '建议回放两倍峰值并核对业务延迟',
     );
   const metrics = [
-    ['当前写事务 / 秒', r.current?.toFixed(2) ?? '—', '窗口均值 ' + (r.average?.toFixed(2) ?? '—')],
+    ['主库 WAL', formatBytes(r.wal), 'cncopy.db'],
+    ['统计库文件', analytics ? formatBytes(analytics.size) : '—', 'analytics.db'],
+    ['统计库 WAL', analytics ? formatBytes(analytics.wal) : '—', '写锁超时 ' + (analytics?.busy ?? '—') + ' 次'],
+    ['统计库写事务 / 秒', analytics?.current?.toFixed(2) ?? '—', '写锁 P99 ' + (analytics?.p99?.toFixed(3) ?? '—') + ' ms'],
+    ['主库写事务 / 秒', r.current?.toFixed(2) ?? '—', '窗口均值 ' + (r.average?.toFixed(2) ?? '—')],
     [
       '写锁探测 P99',
       r.p99 === null ? '—' : r.p99.toFixed(3) + ' ms',
@@ -58,7 +64,7 @@ export function SqlitePanel({
   return (
     <Card className="mb-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">SQLite 主库性能</h2>
+        <h2 className="font-semibold">SQLite 主库与统计库</h2>
         <span className="text-xs text-[var(--color-muted-foreground)]">
           最近 15 分钟 · 有效写入采样 {duration(r.elapsed)} · 每 5 秒采样
         </span>
@@ -73,7 +79,7 @@ export function SqlitePanel({
         ))}
       </dl>
       <div className="mb-1 flex justify-between text-xs text-[var(--color-muted-foreground)]">
-        <span>三服务合计 · WAL 提交速率</span>
+        <span>主库 · WAL 提交速率</span>
         <span>峰值 {r.elapsed ? peak.toFixed(2) : '—'} 笔/秒</span>
       </div>
       <svg

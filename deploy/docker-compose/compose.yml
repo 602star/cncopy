@@ -22,6 +22,7 @@ services:
     env_file: !override
       - path: ../../.env
         required: false
+    depends_on: !reset {}
     entrypoint: !reset null
     environment:
       CNCOPY_LOCAL_BUILD: "1"

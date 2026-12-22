@@ -100,7 +100,11 @@ def sample(db):
         lock = probe(db)
     except sqlite3.Error:
         lock = None
-    return dict(at=at, counter=counter, lock=lock, size=db.stat().st_size,
+    try:
+        wal = Path(str(db) + "-wal").stat().st_size
+    except OSError:
+        wal = 0
+    return dict(at=at, counter=counter, lock=lock, size=db.stat().st_size, wal=wal,
                 queues=list(queues(db)), web=web_totals(db))
 
 

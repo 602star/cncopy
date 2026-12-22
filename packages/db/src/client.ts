@@ -4,6 +4,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { findRepoRoot } from '@cncopy/shared';
+import { attachAnalytics } from './analytics.mjs';
+export { analyticsPath } from './analytics.mjs';
 import * as schema from './schema';
 
 /**
@@ -67,7 +69,13 @@ export function createConnection(connectionString?: string): Database.Database {
   db.pragma('cache_size = -16000');
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
-  return db;
+  try {
+    attachAnalytics(db, file);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 /**

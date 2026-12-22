@@ -16,14 +16,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixture = mkdtempSync(path.join(tmpdir(), 'cncopy-standalone-'));
 const dbRequire = createRequire(path.join(root, 'packages/db/package.json'));
-const Database = dbRequire('better-sqlite3');
-const { drizzle } = dbRequire('drizzle-orm/better-sqlite3');
-const { migrate } = dbRequire('drizzle-orm/better-sqlite3/migrator');
 const dbFile = path.join(fixture, 'data', 'cncopy.db');
 mkdirSync(path.dirname(dbFile), { recursive: true });
-const db = new Database(dbFile);
-migrate(drizzle(db), { migrationsFolder: path.join(root, 'packages/db/migrations') });
-db.close();
+const init = spawnSync(process.execPath, [path.join(root, 'scripts/run-migrate.mjs')], {
+  env: { ...process.env, DATABASE_URL: dbFile }, encoding: 'utf8',
+});
+assert.equal(init.status, 0, init.stderr);
+assert.ok(existsSync(path.join(fixture, 'data', 'analytics.db')));
 const env = {
   ...process.env, NODE_ENV: 'production', NODE_PATH: '', DATABASE_URL: dbFile,
   UPLOAD_ROOT: path.join(fixture, 'data', 'uploads'),

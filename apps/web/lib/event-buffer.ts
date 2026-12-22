@@ -96,6 +96,10 @@ export function createEventBuffer<T>(
       }
       const ids = rows.map((r) => r.id);
       const commit = () => {
+        // Reserve only the statistics file before checking the restore generation.
+        if (options.control?.().get(sql`SELECT 1 FROM pragma_database_list WHERE name='analytics'`)) {
+          options.control().run(sql`UPDATE analytics.cncopy_storage SET id=id WHERE 0`);
+        }
         const current = generation();
         if (rows.some((row) => row.generation !== current))
           throw Object.assign(new Error('restore'), { code: 'RESTORED', current });
@@ -107,7 +111,7 @@ export function createEventBuffer<T>(
           ids,
         );
       };
-      if (options.control) options.control().transaction(commit, { behavior: 'immediate' });
+      if (options.control) options.control().transaction(commit, { behavior: 'deferred' });
       else commit();
       conn
         .prepare('DELETE FROM pending WHERE id IN (' + ids.map(() => '?').join(',') + ')')
