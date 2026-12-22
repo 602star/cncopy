@@ -3,6 +3,7 @@ import Link from 'next/link';
 import SiteShell from '@/components/SiteShell';
 import PageHeader from '@/components/PageHeader';
 import { buildSiteMetadata } from '@/lib/metadata';
+import { adaptiveGridCols } from '@/lib/grid-cols';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata } from '@/lib/site-context';
 import { type BreadcrumbItem } from '@/lib/structured-data';
@@ -30,7 +31,7 @@ export default async function GuidesPage() {
       {content.articles.length === 0 ? (
         <p className="text-[var(--color-muted-foreground)]">暂无教程。</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className={`grid gap-4 ${adaptiveGridCols(content.articles.length, 2)}`}>
           {content.articles.map((a) => (
             <Link
               key={a.slug}

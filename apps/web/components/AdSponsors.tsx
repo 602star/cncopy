@@ -3,6 +3,7 @@
 import { useAdViewable } from './useAdViewable';
 import { useState } from 'react';
 import type { ResolvedAd } from '@cncopy/services';
+import { adaptiveSponsorCols } from '@/lib/grid-cols';
 
 /**
  * 赞助商墙(参考 sponsor wall / logo showcase 形态,spec §12):
@@ -22,7 +23,7 @@ export default function AdSponsors({ ads }: { ads: ResolvedAd[] }) {
         <span className="h-px flex-1 bg-[var(--color-border)]" />
         <span className="text-[10px] leading-none text-[var(--color-muted-foreground)]">广告</span>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      <div className={`grid gap-3 ${adaptiveSponsorCols(ads.length)}`}>
         {ads.map((ad) => (
           <SponsorLogo key={ad.placementId} ad={ad} />
         ))}

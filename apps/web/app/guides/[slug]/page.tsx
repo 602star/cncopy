@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation';
 import SiteShell from '@/components/SiteShell';
 import { ReleaseBody } from '@/components/ReleaseBody';
 import { buildSiteMetadata } from '@/lib/metadata';
+import { adaptiveGridCols } from '@/lib/grid-cols';
 import { loadSiteContent } from '@/lib/site-content';
 import { requirePrimarySite, resolvePrimaryForMetadata, isPreviewRequest } from '@/lib/site-context';
 import { buildArticleJsonLd, type BreadcrumbItem } from '@/lib/structured-data';
@@ -97,7 +98,7 @@ export default async function GuidePage({
       {related.length > 0 ? (
         <section className="mt-12 border-t-2 border-[var(--color-foreground)] pt-8">
           <h2 className="font-display mb-5 text-xl font-bold text-[var(--color-foreground)]">相关教程</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className={`grid gap-4 ${adaptiveGridCols(related.length, 3)}`}>
             {related.map((a) => (
               <Link
                 key={a.slug}

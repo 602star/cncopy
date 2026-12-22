@@ -1,6 +1,7 @@
 import { createDb } from '@cncopy/db';
 import { getPool } from '@/lib/db';
 import { recommendations } from '@/lib/directory';
+import { adaptiveGridCols } from '@/lib/grid-cols';
 
 export default function RelatedSoftware({ domain }: { domain: string }) {
   const items = recommendations(createDb(getPool()),domain);
@@ -13,7 +14,7 @@ export default function RelatedSoftware({ domain }: { domain: string }) {
           浏览全部 →
         </a>
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className={`grid gap-4 ${adaptiveGridCols(items.length, 3)}`}>
         {items.map((item) => (
           <a
             key={item.base}

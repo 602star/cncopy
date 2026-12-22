@@ -20,6 +20,7 @@ import {
   CodeIcon,
 } from '@/components/icons';
 import { formatDate } from '@/lib/format';
+import { adaptiveGridCols } from '@/lib/grid-cols';
 import { buildSiteMetadata } from '@/lib/metadata';
 import { createDb } from '@cncopy/db';
 import { getPool } from '@/lib/db';
@@ -190,10 +191,13 @@ export default async function Home() {
       {/* 首页 Hero 后广告位 */}
       <AdSlot siteId={site.id} slotKey={AdSlotKey.HOME_AFTER_HERO} path="/" />
 
-      {/* 最新版本 + 快速上手 453合并为双栏:左版本右步骤 */}
-      <section className="grid gap-10 py-12 lg:grid-cols-[1.2fr_1fr]">
-        {latest ? (
-          <div>
+      {/* 最新版本 + 快速上手合并为双栏:左版本右步骤；仅有一侧有内容时自动撑满 */}
+      {latest || content.install.steps.length > 0 ? (
+        <section
+          className={`grid gap-10 py-12 ${latest && content.install.steps.length > 0 ? 'lg:grid-cols-[1.2fr_1fr]' : 'grid-cols-1'}`}
+        >
+          {latest ? (
+            <div>
             <SectionHeader index="01" title="最新版本" />
             <Link
               href={`/releases/${encodeURIComponent(latest.tag)}`}
@@ -227,7 +231,7 @@ export default async function Home() {
 
         {/* 快速上手(复用安装页步骤) */}
         {content.install.steps.length > 0 ? (
-          <div className={latest ? '' : 'lg:col-span-2'}>
+          <div>
             <SectionHeader index="02" title="快速上手" />
             <ol className="border-t border-[var(--color-border)]">
               {content.install.steps.map((s, i) => (
@@ -246,19 +250,25 @@ export default async function Home() {
             </ol>
           </div>
         ) : null}
-      </section>
+        </section>
+      ) : null}
 
       {/* 功能特性 */}
       {content.home.features.length > 0 ? (
         <section className="border-t border-[var(--color-border)] py-12">
           <SectionHeader index="03" title="功能特性" />
-          <div className="grid gap-px border border-[var(--color-border)] bg-[var(--color-border)] sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            className={`grid border-t border-l border-[var(--color-border)] ${adaptiveGridCols(content.home.features.length, 4)}`}
+          >
             {content.home.features.map((f, i) => {
               const Icon =
                 (f.icon && ICON_MAP[f.icon]) || FEATURE_ICONS[i % FEATURE_ICONS.length]!;
               const idx = String(i + 1).padStart(2, '0');
               return (
-                <div key={f.title} className="group relative bg-[var(--color-card-background)] p-6 transition-colors hover:bg-[var(--color-background)]">
+                <div
+                  key={f.title}
+                  className="group relative border-r border-b border-[var(--color-border)] bg-[var(--color-card-background)] p-6 transition-colors hover:bg-[var(--color-background)]"
+                >
                   <div className="mb-4 flex items-center justify-between">
                     <span className="flex h-10 w-10 items-center justify-center border border-[var(--color-border)] bg-[var(--color-primary)]/5 text-[var(--color-primary)] transition-colors group-hover:border-[var(--color-primary)]">
                       <Icon className="h-5 w-5" />
