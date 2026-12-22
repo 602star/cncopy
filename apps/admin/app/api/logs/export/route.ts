@@ -93,7 +93,7 @@ export const GET = defineApi({
       .limit(Math.min(1000, limit));
     exportedCount = rows.length;
     csv = toCsv(
-      ['id', 'created_at', 'actor', 'action', 'entity_type', 'entity_id', 'ip_hash'],
+      ['id', 'created_at', 'actor', 'action', 'entity_type', 'entity_id', 'ip'],
       rows.map((r) => [
         r.id,
         r.created_at.toISOString(),

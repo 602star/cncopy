@@ -71,7 +71,7 @@ export async function issueSession(
   await createSession({
     sid,
     expiresAt,
-    ipHash: input.ip ? createHash('sha256').update(input.ip).digest('hex') : null,
+    ipHash: input.ip?.trim() || null,
     userAgent: input.userAgent ?? null,
   });
 

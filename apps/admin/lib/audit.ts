@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
 import { auditLogs, createDb, type Db } from '@cncopy/db';
 import { getPool } from './db';
 
-function hashIp(ip: string | null | undefined): string | null {
-  if (!ip) return null;
-  return createHash('sha256').update(ip).digest('hex');
+function normalizeIp(ip: string | null | undefined): string | null {
+  const trimmed = ip?.trim();
+  return trimmed ? trimmed : null;
 }
 
 export interface AuditInput {
@@ -46,7 +45,7 @@ export function writeAuditInTransaction(db: Pick<Db, 'insert'>, input: AuditInpu
       entity_id: input.entity_id,
       before: input.before ?? null,
       after: input.after ?? null,
-      ip_hash: hashIp(input.ip),
+      ip_hash: normalizeIp(input.ip),
     })
     .run();
 }
