@@ -32,14 +32,20 @@ type Item = {
   owner: string | null;
   tier: string;
 };
-type Result = {
+export type FleetWorkResult = {
   counts: { kind: Kind; n: number }[];
   list: Item[];
   groups: { name: string; n: number }[];
   size: number;
 };
 const control = 'rounded border border-[var(--color-border)] bg-transparent p-2 text-sm';
-export function Work({ compact = false }: { compact?: boolean }) {
+export function Work({
+  compact = false,
+  initialData,
+}: {
+  compact?: boolean;
+  initialData?: FleetWorkResult | null;
+}) {
   const [group, choose] = useState(''),
     [kind, filter] = useState(''),
     [page, go] = useState(1);
@@ -48,9 +54,10 @@ export function Work({ compact = false }: { compact?: boolean }) {
     if (k && Object.hasOwn(labels, k)) filter(k);
   }, []);
   const [busy, setBusy] = useState(false);
-  const { data, reload, error } = useApi<Result>(
+  const { data, reload, error } = useApi<FleetWorkResult>(
     () => apiGet('/api/fleet?' + new URLSearchParams({ group, kind, page: String(page) })),
     [group, kind, page],
+    { initialData },
   );
   async function run(body: object) {
     setBusy(true);
@@ -65,7 +72,7 @@ export function Work({ compact = false }: { compact?: boolean }) {
     }
   }
   async function download() {
-    const { list } = await apiGet<Result>(
+    const { list } = await apiGet<FleetWorkResult>(
       '/api/fleet?export=1&' + new URLSearchParams({ group, kind }),
     );
     const file = new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' });

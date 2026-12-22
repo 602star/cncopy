@@ -2,7 +2,7 @@
 import { DemoSiteCard } from './_components/DemoSiteCard';
 import { useDeployment } from '@/components/DeploymentContext';
 import { siteOrigin } from '@/lib/deployment';
-import {Work} from './fleet/Work';
+import { Work, type FleetWorkResult } from './fleet/Work';
 
 import { Card, Badge, Skeleton, Table, type Column } from '@cncopy/ui';
 import { apiGet, apiPatch, useApi } from '@/lib/api-client';
@@ -60,7 +60,7 @@ interface ServiceUsage {
   reportedAt: string;
 }
 
-interface DashboardData {
+export interface DashboardData {
   demoSite: { name: string } | null;
   overview: { projects: number; sites: number; releases: number; disabled_sites: number };
   site_health: SiteHealth[];
@@ -152,24 +152,32 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function DashboardClient() {
+export function DashboardClient({
+  initialData,
+  initialFleet,
+}: {
+  initialData?: DashboardData | null;
+  initialFleet?: FleetWorkResult | null;
+} = {}) {
   const { webOrigin } = useDeployment();
   const { data, loading, error, reload } = useApi<DashboardData>(
     () => apiGet('/api/dashboard', { toast: false }),
     [],
+    { initialData },
   );
 
   if (loading) {
     return (
-      <div className="animate-fade-in space-y-6">
+      <div className="space-y-6">
         <div className="mb-8"><h1 className="text-2xl font-bold text-[var(--color-foreground)]">控制台</h1><p className="mt-1 text-sm text-[var(--color-muted-foreground)]">多站点中文软件分发平台管理</p></div>
+        <Work compact initialData={initialFleet} />
         <div className="grid gap-4 sm:grid-cols-4">{[1, 2, 3, 4].map((i) => (<Card key={i}><Skeleton variant="text" width="5rem" /><Skeleton variant="title" width="3rem" height="2rem" /></Card>))}</div>
       </div>
     );
   }
 
   if (error) {
-    return (<div className="animate-fade-in"><h1 className="text-2xl font-bold text-[var(--color-foreground)]">控制台</h1><Card className="mt-4"><p className="text-[var(--color-danger)]">加载失败: {error}</p></Card></div>);
+    return (<div><h1 className="text-2xl font-bold text-[var(--color-foreground)]">控制台</h1><Card className="mt-4"><p className="text-[var(--color-danger)]">加载失败: {error}</p></Card></div>);
   }
 
   if (!data) return null;
@@ -252,7 +260,7 @@ export function DashboardClient() {
       </div>
 
       {data.demoSite && <DemoSiteCard name={data.demoSite.name} />}
-      <Work compact/>
+      <Work compact initialData={initialFleet} />
       <div><SectionTitle>概览</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="项目总数" value={overview.projects} />

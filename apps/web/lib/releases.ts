@@ -5,15 +5,18 @@ import {
   sql,
   and,
   asc,
+  count,
   createDb,
   desc,
   eq,
   inArray,
   isNull,
+  or,
   releaseAssets,
   releases,
 } from '@cncopy/db';
 import { classifyAsset, isPortableAsset, isDownloadableAsset, ReleaseStatus } from '@cncopy/shared';
+import { inferOperatingSystems } from './structured-data';
 import {
   getDemoReleaseByTag,
   isDemoProjectId,
@@ -87,6 +90,161 @@ export const listPublicAssetNames = cache(async (projectId: number) => {
     );
   return rows.map((row) => row.name);
 });
+
+const OS_CACHE_TTL_MS = 60_000;
+const OS_CACHE_MAX_ENTRIES = 500;
+const ALL_KNOWN_OS_COUNT = 5; // Windows, macOS, Android, iOS, Linux
+const osCache = new Map<number, { value: string[]; expiresAt: number }>();
+
+export function clearOperatingSystemsCache(projectId?: number): void {
+  if (projectId === undefined) osCache.clear();
+  else osCache.delete(projectId);
+}
+
+/**
+ * 进程级短 TTL 缓存各项目支持的操作系统列表（用于 JSON-LD operatingSystem）：
+ * 避免每次页面请求都全量扫描该项目的全部公开资产文件名。
+ * 未命中时按迭代器顺序流式推断，若已覆盖全部 5 类系统则提前终止。
+ */
+export const getPublicOperatingSystems = cache(async (projectId: number): Promise<string[]> => {
+  if (isDemoProjectId(projectId)) return inferOperatingSystems(listDemoAssetNames());
+  const now = Date.now();
+  const cached = osCache.get(projectId);
+  if (cached && cached.expiresAt > now) return cached.value;
+
+  const query = createDb(getPool())
+    .select({ name: releaseAssets.name })
+    .from(releaseAssets)
+    .innerJoin(releases, eq(releaseAssets.release_id, releases.id))
+    .where(
+      and(
+        visibleReleases(projectId),
+        eq(releaseAssets.withdrawn, false),
+        eq(releaseAssets.project_id, projectId),
+      ),
+    )
+    .toSQL();
+
+  const found = new Set<string>();
+  const rows = getPool()
+    .prepare<unknown[], { name: string }>(query.sql)
+    .iterate(...query.params);
+  for (const row of rows) {
+    for (const os of inferOperatingSystems([row.name])) found.add(os);
+    if (found.size >= ALL_KNOWN_OS_COUNT) break;
+  }
+  const value = [...found].sort();
+  if (osCache.size >= OS_CACHE_MAX_ENTRIES) {
+    const oldestKey = osCache.keys().next().value;
+    if (oldestKey !== undefined) osCache.delete(oldestKey);
+  }
+  osCache.set(projectId, { value, expiresAt: now + OS_CACHE_TTL_MS });
+  return value;
+});
+
+/**
+ * 更新日志服务端分页查询（仅返回摘要字段，不加载大体积 body 正文）。
+ */
+export const listPublicReleasesPage = cache(
+  async (
+    projectId: number,
+    opts: { page?: number; pageSize?: number; query?: string } = {},
+  ): Promise<{
+    items: ReleaseListItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }> => {
+    const pageSize = Math.max(1, Math.min(50, Math.floor(opts.pageSize ?? 10)));
+    const q = (opts.query ?? '').trim();
+
+    if (isDemoProjectId(projectId)) {
+      const all = listDemoReleases('summary');
+      const lower = q.toLowerCase();
+      const filtered = lower
+        ? all.filter((r) => `${r.name ?? ''} ${r.tag}`.toLowerCase().includes(lower))
+        : all;
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const page = Math.max(1, Math.min(totalPages, Math.floor(opts.page ?? 1)));
+      const items = filtered.slice((page - 1) * pageSize, page * pageSize);
+      return { items, total, page, pageSize, totalPages };
+    }
+
+    const db = createDb(getPool());
+    const searchCond = q
+      ? or(
+          sql`lower(${releases.tag}) like ${`%${q.toLowerCase()}%`}`,
+          sql`lower(coalesce(${releases.name}, '')) like ${`%${q.toLowerCase()}%`}`,
+        )
+      : undefined;
+    const whereClause = and(visibleReleases(projectId), searchCond);
+
+    const [totalRow] = await db
+      .select({ total: count() })
+      .from(releases)
+      .where(whereClause);
+    const total = Number(totalRow?.total) || 0;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.max(1, Math.min(totalPages, Math.floor(opts.page ?? 1)));
+
+    const items =
+      total > 0
+        ? await db
+            .select({
+              id: releases.id,
+              tag: releases.tag,
+              issueNote: releases.issue_note,
+              name: releases.name,
+              publishedAt: releases.published_at,
+              prerelease: releases.prerelease,
+            })
+            .from(releases)
+            .where(whereClause)
+            .orderBy(desc(releases.published_at), desc(releases.id))
+            .limit(pageSize)
+            .offset((page - 1) * pageSize)
+        : [];
+
+    return { items, total, page, pageSize, totalPages };
+  },
+);
+
+/**
+ * 按需获取跨版本升级对比区间内的版本正文（最多返回 50 个版本）。
+ */
+export async function listPublicReleaseRangeBodies(
+  projectId: number,
+  fromTag: string,
+  toTag: string,
+): Promise<ReleaseListItem[]> {
+  const summary = await listPublicReleases(projectId, 'summary');
+  if (summary.length === 0) return [];
+  const fromIdx = summary.findIndex((r) => r.tag === fromTag);
+  const toIdx = summary.findIndex((r) => r.tag === toTag);
+  if (fromIdx === -1 || toIdx === -1) return [];
+
+  const start = Math.min(fromIdx, toIdx);
+  const end = Math.max(fromIdx, toIdx);
+  const slice = start === end ? [summary[start]!] : summary.slice(start, end);
+  const limited = slice.slice(0, 50);
+
+  if (isDemoProjectId(projectId)) {
+    const withBody = listDemoReleases('changelog');
+    const bodyMap = new Map(withBody.map((r) => [r.id, r.body ?? null]));
+    return limited.map((r) => ({ ...r, body: bodyMap.get(r.id) ?? null }));
+  }
+
+  const ids = limited.map((r) => r.id);
+  if (ids.length === 0) return [];
+  const rows = await createDb(getPool())
+    .select({ id: releases.id, body: releases.body })
+    .from(releases)
+    .where(and(visibleReleases(projectId), inArray(releases.id, ids)));
+  const bodyMap = new Map(rows.map((r) => [r.id, r.body ?? null]));
+  return limited.map((r) => ({ ...r, body: bodyMap.get(r.id) ?? null }));
+}
 
 export const listReleaseDownloads = cache(async (projectId: number, releaseId: number) => {
   if (isDemoProjectId(projectId)) return listDemoReleaseDownloads(releaseId);

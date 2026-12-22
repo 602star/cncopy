@@ -1,9 +1,9 @@
 import { defineApi, ok, err } from '@/lib/api';
 import { parseStatsRange, StatsRangeError } from '@/lib/stats-range';
-import { readStats } from '@/lib/stats';
+import { readStatsAsync } from '@/lib/stats';
 export const runtime = 'nodejs';
 const handle = defineApi({ handler: async ({ db, request }) => {
-  try { return ok(await readStats(db, parseStatsRange(new URL(request.url).searchParams))); }
+  try { return ok(await readStatsAsync(db, parseStatsRange(new URL(request.url).searchParams))); }
   catch (error) {
     if (error instanceof StatsRangeError) return err('INVALID_ARGUMENT', 400, { message: error.message });
     throw error;

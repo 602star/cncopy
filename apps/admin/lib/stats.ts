@@ -26,14 +26,23 @@ function whereOf(conds: unknown[]): any {
   return and(...(c as any));
 }
 
-/**
- * GET /api/stats?range=today|7d|30d|all|custom&from=ISO&site_id=
- * 聚合下载/广告/渠道分布指标。
- */
-function readStatsSnapshot(db: Db, range: StatsRange) {
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function aggregateByKey<K extends string | null>(
+  rows: Array<{ key: K; count: number }>,
+): Array<{ key: K; count: number }> {
+  const map = new Map<K, number>();
+  for (const row of rows) {
+    map.set(row.key, (map.get(row.key) ?? 0) + row.count);
+  }
+  return Array.from(map.entries(), ([key, count]) => ({ key, count }));
+}
+
+function buildStatsQueries(db: Db, range: StatsRange) {
   const { from: sinceDate, to: untilDate, siteId: siteCond } = range;
   const { sessionWhere, eventWhere } = trafficFilters(range);
-  const traffic = readTrafficStats(db, range);
 
   const adWhere = whereOf([
     sinceDate ? gte(adEvents.created_at, sinceDate) : undefined,
@@ -41,199 +50,242 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
     siteCond != null ? eq(adEvents.site_id, siteCond) : undefined,
   ]);
 
-  // 独立访客(UV):COUNT(DISTINCT ip_hash) 自动忽略 NULL,无需额外过滤。
-  const [uvRow] = db
-    .select({ uv: sql<number>`COUNT(DISTINCT ip_hash)` })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .all();
-
-  // 每日趋势
-  const trend = db
-    .select({
-      date: sql<string>`DATE(created_at, 'unixepoch', '+8 hours')`,
-      count: count(),
-    })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .groupBy(sql`DATE(created_at, 'unixepoch', '+8 hours')`)
-    .orderBy(sql`DATE(created_at, 'unixepoch', '+8 hours')`)
-    .all();
-
-  // 广告
-  const [adTotal] = db.select({ count: count() }).from(adEvents).where(adWhere).all();
-  const adByType = db
-    .select({ event_type: adEvents.event_type, count: count() })
-    .from(adEvents)
-    .where(adWhere)
-    .groupBy(adEvents.event_type)
-    .all();
-  const adMap = Object.fromEntries(adByType.map((r) => [r.event_type, r.count]));
-
-  // 缓存模式(直链)
-  const cacheModes = db
-    .select({ cache_mode: downloadSessions.cache_mode, count: count() })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .groupBy(downloadSessions.cache_mode)
-    .all();
-
-  // 命中率
-  const [hitRow] = db
-    .select({
-      total: sql<number>`COUNT(*)`,
-      hits: sql<number>`SUM(CASE WHEN cache_mode = 'HIT' THEN 1 ELSE 0 END)`,
-    })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .all();
-
-  // 下载结果分布(success / CLIENT_ABORT / UPSTREAM_ERROR / DIGEST_FAIL / WAITER_TIMEOUT)
-  const outcomes = db
-    .select({ outcome: downloadSessions.outcome, count: count() })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .groupBy(downloadSessions.outcome)
-    .all();
-
-  // 断点续传使用率(range_count > 0 的会话占比)
-  const [resumeRow] = db
-    .select({
-      total: sql<number>`COUNT(*)`,
-      resumed: sql<number>`SUM(CASE WHEN range_count > 0 THEN 1 ELSE 0 END)`,
-    })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .all();
-
-  // 兑换码下载转化(code_id 非空的会话占比)
-  const [redeemRow] = db
-    .select({
-      total: sql<number>`COUNT(*)`,
-      viaCode: sql<number>`SUM(CASE WHEN code_id IS NOT NULL THEN 1 ELSE 0 END)`,
-    })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .all();
-
-  // 设备/客户端类型分布(user_agent_class)
-  const deviceTypes = db
-    .select({ user_agent_class: downloadSessions.user_agent_class, count: count() })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .groupBy(downloadSessions.user_agent_class)
-    .all();
-
-  // 国家/地区分布(country,GeoIP 未配置时为空)
-  const countries = db
-    .select({ country: downloadSessions.country, count: count() })
-    .from(downloadSessions)
-    .where(sessionWhere)
-    .groupBy(downloadSessions.country)
-    .all();
-
-  // 城市分布(city,GeoIP City 库未配置时为空);长尾维度,取 Top 20。
-  const cities = db
-    .select({ city: downloadSessions.city, count: count() })
-    .from(downloadSessions)
-    .where(whereOf([sessionWhere, isNotNull(downloadSessions.city)]))
-    .groupBy(downloadSessions.city)
-    .orderBy(desc(sql`COUNT(*)`))
-    .limit(20)
-    .all();
-
-  // 运营商/ASN 分布(asn_org,GeoIP ASN 库未配置时为空);长尾维度,取 Top 20。
-  const asnOrgs = db
-    .select({ asn_org: downloadSessions.asn_org, count: count() })
-    .from(downloadSessions)
-    .where(whereOf([sessionWhere, isNotNull(downloadSessions.asn_org)]))
-    .groupBy(downloadSessions.asn_org)
-    .orderBy(desc(sql`COUNT(*)`))
-    .limit(20)
-    .all();
-
-  // 来源页面（保留路径，便于观察教程归因）
-  const referrers = db
-    .select({ referrer: downloadEvents.referrer, count: count() })
-    .from(downloadEvents)
-    .where(eventWhere)
-    .groupBy(downloadEvents.referrer)
-    .all();
-
-  // Top-N 资产（按下载会话聚合，关联资产名）
-  const topAssets = db
-    .select({
-      asset_id: downloadSessions.asset_id,
-      name: releaseAssets.name,
-      count: count(),
-    })
-    .from(downloadSessions)
-    .innerJoin(releaseAssets, eq(downloadSessions.asset_id, releaseAssets.id))
-    .where(sessionWhere)
-    .groupBy(downloadSessions.asset_id, releaseAssets.name)
-    .orderBy(desc(sql`COUNT(*)`))
-    .limit(10)
-    .all();
-
-  // 兑换码销售渠道 ROI（按 redeem_batches.sales_channel 聚合核销率与单码消耗流量）
-  const codeConds: unknown[] = [];
-  if (siteCond != null) codeConds.push(eq(redeemCodes.site_id, siteCond));
-  if (sinceDate) codeConds.push(gte(redeemCodes.created_at, sinceDate));
-  codeConds.push(lt(redeemCodes.created_at, untilDate));
-  const codeUseSite = siteCond === null ? sql`1=1` : sql`t.site_id = ${siteCond}`;
-  const redeemChannelsRaw = db
-    .select({
-      channel: sql<string>`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`,
-      totalCodes: count(redeemCodes.id),
-      redeemedCodes: sql<number>`COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM download_tickets t WHERE t.code_id = ${redeemCodes.id} AND ${codeUseSite} AND t.created_at < ${Math.floor(untilDate.getTime() / 1000)}) THEN 1 ELSE 0 END), 0)`,
-      totalUses: sql<number>`COALESCE(SUM((SELECT COUNT(*) FROM download_tickets t WHERE t.code_id = ${redeemCodes.id} AND ${codeUseSite} AND t.created_at < ${Math.floor(untilDate.getTime() / 1000)})), 0)`,
-    })
-    .from(redeemCodes)
-    .leftJoin(redeemBatches, eq(redeemCodes.batch_id, redeemBatches.id))
-    .where(whereOf(codeConds))
-    .groupBy(sql`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`)
-    .all();
-
-  const channelBytesRows = db
-    .select({
-      channel: sql<string>`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`,
-      bytesSent: sql<number>`COALESCE(SUM(${downloadSessions.bytes_sent}), 0)`,
-    })
-    .from(downloadSessions)
-    .innerJoin(redeemCodes, eq(downloadSessions.code_id, redeemCodes.id))
-    .leftJoin(redeemBatches, eq(redeemCodes.batch_id, redeemBatches.id))
-    .where(whereOf([sessionWhere, ...codeConds]))
-    .groupBy(sql`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`)
-    .all();
-  const channelBytesMap = new Map(
-    channelBytesRows.map((r) => [r.channel, Number(r.bytesSent) || 0]),
-  );
-
-  const redeemChannels = redeemChannelsRaw.map((r) => {
-    const totalCodes = Number(r.totalCodes) || 0;
-    const redeemedCodes = Number(r.redeemedCodes) || 0;
-    const bytesSent = channelBytesMap.get(r.channel) ?? 0;
+  const readSessionSummary = () => {
+    const [row] = db
+      .select({
+        total: sql<number>`COUNT(*)`,
+        uv: sql<number>`COUNT(DISTINCT ${downloadSessions.ip_hash})`,
+        hits: sql<number>`COALESCE(SUM(CASE WHEN ${downloadSessions.cache_mode} = 'HIT' THEN 1 ELSE 0 END), 0)`,
+        resumed: sql<number>`COALESCE(SUM(CASE WHEN ${downloadSessions.range_count} > 0 THEN 1 ELSE 0 END), 0)`,
+        viaCode: sql<number>`COALESCE(SUM(CASE WHEN ${downloadSessions.code_id} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
+        hasCity: sql<number>`COALESCE(SUM(CASE WHEN ${downloadSessions.city} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
+        hasAsn: sql<number>`COALESCE(SUM(CASE WHEN ${downloadSessions.asn_org} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
+      })
+      .from(downloadSessions)
+      .where(sessionWhere)
+      .all();
     return {
-      channel: r.channel,
-      totalCodes,
-      redeemedCodes,
-      totalUses: Number(r.totalUses) || 0,
-      redeemRate: totalCodes > 0 ? redeemedCodes / totalCodes : 0,
-      bytesSent,
-      avgBytesPerRedeemed: redeemedCodes > 0 ? Math.round(bytesSent / redeemedCodes) : 0,
+      total: Number(row?.total) || 0,
+      uv: Number(row?.uv) || 0,
+      hits: Number(row?.hits) || 0,
+      resumed: Number(row?.resumed) || 0,
+      viaCode: Number(row?.viaCode) || 0,
+      hasCity: (Number(row?.hasCity) || 0) > 0,
+      hasAsn: (Number(row?.hasAsn) || 0) > 0,
     };
-  });
+  };
 
-  const conversions = readConversionStats(db, range);
-  // 按站点统计当前存量，不导出邮箱或下载码。
-  const accounts = db.select({
-    total: count(),
-    subscribed: count(members.subscribed_at),
-    bound: sql<number>`COUNT(*) FILTER (WHERE EXISTS (
+  // 将 cache_mode / outcome / user_agent_class 三个低基数维度合并为单次扫描。
+  const readCoreDimensions = (hasSessions: boolean) => {
+    if (!hasSessions) {
+      return {
+        cacheModes: [] as Array<{ cache_mode: string | null; count: number }>,
+        outcomes: [] as Array<{ outcome: string | null; count: number }>,
+        deviceTypes: [] as Array<{ user_agent_class: string | null; count: number }>,
+      };
+    }
+    const grouped = db
+      .select({
+        cache_mode: downloadSessions.cache_mode,
+        outcome: downloadSessions.outcome,
+        user_agent_class: downloadSessions.user_agent_class,
+        count: count(),
+      })
+      .from(downloadSessions)
+      .where(sessionWhere)
+      .groupBy(
+        downloadSessions.cache_mode,
+        downloadSessions.outcome,
+        downloadSessions.user_agent_class,
+      )
+      .all();
+
+    return {
+      cacheModes: aggregateByKey(grouped.map((r) => ({ key: r.cache_mode, count: r.count }))).map(
+        ({ key, count: n }) => ({ cache_mode: key, count: n }),
+      ),
+      outcomes: aggregateByKey(grouped.map((r) => ({ key: r.outcome, count: r.count }))).map(
+        ({ key, count: n }) => ({ outcome: key, count: n }),
+      ),
+      deviceTypes: aggregateByKey(
+        grouped.map((r) => ({ key: r.user_agent_class, count: r.count })),
+      ).map(({ key, count: n }) => ({ user_agent_class: key, count: n })),
+    };
+  };
+
+  // 将每日趋势与国家分布合并为单次扫描。
+  const readTrendAndCountries = (hasSessions: boolean) => {
+    if (!hasSessions) {
+      return {
+        trend: [] as Array<{ date: string; count: number }>,
+        countries: [] as Array<{ country: string | null; count: number }>,
+      };
+    }
+    const dateExpr = sql<string>`DATE(${downloadSessions.created_at}, 'unixepoch', '+8 hours')`;
+    const grouped = db
+      .select({
+        date: dateExpr,
+        country: downloadSessions.country,
+        count: count(),
+      })
+      .from(downloadSessions)
+      .where(sessionWhere)
+      .groupBy(dateExpr, downloadSessions.country)
+      .all();
+
+    const trendMap = new Map<string, number>();
+    const countryMap = new Map<string | null, number>();
+    for (const row of grouped) {
+      trendMap.set(row.date, (trendMap.get(row.date) ?? 0) + row.count);
+      countryMap.set(row.country, (countryMap.get(row.country) ?? 0) + row.count);
+    }
+    const trend = Array.from(trendMap.entries(), ([date, n]) => ({ date, count: n })).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+    const countries = Array.from(countryMap.entries(), ([country, n]) => ({ country, count: n }));
+    return { trend, countries };
+  };
+
+  const readGeoAndAssets = (summary: ReturnType<typeof readSessionSummary>) => {
+    const cities = summary.hasCity
+      ? db
+          .select({ city: downloadSessions.city, count: count() })
+          .from(downloadSessions)
+          .where(whereOf([sessionWhere, isNotNull(downloadSessions.city)]))
+          .groupBy(downloadSessions.city)
+          .orderBy(desc(sql`COUNT(*)`))
+          .limit(20)
+          .all()
+      : [];
+
+    const asnOrgs = summary.hasAsn
+      ? db
+          .select({ asn_org: downloadSessions.asn_org, count: count() })
+          .from(downloadSessions)
+          .where(whereOf([sessionWhere, isNotNull(downloadSessions.asn_org)]))
+          .groupBy(downloadSessions.asn_org)
+          .orderBy(desc(sql`COUNT(*)`))
+          .limit(20)
+          .all()
+      : [];
+
+    const topAssets =
+      summary.total > 0
+        ? db
+            .select({
+              asset_id: downloadSessions.asset_id,
+              name: releaseAssets.name,
+              count: count(),
+            })
+            .from(downloadSessions)
+            .innerJoin(releaseAssets, eq(downloadSessions.asset_id, releaseAssets.id))
+            .where(sessionWhere)
+            .groupBy(downloadSessions.asset_id, releaseAssets.name)
+            .orderBy(desc(sql`COUNT(*)`))
+            .limit(10)
+            .all()
+        : [];
+
+    return { cities, asnOrgs, topAssets };
+  };
+
+  const readAdsAndReferrers = () => {
+    const adByType = db
+      .select({ event_type: adEvents.event_type, count: count() })
+      .from(adEvents)
+      .where(adWhere)
+      .groupBy(adEvents.event_type)
+      .all();
+    const adTotalCount = adByType.reduce((sum, r) => sum + r.count, 0);
+    const adMap = Object.fromEntries(adByType.map((r) => [r.event_type, r.count]));
+
+    const referrers = db
+      .select({ referrer: downloadEvents.referrer, count: count() })
+      .from(downloadEvents)
+      .where(eventWhere)
+      .groupBy(downloadEvents.referrer)
+      .all();
+
+    return { adTotalCount, adMap, referrers };
+  };
+
+  const readRedeemChannels = (hasViaCode: boolean) => {
+    const codeConds: unknown[] = [];
+    if (siteCond != null) codeConds.push(eq(redeemCodes.site_id, siteCond));
+    if (sinceDate) codeConds.push(gte(redeemCodes.created_at, sinceDate));
+    codeConds.push(lt(redeemCodes.created_at, untilDate));
+    const codeUseSite = siteCond === null ? sql`1=1` : sql`t.site_id = ${siteCond}`;
+    const redeemChannelsRaw = db
+      .select({
+        channel: sql<string>`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`,
+        totalCodes: count(redeemCodes.id),
+        redeemedCodes: sql<number>`COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM download_tickets t WHERE t.code_id = ${redeemCodes.id} AND ${codeUseSite} AND t.created_at < ${Math.floor(untilDate.getTime() / 1000)}) THEN 1 ELSE 0 END), 0)`,
+        totalUses: sql<number>`COALESCE(SUM((SELECT COUNT(*) FROM download_tickets t WHERE t.code_id = ${redeemCodes.id} AND ${codeUseSite} AND t.created_at < ${Math.floor(untilDate.getTime() / 1000)})), 0)`,
+      })
+      .from(redeemCodes)
+      .leftJoin(redeemBatches, eq(redeemCodes.batch_id, redeemBatches.id))
+      .where(whereOf(codeConds))
+      .groupBy(sql`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`)
+      .all();
+
+    const channelBytesRows =
+      hasViaCode && redeemChannelsRaw.length > 0
+        ? db
+            .select({
+              channel: sql<string>`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`,
+              bytesSent: sql<number>`COALESCE(SUM(${downloadSessions.bytes_sent}), 0)`,
+            })
+            .from(downloadSessions)
+            .innerJoin(redeemCodes, eq(downloadSessions.code_id, redeemCodes.id))
+            .leftJoin(redeemBatches, eq(redeemCodes.batch_id, redeemBatches.id))
+            .where(whereOf([sessionWhere, ...codeConds]))
+            .groupBy(sql`COALESCE(NULLIF(${redeemBatches.sales_channel}, ''), '未标注渠道')`)
+            .all()
+        : [];
+    const channelBytesMap = new Map(
+      channelBytesRows.map((r) => [r.channel, Number(r.bytesSent) || 0]),
+    );
+
+    return redeemChannelsRaw.map((r) => {
+      const totalCodes = Number(r.totalCodes) || 0;
+      const redeemedCodes = Number(r.redeemedCodes) || 0;
+      const bytesSent = channelBytesMap.get(r.channel) ?? 0;
+      return {
+        channel: r.channel,
+        totalCodes,
+        redeemedCodes,
+        totalUses: Number(r.totalUses) || 0,
+        redeemRate: totalCodes > 0 ? redeemedCodes / totalCodes : 0,
+        bytesSent,
+        avgBytesPerRedeemed: redeemedCodes > 0 ? Math.round(bytesSent / redeemedCodes) : 0,
+      };
+    });
+  };
+
+  const readAccounts = () =>
+    db
+      .select({
+        total: count(),
+        subscribed: count(members.subscribed_at),
+        bound: sql<number>`COUNT(*) FILTER (WHERE EXISTS (
       SELECT 1 FROM redeem_codes c WHERE c.member_id = members.id AND c.site_id = members.site_id
     ))`,
-  }).from(members).where(siteCond == null ? undefined : eq(members.site_id, siteCond)).get()!;
-  return {
+      })
+      .from(members)
+      .where(siteCond == null ? undefined : eq(members.site_id, siteCond))
+      .get()!;
+
+  const assemble = (
+    traffic: ReturnType<typeof readTrafficStats>,
+    summary: ReturnType<typeof readSessionSummary>,
+    dims: ReturnType<typeof readCoreDimensions>,
+    trendAndCountries: ReturnType<typeof readTrendAndCountries>,
+    geoAndAssets: ReturnType<typeof readGeoAndAssets>,
+    adsAndReferrers: ReturnType<typeof readAdsAndReferrers>,
+    redeemChannels: ReturnType<typeof readRedeemChannels>,
+    conversions: ReturnType<typeof readConversionStats>,
+    accounts: ReturnType<typeof readAccounts>,
+  ) => ({
     scope: {
       from: sinceDate?.toISOString() ?? null,
       to: untilDate.toISOString(),
@@ -246,45 +298,115 @@ function readStatsSnapshot(db: Db, range: StatsRange) {
     siteRanking: traffic.siteRanking,
     downloads: {
       ...traffic.downloads,
-      uniqueVisitors: uvRow?.uv ?? 0,
+      uniqueVisitors: summary.uv,
     },
-    outcomes,
-    resume: { total: resumeRow?.total ?? 0, resumed: resumeRow?.resumed ?? 0 },
-    redeem: { total: redeemRow?.total ?? 0, viaCode: redeemRow?.viaCode ?? 0 },
+    outcomes: dims.outcomes,
+    resume: { total: summary.total, resumed: summary.resumed },
+    redeem: { total: summary.total, viaCode: summary.viaCode },
     redeemChannels,
     freeDirect: {
       ...traffic.freeDirect,
       ...conversions.freeDirect,
     },
-    deviceTypes,
-    countries,
-    cities,
-    asnOrgs,
-    referrers,
-    trend,
+    deviceTypes: dims.deviceTypes,
+    countries: trendAndCountries.countries,
+    cities: geoAndAssets.cities,
+    asnOrgs: geoAndAssets.asnOrgs,
+    referrers: adsAndReferrers.referrers,
+    trend: trendAndCountries.trend,
     ads: {
-      total: adTotal?.count ?? 0,
-      // 曝光 = rendered。广告事件只有 rendered / viewable / click 三种写入类型,
-      // 不存在独立的 `view` 事件,故原先取 adMap['view'] 恒为 0。
-      // 语义上「曝光(impression)」即广告被渲染出来,与 Dashboard 的
-      // 「广告展示」(apps/admin/app/api/dashboard/route.ts)取 rendered 口径一致。
-      views: adMap['rendered'] ?? 0,
-      clicks: adMap['click'] ?? 0,
-      viewable: adMap['viewable'] ?? 0,
-      rendered: adMap['rendered'] ?? 0,
+      total: adsAndReferrers.adTotalCount,
+      views: adsAndReferrers.adMap['rendered'] ?? 0,
+      clicks: adsAndReferrers.adMap['click'] ?? 0,
+      viewable: adsAndReferrers.adMap['viewable'] ?? 0,
+      rendered: adsAndReferrers.adMap['rendered'] ?? 0,
     },
     redirects: traffic.redirects,
     redeems: traffic.redeems,
-    redirectChannels: traffic.channels.map(({ channel, count }) => ({ channel, count })),
-    cacheModes,
+    redirectChannels: traffic.channels.map(({ channel, count: n }) => ({ channel, count: n })),
+    cacheModes: dims.cacheModes,
     hitRate: {
-      total: hitRow?.total ?? 0,
-      hits: hitRow?.hits ?? 0,
+      total: summary.total,
+      hits: summary.hits,
     },
-    topAssets,
+    topAssets: geoAndAssets.topAssets,
+  });
+
+  return {
+    readTraffic: () => readTrafficStats(db, range),
+    readSessionSummary,
+    readCoreDimensions,
+    readTrendAndCountries,
+    readGeoAndAssets,
+    readAdsAndReferrers,
+    readRedeemChannels,
+    readConversions: () => readConversionStats(db, range),
+    readAccounts,
+    assemble,
   };
+}
+
+/**
+ * 同步快照版本（供测试与需要严格一致性快照的调用方使用）。
+ */
+function readStatsSnapshot(db: Db, range: StatsRange) {
+  const q = buildStatsQueries(db, range);
+  const traffic = q.readTraffic();
+  const summary = q.readSessionSummary();
+  const dims = q.readCoreDimensions(summary.total > 0);
+  const trendAndCountries = q.readTrendAndCountries(summary.total > 0);
+  const geoAndAssets = q.readGeoAndAssets(summary);
+  const adsAndReferrers = q.readAdsAndReferrers();
+  const redeemChannels = q.readRedeemChannels(summary.viaCode > 0);
+  const conversions = q.readConversions();
+  const accounts = q.readAccounts();
+  return q.assemble(
+    traffic,
+    summary,
+    dims,
+    trendAndCountries,
+    geoAndAssets,
+    adsAndReferrers,
+    redeemChannels,
+    conversions,
+    accounts,
+  );
 }
 
 export function readStats(db: Db, range: StatsRange) {
   return db.transaction((tx) => readStatsSnapshot(tx, range));
+}
+
+/**
+ * 分片让出事件循环的异步统计读取（供 GET /api/stats 使用）：
+ * 避免大数据量下长同步事务持续独占主线程，阻塞并发的普通列表接口。
+ */
+export async function readStatsAsync(db: Db, range: StatsRange) {
+  const q = buildStatsQueries(db, range);
+  const traffic = q.readTraffic();
+  await yieldEventLoop();
+  const summary = q.readSessionSummary();
+  await yieldEventLoop();
+  const dims = q.readCoreDimensions(summary.total > 0);
+  await yieldEventLoop();
+  const trendAndCountries = q.readTrendAndCountries(summary.total > 0);
+  await yieldEventLoop();
+  const geoAndAssets = q.readGeoAndAssets(summary);
+  await yieldEventLoop();
+  const adsAndReferrers = q.readAdsAndReferrers();
+  const redeemChannels = q.readRedeemChannels(summary.viaCode > 0);
+  await yieldEventLoop();
+  const conversions = q.readConversions();
+  const accounts = q.readAccounts();
+  return q.assemble(
+    traffic,
+    summary,
+    dims,
+    trendAndCountries,
+    geoAndAssets,
+    adsAndReferrers,
+    redeemChannels,
+    conversions,
+    accounts,
+  );
 }

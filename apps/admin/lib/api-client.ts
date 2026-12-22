@@ -198,14 +198,20 @@ export interface ApiListState<T> {
 
 /**
  * 通用异步加载 hook:封装 loading/error/reload。
- * deps 变化时自动重新加载。
+ * deps 变化时自动重新加载；传入 initialData 时首屏直接使用服务端数据并跳过首次重复请求。
  */
-export function useApi<T>(fetcher: () => Promise<T>, deps: unknown[] = []): ApiListState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+export function useApi<T>(
+  fetcher: () => Promise<T>,
+  deps: unknown[] = [],
+  options?: { initialData?: T | null },
+): ApiListState<T> {
+  const hasInitial = options?.initialData !== undefined && options.initialData !== null;
+  const [data, setData] = useState<T | null>(hasInitial ? options!.initialData! : null);
+  const [loading, setLoading] = useState(!hasInitial);
   const [error, setError] = useState<string | null>(null);
   const fetcherRef = useRef(fetcher);
   const latestRequest = useRef(0);
+  const skipInitialRef = useRef(hasInitial);
   fetcherRef.current = fetcher;
 
   const reload = useCallback(async () => {
@@ -224,6 +230,10 @@ export function useApi<T>(fetcher: () => Promise<T>, deps: unknown[] = []): ApiL
   }, []);
 
   useEffect(() => {
+    if (skipInitialRef.current) {
+      skipInitialRef.current = false;
+      return;
+    }
     void reload();
   }, deps);
 

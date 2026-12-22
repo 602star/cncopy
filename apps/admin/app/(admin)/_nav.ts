@@ -28,6 +28,8 @@ export interface NavItem {
   href: string;
   label: string;
   icon: NavIcon;
+  /** 是否允许 Next.js 视口自动预加载，仅对高频主入口开启以减少首屏预取请求数。 */
+  prefetch?: boolean;
 }
 
 export interface NavGroup {
@@ -38,15 +40,15 @@ export interface NavGroup {
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: '总览',
-    items: [{ href: '/', label: '仪表盘', icon: DashboardIcon }],
+    items: [{ href: '/', label: '仪表盘', icon: DashboardIcon, prefetch: true }],
   },
   {
     title: '运营',
     items: [
-      { href: '/projects', label: '项目', icon: PackageIcon },
-      { href: '/sites', label: '站点', icon: GlobeIcon },
+      { href: '/projects', label: '项目', icon: PackageIcon, prefetch: true },
+      { href: '/sites', label: '站点', icon: GlobeIcon, prefetch: true },
       { href: '/content', label: '内容', icon: FileTextIcon },
-      { href: '/hosts', label: '域名', icon: LinkIcon },
+      { href: '/hosts', label: '域名', icon: LinkIcon, prefetch: true },
       { href: '/releases', label: '发布', icon: RocketIcon },
       { href: '/sync', label: '同步', icon: RefreshIcon },
       { href: '/seo', label: 'SEO 推送', icon: SearchIcon },

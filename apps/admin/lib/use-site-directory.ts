@@ -44,9 +44,13 @@ export function siteOptions(sites: SiteSummary[], projects: ProjectSummary[]): R
   });
 }
 
-export function useSiteDirectory() {
-  const api = useApi<{ sites: SiteSummary[]; projects: ProjectSummary[] }>(() =>
-    apiGet('/api/sites?include=projects&view=options'),
+export function useSiteDirectory(
+  initialData?: { sites: SiteSummary[]; projects: ProjectSummary[] } | null,
+) {
+  const api = useApi<{ sites: SiteSummary[]; projects: ProjectSummary[] }>(
+    () => apiGet('/api/sites?include=projects&view=options'),
+    [],
+    { initialData },
   );
   const options = useMemo(
     () => siteOptions(api.data?.sites ?? [], api.data?.projects ?? []),

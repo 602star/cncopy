@@ -12,7 +12,12 @@ function isActive(pathname: string, href: string): boolean {
 
 export function MobileNav() {
   const [open, setOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const pathname = usePathname();
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -51,12 +56,15 @@ export function MobileNav() {
         >
           <nav aria-label="移动端导航" className="mx-auto flex max-w-6xl flex-col p-4">
             {NAV_ITEMS.map((item, i) => {
-              const active = isActive(pathname, item.href);
+              const active = pendingHref ? pendingHref === item.href : isActive(pathname, item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setOpen(false)}
+                  onClick={() => {
+                    if (!isActive(pathname, item.href)) setPendingHref(item.href);
+                    setOpen(false);
+                  }}
                   aria-current={active ? 'page' : undefined}
                   className={`flex items-center gap-3 border-b border-[var(--color-border)] px-3 py-3 text-sm no-underline transition-colors last:border-b-0 ${
                     active

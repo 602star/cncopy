@@ -58,13 +58,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      {/* Mobile sidebar */}
+      {/* Mobile sidebar（仅展开时挂载，避免桌面端重复渲染侧栏链接触发多余预取） */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-64 transform flex-col border-r border-[var(--color-border)] bg-[var(--color-card-background)] transition-transform duration-200 lg:hidden ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <AdminSidebar collapsed={false} onNavigate={() => setMobileOpen(false)} />
+        {mobileOpen && <AdminSidebar collapsed={false} onNavigate={() => setMobileOpen(false)} />}
       </aside>
 
       {/* Desktop sidebar */}
