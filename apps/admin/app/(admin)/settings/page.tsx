@@ -363,7 +363,7 @@ export default function SettingsPage() {
         <p className="mt-2 text-xs text-[var(--color-muted-foreground)]">
           新部署默认关闭，允许任意域名或 IP 访问后台。开启后仅放行上述白名单、本机地址（localhost / 127.0.0.1）及环境变量 ADMIN_HOST，其余 Host 一律返回 404。
         </p>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <div id="demo-site" className="mt-4 grid scroll-mt-24 gap-4 sm:grid-cols-3">
           <Select
             label="Web 示范测试站"
             options={BOOL_OPTIONS}

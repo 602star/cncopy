@@ -1,5 +1,5 @@
-import { eq } from '@cncopy/db';
-import { projects, sites } from '@cncopy/db';
+import { eq, projects, sites } from '@cncopy/db';
+import { getActiveDemoSite } from '@/lib/demo-site';
 import { writeAudit } from '@/lib/audit';
 import { siteCreateSchema } from '@/lib/validation';
 import { created, defineApi, notFound, ok } from '@/lib/api';
@@ -32,7 +32,7 @@ export const GET = defineApi({
         : await base.where(eq(sites.project_id, projectId)).orderBy(sites.id);
     if (url.searchParams.get('include') === 'projects') {
       const summaries = await db.select(projectColumns).from(projects).orderBy(projects.id);
-      return ok({ sites: list, projects: summaries });
+      return ok({ sites: list, projects: summaries, demoSite: getActiveDemoSite() });
     }
     return ok({ sites: list });
   },

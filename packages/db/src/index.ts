@@ -3,6 +3,7 @@ export * from './client';
 export * from './migrate';
 export * from './schema';
 export * from './settings';
+export * from './demo-site';
 export * from './logs';
 export * from './log-sink';
 export * from './login-logs';

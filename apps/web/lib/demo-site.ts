@@ -1,7 +1,5 @@
 import {
-  DEFAULT_SETTINGS,
-  SETTINGS_KEYS,
-  type createPool,
+  DEMO_SITE_NAME,
   type releaseAssets,
   type releases,
 } from '@cncopy/db';
@@ -28,6 +26,8 @@ import type { ResolvedSite } from '@cncopy/site-config';
  * 一旦后台上线任意正式站点，未知域名立即恢复严格 404 隔离，不影响多租户安全边界。
  */
 
+export { shouldServeDemoSite } from '@cncopy/db';
+
 export const DEMO_SITE_ID = 0;
 export const DEMO_PROJECT_ID = 0;
 export const DEMO_SITE_SLUG = 'cncopy-demo';
@@ -40,30 +40,6 @@ export function isDemoProjectId(projectId: number): boolean {
   return projectId === DEMO_PROJECT_ID;
 }
 
-/**
- * 判断当前是否应对未匹配 Host 回退展示内置示范测试站：
- * 仅当 `web.demo_site_enabled` 为开启且库内尚无 ACTIVE 正式站点时返回 true。
- */
-export function shouldServeDemoSite(pool: ReturnType<typeof createPool>): boolean {
-  try {
-    const settingRow = pool
-      .prepare<string[], { value: string }>('SELECT value FROM settings WHERE key = ? LIMIT 1')
-      .get(SETTINGS_KEYS.WEB_DEMO_SITE_ENABLED);
-    const raw = (settingRow?.value ?? DEFAULT_SETTINGS[SETTINGS_KEYS.WEB_DEMO_SITE_ENABLED])
-      .trim()
-      .toLowerCase();
-    const enabled = raw === 'true' || raw === '1' || raw === 'yes' || raw === 'on';
-    if (!enabled) return false;
-
-    const activeSite = pool
-      .prepare<[], { ok: number }>("SELECT 1 AS ok FROM sites WHERE status = 'ACTIVE' LIMIT 1")
-      .get();
-    return !activeSite;
-  } catch {
-    return false;
-  }
-}
-
 export function buildDemoSite(rawHost?: string | null): ResolvedSite {
   const domain = normalizeHostname(rawHost) || 'demo.local';
   return {
@@ -74,7 +50,7 @@ export function buildDemoSite(rawHost?: string | null): ResolvedSite {
     projectName: 'CnCopy Demo',
     domain,
     downloadDomain: null,
-    nameZh: 'CnCopy 示范中文站',
+    nameZh: DEMO_SITE_NAME,
     brandName: 'CnCopy Demo',
     locale: 'zh-CN',
     logoUrl: null,
@@ -98,7 +74,7 @@ export function buildDemoSite(rawHost?: string | null): ResolvedSite {
 
 export const DEMO_SITE_CONTENT: SiteContent = {
   home: {
-    heroTitle: 'CnCopy 示范中文站',
+    heroTitle: DEMO_SITE_NAME,
     heroSubtitle: '安全、稳定的多平台软件分发与版本更新示范页。部署完成即可直接预览前台效果。',
     heroImage: '',
     features: [

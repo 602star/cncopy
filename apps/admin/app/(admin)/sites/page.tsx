@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Badge, Button, ConfirmDialog, EmptyState, Input, Modal, Pagination, Table, showToast, type Column } from '@cncopy/ui';
 import { apiGet, apiPatch, apiPost, useApi, messageForError } from '@/lib/api-client';
 import { ProjectLabels, useProjectTable } from '../_components/ProjectClassification';
+import { DemoSiteCard } from '../_components/DemoSiteCard';
 import { SearchInput } from '../_components/SearchInput';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
@@ -19,7 +20,7 @@ import { EditSiteModal } from './_components/EditSiteModal';
 import type { EditForm, HealthCheckResponse, ProjectOption, SeoForm, Site } from './_components/types';
 
 export default function SitesPage() {
-  const { data, loading, error: loadError, reload } = useApi<{ sites: Site[]; projects: ProjectOption[] }>(
+  const { data, loading, error: loadError, reload } = useApi<{ sites: Site[]; projects: ProjectOption[]; demoSite: { name: string } | null }>(
     () => apiGet('/api/sites?include=projects', { toast: false }),
     [],
   );
@@ -380,12 +381,15 @@ export default function SitesPage() {
         }
       />
 
+      {!loading && !loadError && data?.demoSite && (
+        <div className="mb-4"><DemoSiteCard name={data.demoSite.name} /></div>
+      )}
       {loading ? (
         <Table columns={columns} data={[]} loading />
       ) : loadError ? (
         <ErrorState message={loadError} onRetry={() => void reload()} />
       ) : sites.length === 0 ? (
-        <EmptyState icon={<GlobeIcon className="h-5 w-5" />} title="暂无站点" description="创建第一个站点开始使用" />
+        <EmptyState icon={<GlobeIcon className="h-5 w-5" />} title="暂无正式站点" description="点击「新建站点」创建第一个正式站点" />
       ) : (
         <>
           {table.filters}

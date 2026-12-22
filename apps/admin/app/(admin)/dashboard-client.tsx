@@ -1,4 +1,5 @@
 'use client';
+import { DemoSiteCard } from './_components/DemoSiteCard';
 import { useDeployment } from '@/components/DeploymentContext';
 import { siteOrigin } from '@/lib/deployment';
 import {Work} from './fleet/Work';
@@ -60,6 +61,7 @@ interface ServiceUsage {
 }
 
 interface DashboardData {
+  demoSite: { name: string } | null;
   overview: { projects: number; sites: number; releases: number; disabled_sites: number };
   site_health: SiteHealth[];
   todos: { feedback: { id: number; domain: string; target: string; reason: string; reports: number; updated_at: string }[]; pending_pan: number; outdated_pan: number; sync_errors: SyncError[]; disabled_sites: number };
@@ -249,6 +251,7 @@ export function DashboardClient() {
         </button>
       </div>
 
+      {data.demoSite && <DemoSiteCard name={data.demoSite.name} />}
       <Work compact/>
       <div><SectionTitle>概览</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -448,7 +451,7 @@ export function DashboardClient() {
       )}
 
       <div><SectionTitle>站点健康 <span className="ml-2 font-data text-sm font-normal text-[var(--color-muted-foreground)]">({activeSites} 活跃)</span></SectionTitle>
-        <Table columns={siteColumns} data={site_health} rowKey={(s) => String(s.id)} emptyText="暂无站点" />
+        <Table columns={siteColumns} data={site_health} rowKey={(s) => String(s.id)} emptyText="暂无正式站点" />
       </div>
 
       {nodes.length > 0 && (
