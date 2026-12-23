@@ -50,7 +50,8 @@ boot() {
   '
 }
 boot
-test -f data/database/analytics.db && test -f data/secrets/release_read_token || exit 1
+# storage-init 以 root + umask 077 创建 ./data（0700），非 root 宿主机（如 GitHub runner）无权直接 stat，改在 admin 容器内校验。
+"${compose[@]}" exec -T admin sh -ec 'test -f /data/analytics.db && test -f /run/secrets/release_read_token'
 bash "$root/deploy/scripts/check-mounts.sh" "${compose[@]}"
 "${compose[@]}" exec -T admin node -e '
   const fs = require("node:fs");
