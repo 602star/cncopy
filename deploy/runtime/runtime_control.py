@@ -22,9 +22,25 @@ ROOT = Path(os.environ.get("APP_RUNTIME_DIR", "/app/runtime"))
 STATE = ROOT / "update-state.json"
 DB = Path(os.environ.get("DATABASE_URL", "file:/data/cncopy.db").removeprefix("file:"))
 BACKUPS = DB.parent / "backups"
-SERVICES = {"admin": "http://127.0.0.1:3457/api/health", "web": "http://web:3456/api/health"}
+def _service_urls(env_key, *defaults):
+    override = os.environ.get(env_key, "").strip()
+    return (override,) if override else defaults
+
+
+SERVICES = {
+    "admin": _service_urls("UPDATE_ADMIN_HEALTH_URL", "http://127.0.0.1:3457/api/health"),
+    "web": _service_urls(
+        "UPDATE_WEB_HEALTH_URL",
+        "http://web:3456/api/health",
+        "http://cncopy-web:3456/api/health",
+    ),
+}
 if os.environ.get("UPDATE_REQUIRE_GATEWAY", "1") != "0":
-    SERVICES["gateway"] = "http://gateway:3458/readyz"
+    SERVICES["gateway"] = _service_urls(
+        "UPDATE_GATEWAY_HEALTH_URL",
+        "http://gateway:3458/readyz",
+        "http://cncopy-gateway:3458/readyz",
+    )
 
 
 def now():
@@ -243,19 +259,28 @@ def prepare():
 
 def probe(service, url, identity):
     receipt = DB.parent / (".cncopy-boot-" + service)
+    urls = (url,) if isinstance(url, str) else tuple(url)
     try:
         if receipt.read_text().strip() != identity:
             return "版本或启动代次不匹配"
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(url, timeout=3) as response:
-            data = json.load(response)
-            if response.url != url or response.status != 200 or data.get("status") != "ok":
-                return "健康检查未通过"
-            if service != "gateway" and data.get("db") != "up":
-                return "数据库不可用"
-        if receipt.read_text().strip() != identity:
-            return "服务已切换"
-        return "ok"
+        last_result = "服务未就绪"
+        for target in urls:
+            try:
+                with opener.open(target, timeout=3) as response:
+                    data = json.load(response)
+                    if response.url != target or response.status != 200 or data.get("status") != "ok":
+                        last_result = "健康检查未通过"
+                        continue
+                    if service != "gateway" and data.get("db") != "up":
+                        last_result = "数据库不可用"
+                        continue
+                if receipt.read_text().strip() != identity:
+                    return "服务已切换"
+                return "ok"
+            except (OSError, ValueError, AttributeError):
+                last_result = "服务未就绪"
+        return last_result
     except (OSError, ValueError, AttributeError):
         return "服务未就绪"
 
