@@ -85,21 +85,31 @@ interface CurrentProcessStats {
 }
 
 interface JobHeartbeat {
-  name: string;
-  lastRunAt: string | null;
-  lastOkAt: string | null;
-  lastError: string | null;
-  consecutiveFailures: number;
-  lastDurationMs: number | null;
+  job_key: string;
+  raw_status: string;
+  display_status: 'timeout' | 'failed' | 'stale' | 'running' | 'healthy' | 'unknown';
+  stale: boolean;
+  last_started_at: string | null;
+  last_finished_at: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  failure_streak: number;
+  expected_interval_sec: number;
+  max_runtime_sec: number;
+  last_duration_ms: number | null;
+  last_error: string | null;
+  updated_at: string;
 }
 
 interface LogSinkStats {
-  queued: number;
+  queueDepth: number;
   capacity: number;
-  written: number;
-  dropped: number;
-  retried: number;
-  flushing: boolean;
+  enqueuedTotal: number;
+  writtenTotal: number;
+  droppedTotal: number;
+  writeFailuresTotal: number;
+  lastFlushAt: string | null;
+  lastError: string | null;
 }
 
 interface ObsSnapshot {
@@ -209,9 +219,22 @@ function bytesToMiB(n: number | null | undefined): number | null {
   return n / (1024 * 1024);
 }
 
-function formatNumber(n: number): string {
+function formatNumber(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '0';
   return n.toLocaleString('zh-CN');
 }
+
+const HEARTBEAT_STATUS: Record<
+  JobHeartbeat['display_status'],
+  { label: string; variant: 'success' | 'warning' | 'danger' | 'default' }
+> = {
+  healthy: { label: '正常', variant: 'success' },
+  running: { label: '运行中', variant: 'default' },
+  stale: { label: '超期', variant: 'warning' },
+  failed: { label: '失败', variant: 'danger' },
+  timeout: { label: '超时', variant: 'danger' },
+  unknown: { label: '未知', variant: 'default' },
+};
 
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -803,8 +826,6 @@ export default function ObservabilityPage() {
       {/* Tab 2: SQLite 数据库 */}
       {data && tab === 'sqlite' && (
         <div className="space-y-5">
-          <SqlitePanel report={data.sqlite} analytics={data.analytics} formatBytes={formatBytes} />
-
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <p className="text-xs text-[var(--color-muted-foreground)]">累计 SQLite 查询</p>
@@ -824,69 +845,57 @@ export default function ObservabilityPage() {
               <p className="text-xs text-[var(--color-muted-foreground)]">写锁竞争 / 超时</p>
               <p className="mt-1 font-data text-2xl font-bold">{formatNumber(totalLocks)}</p>
               <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
-                SQLITE_BUSY / LOCKED
+                主库超时 {data.sqlite?.busy ?? 0} · 统计库超时 {data.analytics?.busy ?? 0}
               </p>
             </Card>
             <Card>
-              <p className="text-xs text-[var(--color-muted-foreground)]">数据文件数</p>
-              <p className="mt-1 font-data text-2xl font-bold">{data.dbSizeBytes.length}</p>
+              <p className="text-xs text-[var(--color-muted-foreground)]">磁盘总占用</p>
+              <p className="mt-1 font-data text-2xl font-bold">
+                {formatBytes(
+                  (data.sqlite?.size ?? 0) +
+                    (data.sqlite?.wal ?? 0) +
+                    (data.analytics?.size ?? 0) +
+                    (data.analytics?.wal ?? 0),
+                )}
+              </p>
               <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
-                总计 {formatBytes(data.dbSizeBytes.reduce((s, f) => s + f.bytes, 0))}
+                主库 + 统计库（含 WAL）
               </p>
             </Card>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <h2 className="mb-3 text-base font-semibold">核心表行数</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted-foreground)]">
-                      <th className="pb-2">表名</th>
-                      <th className="pb-2 text-right">行数</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {data.tableRows.map((row) => (
-                      <tr key={row.table}>
-                        <td className="py-2">
-                          <span className="font-medium">{TABLE_LABEL[row.table] ?? row.table}</span>
-                          <span className="ml-2 font-data text-xs text-[var(--color-muted-foreground)]">
-                            {row.table}
-                          </span>
-                        </td>
-                        <td className="py-2 text-right font-data">{formatNumber(row.rows)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <SqlitePanel
+            report={data.sqlite}
+            analytics={data.analytics}
+            formatBytes={formatBytes}
+            tableRows={data.tableRows}
+            tableLabels={TABLE_LABEL}
+          />
+
+          <Card>
+            <h2 className="mb-3 text-base font-semibold">SQL 操作分布与进程文件视图</h2>
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {data.sqliteQueries.map((q) => (
+                  <div
+                    key={q.op}
+                    className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1.5 text-xs"
+                  >
+                    <span className="text-[var(--color-muted-foreground)]">
+                      {OP_LABEL[q.op] ?? q.op}
+                    </span>
+                    <span className="ml-2 font-data font-semibold">{formatNumber(q.total)}</span>
+                  </div>
+                ))}
               </div>
-            </Card>
 
-            <Card>
-              <h2 className="mb-3 text-base font-semibold">SQL 操作分布与文件体积</h2>
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  {data.sqliteQueries.map((q) => (
-                    <div
-                      key={q.op}
-                      className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1.5 text-xs"
-                    >
-                      <span className="text-[var(--color-muted-foreground)]">
-                        {OP_LABEL[q.op] ?? q.op}
-                      </span>
-                      <span className="ml-2 font-data font-semibold">{formatNumber(q.total)}</span>
-                    </div>
-                  ))}
-                </div>
-
+              {data.dbSizeBytes.length > 0 && (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted-foreground)]">
-                        <th className="pb-2">服务</th>
-                        <th className="pb-2">文件</th>
+                        <th className="pb-2">观测进程</th>
+                        <th className="pb-2">文件类型</th>
                         <th className="pb-2 text-right">体积</th>
                       </tr>
                     </thead>
@@ -901,9 +910,9 @@ export default function ObservabilityPage() {
                     </tbody>
                   </table>
                 </div>
-              </div>
-            </Card>
-          </div>
+              )}
+            </div>
+          </Card>
         </div>
       )}
 
@@ -1028,28 +1037,32 @@ export default function ObservabilityPage() {
                 <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-3">
                   <dt className="text-xs text-[var(--color-muted-foreground)]">当前排队 / 容量</dt>
                   <dd className="mt-1 font-data text-lg font-semibold">
-                    {data.logSink.queued} / {data.logSink.capacity}
+                    {formatNumber(data.logSink?.queueDepth)} / {formatNumber(data.logSink?.capacity)}
                   </dd>
                 </div>
                 <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-3">
-                  <dt className="text-xs text-[var(--color-muted-foreground)]">累计写入</dt>
+                  <dt className="text-xs text-[var(--color-muted-foreground)]">累计入队 / 写入</dt>
                   <dd className="mt-1 font-data text-lg font-semibold">
-                    {formatNumber(data.logSink.written)}
+                    {formatNumber(data.logSink?.enqueuedTotal)} / {formatNumber(data.logSink?.writtenTotal)}
                   </dd>
                 </div>
                 <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] p-3">
-                  <dt className="text-xs text-[var(--color-muted-foreground)]">丢弃 / 重试</dt>
+                  <dt className="text-xs text-[var(--color-muted-foreground)]">丢弃 / 写失败</dt>
                   <dd className="mt-1 font-data text-lg font-semibold">
-                    {data.logSink.dropped} / {data.logSink.retried}
+                    {formatNumber(data.logSink?.droppedTotal)} / {formatNumber(data.logSink?.writeFailuresTotal)}
                   </dd>
                 </div>
               </dl>
+              <p className="mt-3 font-data text-xs text-[var(--color-muted-foreground)]">
+                最近落盘：{formatDateTime(data.logSink?.lastFlushAt)}
+                {data.logSink?.lastError ? ` · 最近错误：${data.logSink.lastError}` : ''}
+              </p>
             </Card>
           </div>
 
           <Card>
             <h2 className="mb-3 text-base font-semibold">后台任务心跳</h2>
-            {data.heartbeats.length === 0 ? (
+            {(data.heartbeats ?? []).length === 0 ? (
               <p className="text-sm text-[var(--color-muted-foreground)]">暂无任务心跳记录。</p>
             ) : (
               <div className="overflow-x-auto">
@@ -1057,30 +1070,41 @@ export default function ObservabilityPage() {
                   <thead>
                     <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted-foreground)]">
                       <th className="pb-2">任务名</th>
-                      <th className="pb-2">最近执行</th>
+                      <th className="pb-2">状态</th>
+                      <th className="pb-2">最近完成 / 启动</th>
                       <th className="pb-2">耗时</th>
                       <th className="pb-2">连续失败</th>
                       <th className="pb-2">最近错误</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--color-border)]">
-                    {data.heartbeats.map((h) => (
-                      <tr key={h.name}>
-                        <td className="py-2 font-data text-xs font-medium">{h.name}</td>
-                        <td className="py-2 font-data text-xs">{formatDateTime(h.lastRunAt)}</td>
-                        <td className="py-2 font-data text-xs">
-                          {h.lastDurationMs !== null ? `${h.lastDurationMs} ms` : '—'}
-                        </td>
-                        <td className="py-2">
-                          <Badge variant={h.consecutiveFailures > 0 ? 'danger' : 'success'}>
-                            {h.consecutiveFailures}
-                          </Badge>
-                        </td>
-                        <td className="py-2 text-xs text-[var(--color-danger)]">
-                          {h.lastError ?? '—'}
-                        </td>
-                      </tr>
-                    ))}
+                    {data.heartbeats.map((h) => {
+                      const statusMeta = HEARTBEAT_STATUS[h.display_status] ?? HEARTBEAT_STATUS.unknown;
+                      return (
+                        <tr key={h.job_key}>
+                          <td className="py-2 font-data text-xs font-medium">{h.job_key}</td>
+                          <td className="py-2">
+                            <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                          </td>
+                          <td className="py-2 font-data text-xs">
+                            {formatDateTime(h.last_finished_at ?? h.last_started_at)}
+                          </td>
+                          <td className="py-2 font-data text-xs">
+                            {h.last_duration_ms !== null && h.last_duration_ms !== undefined
+                              ? `${h.last_duration_ms} ms`
+                              : '—'}
+                          </td>
+                          <td className="py-2">
+                            <Badge variant={(h.failure_streak ?? 0) > 0 ? 'danger' : 'success'}>
+                              {h.failure_streak ?? 0}
+                            </Badge>
+                          </td>
+                          <td className="py-2 text-xs text-[var(--color-danger)]">
+                            {h.last_error ?? '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
