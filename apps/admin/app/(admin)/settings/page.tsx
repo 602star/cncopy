@@ -180,6 +180,39 @@ export default function SettingsPage() {
     }
   }, []);
 
+type SettingsTab = 'general' | 'security' | 'alerts' | 'distribution' | 'monitoring';
+
+const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
+  { key: 'general', label: '常规与备份' },
+  { key: 'security', label: '安全与会话' },
+  { key: 'alerts', label: '告警与通知' },
+  { key: 'distribution', label: '免费直链' },
+  { key: 'monitoring', label: '监控与集成' },
+];
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const hash = window.location.hash;
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (
+        tabParam === 'general' ||
+        tabParam === 'security' ||
+        tabParam === 'alerts' ||
+        tabParam === 'distribution' ||
+        tabParam === 'monitoring'
+      ) {
+        setActiveTab(tabParam);
+      } else if (hash === '#observability-settings' || hash === '#integrations-settings') {
+        setActiveTab('monitoring');
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('hashchange', syncFromUrl);
+    return () => window.removeEventListener('hashchange', syncFromUrl);
+  }, []);
+
   useEffect(() => {
     void load();
     void loadSessions();
@@ -296,8 +329,36 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="系统设置" description="登录安全 / 告警 / 备份 / 同步与会话管理" />
+      <PageHeader
+        title="系统设置"
+        description="按功能分组管理系统参数、登录安全、告警通知、备份同步与集成配置"
+        actions={
+          <Button onClick={saveSettings} loading={saving}>
+            保存设置
+          </Button>
+        }
+      />
 
+      <div className="flex flex-wrap items-center gap-2">
+        {SETTINGS_TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setActiveTab(t.key)}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === t.key
+                ? 'bg-[var(--color-accent)] text-[var(--color-accent-foreground)] shadow-sm'
+                : 'border border-[var(--color-border)] bg-[var(--color-card-background)] text-[var(--color-foreground)] hover:bg-[var(--color-border)]/60'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 安全与会话：修改密码 + 登录安全 */}
+      {activeTab === 'security' && (
+      <>
       {/* 修改密码 */}
       <Card>
         <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">修改密码</h2>
@@ -389,8 +450,11 @@ export default function SettingsPage() {
           开启时，若尚未上线任何正式站点，访问 Web 端将展示内置示范网站用于测试；上线任意正式站点后自动切换为严格域名匹配。
         </p>
       </Card>
+      </>
+      )}
 
       {/* 告警通知 */}
+      {activeTab === 'alerts' && (
       <Card>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-[var(--color-foreground)]">告警通知</h2>
@@ -579,7 +643,11 @@ export default function SettingsPage() {
           </div>
         )}
       </Card>
+      )}
 
+      {/* 常规与备份 */}
+      {activeTab === 'general' && (
+      <>
       {/* 备份 */}
       <Card>
         <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">备份</h2>
@@ -659,8 +727,11 @@ export default function SettingsPage() {
           />
         </div>
       </Card>
+      </>
+      )}
 
       {/* 访客免费高速直链 */}
+      {activeTab === 'distribution' && (
       <Card>
         <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">访客免费高速直链</h2>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -734,7 +805,11 @@ export default function SettingsPage() {
           开启 Turnstile 后需同时填写 Site Key 与 Secret Key，用于拦截自动化脚本刷票。
         </p>
       </Card>
+      )}
 
+      {/* 监控与集成 */}
+      {activeTab === 'monitoring' && (
+      <>
       {/* 可观测性 */}
       <div id="observability-settings">
       <Card>
@@ -906,6 +981,8 @@ export default function SettingsPage() {
           </p>
         </Card>
       </div>
+      </>
+      )}
 
       <div>
         <Button onClick={saveSettings} loading={saving}>
@@ -914,6 +991,7 @@ export default function SettingsPage() {
       </div>
 
       {/* 会话管理 */}
+      {activeTab === 'security' && (
       <Card>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-[var(--color-foreground)]">在线会话</h2>
@@ -980,6 +1058,7 @@ export default function SettingsPage() {
           </div>
         )}
       </Card>
+      )}
     </div>
   );
 }

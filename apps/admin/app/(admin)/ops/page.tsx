@@ -182,8 +182,8 @@ export default function OpsPage() {
   return (
     <div className="animate-fade-in">
       <PageHeader
-        title="运维"
-        description="数据库快照与完整备份"
+        title="备份与运维"
+        description="数据库快照、完整备份、快照导入恢复与统计事件队列维护"
         actions={<Button onClick={() => void load()}>刷新</Button>}
       />
 
