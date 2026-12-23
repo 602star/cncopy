@@ -2,9 +2,10 @@
 import { useDeployment } from '@/components/DeploymentContext';
 import { siteOrigin } from '@/lib/deployment';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Button, Card, Table, Pagination, showToast, type Column } from '@cncopy/ui';
-import { apiGet, apiPost, useApi } from '@/lib/api-client';
+import { apiGet, apiPost, apiPut, useApi } from '@/lib/api-client';
 import { PageHeader } from '../_components/PageHeader';
 import { ErrorState } from '../_components/ErrorState';
 
@@ -31,8 +32,15 @@ interface SeoLogRow {
 
 interface SeoSubmitOverview {
   indexNowConfigured: boolean;
+  indexNowKey?: string | null;
   sites: SeoSiteRow[];
   logs: SeoLogRow[];
+}
+
+function randomHexKey(bytes = 16): string {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export default function SeoPanelPage() {
@@ -42,6 +50,21 @@ export default function SeoPanelPage() {
     [],
   );
   const [pushingId, setPushingId] = useState<number | 'all' | null>(null);
+  const [generatingKey, setGeneratingKey] = useState(false);
+
+  async function generateAndSaveKey() {
+    setGeneratingKey(true);
+    try {
+      const key = randomHexKey(16);
+      await apiPut('/api/settings', { settings: { 'seo.indexnow_key': key } });
+      showToast('已生成并启用 IndexNow Key，前台将自动响应校验文件', 'success');
+      await reload();
+    } catch {
+      // 错误 toast 已由 api-client 统一处理
+    } finally {
+      setGeneratingKey(false);
+    }
+  }
 
   const table = useProjectTable<SeoSiteRow>({
     data: data?.sites ?? [], pageSize: 15, searchText: (s) => `${s.name_zh ?? ''} ${s.domain}`,
@@ -159,13 +182,29 @@ export default function SeoPanelPage() {
                 <p className="font-medium text-[var(--color-foreground)]">IndexNow 推送通道</p>
                 <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">
                   {data?.indexNowConfigured
-                    ? '已配置 INDEXNOW_KEY：GitHub Release 同步更新时自动推送，也可在此手动全站/单站补推。'
-                    : '未配置环境变量 INDEXNOW_KEY。请在部署环境配置 INDEXNOW_KEY 后重启服务即可启用。'}
+                    ? `已启用：GitHub Release 同步更新时自动推送，前台所有站点自动响应 /${data.indexNowKey ?? '<KEY>'}.txt 校验文件（免配 Nginx）。`
+                    : '尚未配置 IndexNow Key。点击右侧「一键生成并启用」即可立即开启，无需修改环境变量或重启服务。'}
                 </p>
               </div>
-              <Badge variant={data?.indexNowConfigured ? 'success' : 'warning'}>
-                {data?.indexNowConfigured ? '已启用' : '未配置'}
-              </Badge>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant={data?.indexNowConfigured ? 'outline' : 'primary'}
+                  loading={generatingKey}
+                  onClick={() => void generateAndSaveKey()}
+                >
+                  {data?.indexNowConfigured ? '重新生成 Key' : '一键生成并启用'}
+                </Button>
+                <Link
+                  href="/settings#integrations-settings"
+                  className="inline-flex items-center rounded-[var(--radius)] border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-muted-foreground)] no-underline hover:text-[var(--color-foreground)]"
+                >
+                  在设置中修改
+                </Link>
+                <Badge variant={data?.indexNowConfigured ? 'success' : 'warning'}>
+                  {data?.indexNowConfigured ? '已启用' : '未配置'}
+                </Badge>
+              </div>
             </div>
           </Card>
 

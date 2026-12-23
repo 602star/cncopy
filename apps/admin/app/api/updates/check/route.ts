@@ -1,4 +1,4 @@
-import { SystemUpdater } from '@cncopy/updater';
+import { createSystemUpdater } from '@/lib/updater';
 import { defineApi, err, ok } from '@/lib/api';
 
 export const runtime = 'nodejs';
@@ -8,7 +8,7 @@ export const GET = defineApi({
     const url = new URL(request.url);
     const channel = url.searchParams.get('channel') ?? undefined;
     try {
-      const updater = new SystemUpdater();
+      const updater = await createSystemUpdater();
       const result = await updater.checkForUpdate(channel);
       return ok(result);
     } catch (e) {

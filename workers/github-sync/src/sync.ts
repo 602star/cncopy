@@ -41,11 +41,28 @@ export type SyncProjectResult =
   | { kind: 'not_modified'; durationMs: number }
   | { kind: 'error'; message: string; durationMs: number };
 
-function resolveToken(p: ProjectRow): string | null {
-  if (p.github_visibility !== 'PUBLIC' || p.source_auth_mode !== 'NONE') {
-    return process.env.GITHUB_TOKEN_PRIVATE ?? process.env.GITHUB_TOKEN_PUBLIC ?? null;
+function readPublicGithubToken(db: Db): string | null {
+  try {
+    const row = db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, SETTINGS_KEYS.SYNC_GITHUB_TOKEN_PUBLIC))
+      .get();
+    const fromDb = (row?.value ?? '').trim();
+    if (fromDb) return fromDb;
+  } catch {
+    // fallback to env
   }
-  return process.env.GITHUB_TOKEN_PUBLIC ?? null;
+  const fromEnv = (process.env.GITHUB_TOKEN_PUBLIC ?? '').trim();
+  return fromEnv || null;
+}
+
+function resolveToken(db: Db, p: ProjectRow): string | null {
+  const pub = readPublicGithubToken(db);
+  if (p.github_visibility !== 'PUBLIC' || p.source_auth_mode !== 'NONE') {
+    return process.env.GITHUB_TOKEN_PRIVATE ?? pub;
+  }
+  return pub;
 }
 
 /** 读取自动同步间隔（小时 → 毫秒），缺省/非法回退 24h。 */
@@ -89,16 +106,16 @@ function setClock(db: Db, key: string, until: number) {
     .onConflictDoUpdate({ target: syncClocks.key, set: { until: sql`max(until,${until})` } })
     .run();
 }
-function budgetKey(p: ProjectRow) {
+function budgetKey(db: Db, p: ProjectRow) {
   return (
     'rate:' +
     createHash('sha256')
-      .update(resolveToken(p) || 'public')
+      .update(resolveToken(db, p) || 'public')
       .digest('hex')
   );
 }
 export function credentialPaused(db: Db, p: ProjectRow) {
-  return clock(db, budgetKey(p)) > Date.now();
+  return clock(db, budgetKey(db, p)) > Date.now();
 }
 export async function syncProject(
   db: Db,
@@ -130,7 +147,7 @@ export async function syncProject(
     const outcome = await listReleases({
       owner: project.github_owner,
       repo: project.github_repo,
-      token: resolveToken(project),
+      token: resolveToken(db, project),
       etag: force ? null : project.github_etag,
       lastModified: force ? null : project.github_last_modified,
     });
@@ -542,7 +559,7 @@ export async function syncProject(
   } catch (err) {
     if (!owns())
       return { kind: 'error', message: 'sync lease expired', durationMs: Date.now() - startedAt };
-    if (err instanceof RateLimited) setClock(db, budgetKey(project), err.until);
+    if (err instanceof RateLimited) setClock(db, budgetKey(db, project), err.until);
     const message = err instanceof Error ? err.message : String(err);
     await db
       .update(projects)

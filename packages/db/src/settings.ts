@@ -108,6 +108,26 @@ export const SETTINGS_KEYS = {
   FREE_DIRECT_TURNSTILE_SITE_KEY: 'free_direct.turnstile_site_key',
   /** Cloudflare Turnstile Secret Key（私钥，敏感，脱敏返回）。 */
   FREE_DIRECT_TURNSTILE_SECRET_KEY: 'free_direct.turnstile_secret_key',
+  /** SEO IndexNow 推送密钥（8-128 位字母/数字/连字符，前台自动响应 /<KEY>.txt）。 */
+  SEO_INDEXNOW_KEY: 'seo.indexnow_key',
+  /** GitHub Release 公开仓库同步 Token（敏感，脱敏返回；环境变量 GITHUB_TOKEN_PUBLIC 兜底）。 */
+  SYNC_GITHUB_TOKEN_PUBLIC: 'sync.github_token_public',
+  /** AI 摘要 OpenAI 兼容接口 Key（敏感，脱敏返回；环境变量 OPENAI_API_KEY 兜底）。 */
+  AI_OPENAI_API_KEY: 'ai.openai_api_key',
+  /** AI 摘要 OpenAI 兼容接口 Base URL（默认 https://api.openai.com/v1）。 */
+  AI_OPENAI_BASE_URL: 'ai.openai_base_url',
+  /** AI 摘要模型名（默认 gpt-4o-mini）。 */
+  AI_OPENAI_MODEL: 'ai.openai_model',
+  /** 单文件上传体积上限（MB，默认 5120 即 5 GiB）。 */
+  UPLOAD_MAX_MB: 'upload.max_mb',
+  /** 备份导入快照体积上限（MB，默认 512）。 */
+  BACKUP_IMPORT_MAX_MB: 'backup.import_max_mb',
+  /** 系统在线更新通道：stable | prerelease。 */
+  UPDATE_CHANNEL: 'update.channel',
+  /** 系统更新本地保留历史版本数（2-20，默认 3）。 */
+  UPDATE_KEEP_RELEASES: 'update.keep_releases',
+  /** 后台预览/跳转前台的固定源地址（留空则按默认域名解析）。 */
+  ADMIN_WEB_ORIGIN: 'admin.web_origin',
 } as const;
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS];
@@ -168,6 +188,16 @@ export const DEFAULT_SETTINGS: Record<SettingsKey, string> = {
   [SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_ENABLED]: 'false',
   [SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SITE_KEY]: '',
   [SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SECRET_KEY]: '',
+  [SETTINGS_KEYS.SEO_INDEXNOW_KEY]: '',
+  [SETTINGS_KEYS.SYNC_GITHUB_TOKEN_PUBLIC]: '',
+  [SETTINGS_KEYS.AI_OPENAI_API_KEY]: '',
+  [SETTINGS_KEYS.AI_OPENAI_BASE_URL]: 'https://api.openai.com/v1',
+  [SETTINGS_KEYS.AI_OPENAI_MODEL]: 'gpt-4o-mini',
+  [SETTINGS_KEYS.UPLOAD_MAX_MB]: '5120',
+  [SETTINGS_KEYS.BACKUP_IMPORT_MAX_MB]: '512',
+  [SETTINGS_KEYS.UPDATE_CHANNEL]: 'stable',
+  [SETTINGS_KEYS.UPDATE_KEEP_RELEASES]: '3',
+  [SETTINGS_KEYS.ADMIN_WEB_ORIGIN]: '',
 };
 
 /** 需要脱敏（不可回显明文）的设置键。 */
@@ -177,4 +207,6 @@ export const SENSITIVE_SETTING_KEYS: readonly SettingsKey[] = [
   SETTINGS_KEYS.ALERT_BARK_KEY,
   SETTINGS_KEYS.PASSWORD_HASH,
   SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SECRET_KEY,
+  SETTINGS_KEYS.SYNC_GITHUB_TOKEN_PUBLIC,
+  SETTINGS_KEYS.AI_OPENAI_API_KEY,
 ];

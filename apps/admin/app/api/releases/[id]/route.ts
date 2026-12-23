@@ -19,11 +19,15 @@ import { z } from 'zod';
 import { writeAuditInTransaction } from '@/lib/audit';
 import { LocalDiskBlobStore, UploadTooLargeError } from '@/lib/blob-store';
 import { created, defineIdApi, err, notFound, ok } from '@/lib/api';
+import { getIntSetting } from '@/lib/settings';
+import { SETTINGS_KEYS } from '@cncopy/db';
 
 export const runtime = 'nodejs';
 
-/** 单文件上传上限，默认 5 GiB，可经 UPLOAD_MAX_BYTES 覆盖。 */
-function uploadMaxBytes(): number {
+/** 单文件上传上限，优先读取设置（MB），其次 UPLOAD_MAX_BYTES 环境变量，默认 5 GiB。 */
+async function uploadMaxBytes(): Promise<number> {
+  const mb = await getIntSetting(SETTINGS_KEYS.UPLOAD_MAX_MB);
+  if (Number.isFinite(mb) && mb >= 1) return mb * 1024 * 1024;
   const raw = process.env.UPLOAD_MAX_BYTES;
   const n = raw ? Number(raw) : NaN;
   return Number.isFinite(n) && n > 0 ? n : 5 * 1024 * 1024 * 1024;
@@ -161,7 +165,7 @@ export const POST = defineIdApi({
         originalName,
         contentType,
         stream: Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]),
-        maxBytes: uploadMaxBytes(),
+        maxBytes: await uploadMaxBytes(),
       });
     } catch (err2) {
       if (err2 instanceof UploadTooLargeError) {

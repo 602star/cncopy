@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { eq, projects, releases } from '@cncopy/db';
+import { eq, projects, releases, SETTINGS_KEYS } from '@cncopy/db';
 import { defineIdApi, err, ok } from '@/lib/api';
+import { getSetting } from '@/lib/settings';
 
 export const runtime = 'nodejs';
 
@@ -26,10 +27,19 @@ function buildTemplateSummary(projectName: string, tag: string, body: string | n
 }
 
 async function generateWithLlm(projectName: string, tag: string, body: string): Promise<string | null> {
-  const apiKey = (process.env.OPENAI_API_KEY ?? '').trim();
+  const [dbKey, dbBase, dbModel] = await Promise.all([
+    getSetting(SETTINGS_KEYS.AI_OPENAI_API_KEY),
+    getSetting(SETTINGS_KEYS.AI_OPENAI_BASE_URL),
+    getSetting(SETTINGS_KEYS.AI_OPENAI_MODEL),
+  ]);
+  const apiKey = (dbKey.trim() || (process.env.OPENAI_API_KEY ?? '').trim());
   if (!apiKey) return null;
-  const baseUrl = (process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const model = (process.env.OPENAI_MODEL ?? 'gpt-4o-mini').trim();
+  const baseUrl = (
+    dbBase.trim() ||
+    process.env.OPENAI_BASE_URL ||
+    'https://api.openai.com/v1'
+  ).replace(/\/+$/, '');
+  const model = (dbModel.trim() || process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',

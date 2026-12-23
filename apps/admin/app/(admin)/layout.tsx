@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { normalizeHostname } from '@cncopy/shared';
+import { SETTINGS_KEYS } from '@cncopy/db';
 import { deployment } from '@/lib/deployment';
+import { getSetting } from '@/lib/settings';
 import { DeploymentProvider } from '@/components/DeploymentContext';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -29,7 +31,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   }
 
   const host = normalizeHostname((await headers()).get('host') ?? '');
-  const config = deployment(host, process.env.CNCOPY_ENVIRONMENT, process.env.ADMIN_WEB_ORIGIN);
+  const dbWebOrigin = (await getSetting(SETTINGS_KEYS.ADMIN_WEB_ORIGIN)).trim();
+  const config = deployment(
+    host,
+    process.env.CNCOPY_ENVIRONMENT,
+    dbWebOrigin || process.env.ADMIN_WEB_ORIGIN,
+  );
   return (
     <DeploymentProvider value={config}>
       <AdminShell>{children}</AdminShell>

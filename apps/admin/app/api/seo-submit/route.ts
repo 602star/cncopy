@@ -1,11 +1,18 @@
-import { and, desc, eq, isNotNull, projects, releases, sites, systemLogs, writeSystemLog } from '@cncopy/db';
+import { and, desc, eq, isNotNull, projects, releases, SETTINGS_KEYS, sites, systemLogs, writeSystemLog } from '@cncopy/db';
 import { ReleaseStatus, SiteStatus } from '@cncopy/shared';
 import { z } from 'zod';
 import { defineApi, err, ok } from '@/lib/api';
+import { getSetting } from '@/lib/settings';
 
 import { projectColumns } from '@/lib/project-columns';
 
 export const runtime = 'nodejs';
+
+async function resolveIndexNowKey(): Promise<string> {
+  const fromDb = (await getSetting(SETTINGS_KEYS.SEO_INDEXNOW_KEY)).trim();
+  if (fromDb) return fromDb;
+  return (process.env.INDEXNOW_KEY ?? '').trim();
+}
 
 const postSchema = z.object({
   siteId: z.number().int().positive().optional(),
@@ -16,7 +23,7 @@ const postSchema = z.object({
  */
 export const GET = defineApi({
   handler: async ({ db }) => {
-    const indexNowKey = (process.env.INDEXNOW_KEY ?? '').trim();
+    const indexNowKey = await resolveIndexNowKey();
     const activeSites = await db
       .select({
         project: projectColumns,
@@ -45,6 +52,7 @@ export const GET = defineApi({
 
     return ok({
       indexNowConfigured: Boolean(indexNowKey),
+      indexNowKey: indexNowKey || null,
       sites: activeSites,
       logs: recentLogs.map((l) => ({
         id: l.id,
@@ -60,9 +68,9 @@ export const GET = defineApi({
 export const POST = defineApi({
   body: postSchema,
   handler: async ({ db }, body) => {
-    const indexNowKey = (process.env.INDEXNOW_KEY ?? '').trim();
+    const indexNowKey = await resolveIndexNowKey();
     if (!indexNowKey) {
-      return err('indexnow_not_configured', 400, { message: '未配置环境变量 INDEXNOW_KEY，无法发起推送' });
+      return err('indexnow_not_configured', 400, { message: '未配置 IndexNow Key，请先在设置或本页一键生成后推送' });
     }
 
     const conds = [eq(sites.status, SiteStatus.ACTIVE)];

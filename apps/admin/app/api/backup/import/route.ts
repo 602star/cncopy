@@ -4,16 +4,19 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import path from 'node:path';
-import { createConnection, resolveDbFile, writeSystemLog } from '@cncopy/db';
+import { createConnection, resolveDbFile, SETTINGS_KEYS, writeSystemLog } from '@cncopy/db';
 import { writeAudit } from '@/lib/audit';
 import { created, defineApi, err } from '@/lib/api';
+import { getIntSetting } from '@/lib/settings';
 
 export const runtime = 'nodejs';
 
-/** 默认允许导入的最大 SQLite 快照体积（512MB），可通过 BACKUP_IMPORT_MAX_BYTES 覆盖。 */
+/** 默认允许导入的最大 SQLite 快照体积（512MB），优先读取设置（MB），其次 BACKUP_IMPORT_MAX_BYTES。 */
 const DEFAULT_MAX_IMPORT_BYTES = 512 * 1024 * 1024;
 
-function maxImportBytes(): number {
+async function maxImportBytes(): Promise<number> {
+  const mb = await getIntSetting(SETTINGS_KEYS.BACKUP_IMPORT_MAX_MB);
+  if (Number.isFinite(mb) && mb >= 1) return mb * 1024 * 1024;
   const raw = Number(process.env.BACKUP_IMPORT_MAX_BYTES);
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_IMPORT_BYTES;
 }
@@ -28,7 +31,7 @@ function maxImportBytes(): number {
  */
 export const POST = defineApi({
   handler: async ({ db, request, ip }) => {
-    const limitBytes = maxImportBytes();
+    const limitBytes = await maxImportBytes();
     const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
     const isMultipart = contentType.includes('multipart/form-data');
 

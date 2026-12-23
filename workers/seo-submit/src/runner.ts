@@ -9,10 +9,28 @@ import {
   isNotNull,
   projects,
   releases,
+  settings,
+  SETTINGS_KEYS,
   sites,
   writeSystemLog,
   type Db,
 } from '@cncopy/db';
+
+function resolveIndexNowKey(db: Db, explicit?: string): string {
+  if (explicit !== undefined) return explicit.trim();
+  try {
+    const row = db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, SETTINGS_KEYS.SEO_INDEXNOW_KEY))
+      .get();
+    const fromDb = (row?.value ?? '').trim();
+    if (fromDb) return fromDb;
+  } catch {
+    // settings 表不存在时回退环境变量
+  }
+  return (process.env.INDEXNOW_KEY ?? '').trim();
+}
 import { ProjectStatus, ReleaseStatus, SiteStatus } from '@cncopy/shared';
 import { indexNowSubmitUrl } from './submit';
 
@@ -113,7 +131,7 @@ export async function submitProjectReleases(
   projectId: number,
   opts?: SubmitOptions,
 ): Promise<SubmitCycleSummary> {
-  const indexNowKey = (opts?.indexNowKey ?? process.env.INDEXNOW_KEY ?? '').trim();
+  const indexNowKey = resolveIndexNowKey(db, opts?.indexNowKey);
   if (!indexNowKey) {
     return {
       skipped: true,
@@ -181,7 +199,7 @@ export async function submitAllActiveSites(
   db: Db,
   opts?: SubmitOptions,
 ): Promise<SubmitCycleSummary> {
-  const indexNowKey = (opts?.indexNowKey ?? process.env.INDEXNOW_KEY ?? '').trim();
+  const indexNowKey = resolveIndexNowKey(db, opts?.indexNowKey);
   if (!indexNowKey) {
     if (opts?.writeLog !== false) {
       await writeSystemLog(db, {
@@ -242,7 +260,7 @@ export async function submitAllActiveSites(
 
 // 一轮最多 20 条，原子认领后再请求网络。进程中断时租约自动到期。
 export async function drainIndexSubmissions(db: Db, opts?: SubmitOptions) {
-  const key = (opts?.indexNowKey ?? process.env.INDEXNOW_KEY ?? '').trim();
+  const key = resolveIndexNowKey(db, opts?.indexNowKey);
   if (!key) return;
   const q = indexSubmissions;
   const now = Date.now();

@@ -56,6 +56,18 @@ export default function proxy(request: NextRequest): NextResponse {
     return response;
   }
 
+  // IndexNow 所有权校验文件：/<8-128位Key>.txt 自动重写到内部校验端点（多站点免配 Nginx）。
+  if (
+    url.pathname !== '/robots.txt' &&
+    url.pathname !== '/llms.txt' &&
+    /^\/[A-Za-z0-9-]{8,128}\.txt$/.test(url.pathname)
+  ) {
+    const rewriteUrl = request.nextUrl.clone();
+    rewriteUrl.pathname = '/api/indexnow-key';
+    rewriteUrl.search = `?file=${encodeURIComponent(url.pathname.slice(1))}`;
+    return NextResponse.rewrite(rewriteUrl);
+  }
+
   // 常规请求:从 cookie 读令牌并透传为请求头。
   if (['/robots.txt', '/sitemap.xml', '/llms.txt', '/feed.xml'].includes(url.pathname) || url.pathname === '/api/search') {
     const clean = new Headers(request.headers);

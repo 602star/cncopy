@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SystemUpdater } from '@cncopy/updater';
+import { createSystemUpdater } from '@/lib/updater';
 import { writeAudit } from '@/lib/audit';
 import { defineApi, err, ok } from '@/lib/api';
 
@@ -21,7 +21,7 @@ export const POST = defineApi({
 
     const targetVersion = parsed.data?.version;
     try {
-      const updater = new SystemUpdater();
+      const updater = await createSystemUpdater();
       const task = await updater.startApplyUpdate(targetVersion);
       await writeAudit({
         action: 'system.update.apply',

@@ -59,6 +59,16 @@ const K = {
   FREE_DIRECT_TURNSTILE_ENABLED: 'free_direct.turnstile_enabled',
   FREE_DIRECT_TURNSTILE_SITE_KEY: 'free_direct.turnstile_site_key',
   FREE_DIRECT_TURNSTILE_SECRET_KEY: 'free_direct.turnstile_secret_key',
+  SEO_INDEXNOW_KEY: 'seo.indexnow_key',
+  SYNC_GITHUB_TOKEN_PUBLIC: 'sync.github_token_public',
+  AI_OPENAI_API_KEY: 'ai.openai_api_key',
+  AI_OPENAI_BASE_URL: 'ai.openai_base_url',
+  AI_OPENAI_MODEL: 'ai.openai_model',
+  UPLOAD_MAX_MB: 'upload.max_mb',
+  BACKUP_IMPORT_MAX_MB: 'backup.import_max_mb',
+  UPDATE_CHANNEL: 'update.channel',
+  UPDATE_KEEP_RELEASES: 'update.keep_releases',
+  ADMIN_WEB_ORIGIN: 'admin.web_origin',
 };
 
 const FREE_DIRECT_SCOPE_OPTIONS = [
@@ -791,6 +801,110 @@ export default function SettingsPage() {
           慢查询阈值由 web/admin 后台采样循环读取并热更新（默认 100ms）。
         </p>
       </Card>
+      </div>
+
+      {/* SEO / 同步 / AI 与高级运行配置 */}
+      <div id="integrations-settings">
+        <Card>
+          <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">
+            SEO、同步、AI 与高级运行配置
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2 flex items-end gap-2">
+              <div className="flex-1">
+                <Input
+                  label="IndexNow Key（SEO 主动推送，留空则回退环境变量）"
+                  placeholder="8-128 位字母/数字/连字符"
+                  value={form[K.SEO_INDEXNOW_KEY] ?? ''}
+                  onChange={(e) => setField(K.SEO_INDEXNOW_KEY, e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const arr = new Uint8Array(16);
+                  crypto.getRandomValues(arr);
+                  const key = Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+                  setField(K.SEO_INDEXNOW_KEY, key);
+                }}
+              >
+                随机生成
+              </Button>
+            </div>
+            <Input
+              label="GitHub 同步 Token（留空保持不变）"
+              type="password"
+              placeholder="ghp_...（可提升 API 限额至 5000/h）"
+              value={form[K.SYNC_GITHUB_TOKEN_PUBLIC] ?? ''}
+              onChange={(e) => setField(K.SYNC_GITHUB_TOKEN_PUBLIC, e.target.value)}
+            />
+            <Input
+              label="AI 摘要 OpenAI API Key（留空保持不变）"
+              type="password"
+              placeholder="sk-..."
+              value={form[K.AI_OPENAI_API_KEY] ?? ''}
+              onChange={(e) => setField(K.AI_OPENAI_API_KEY, e.target.value)}
+            />
+            <Input
+              label="AI 摘要接口 Base URL"
+              placeholder="https://api.openai.com/v1"
+              value={form[K.AI_OPENAI_BASE_URL] ?? 'https://api.openai.com/v1'}
+              onChange={(e) => setField(K.AI_OPENAI_BASE_URL, e.target.value)}
+            />
+            <Input
+              label="AI 摘要模型名"
+              placeholder="gpt-4o-mini"
+              value={form[K.AI_OPENAI_MODEL] ?? 'gpt-4o-mini'}
+              onChange={(e) => setField(K.AI_OPENAI_MODEL, e.target.value)}
+            />
+            <Input
+              label="单文件上传上限（MB）"
+              type="number"
+              min={1}
+              max={102400}
+              value={form[K.UPLOAD_MAX_MB] ?? '5120'}
+              onChange={(e) => setField(K.UPLOAD_MAX_MB, e.target.value)}
+            />
+            <Input
+              label="备份导入快照上限（MB）"
+              type="number"
+              min={1}
+              max={20480}
+              value={form[K.BACKUP_IMPORT_MAX_MB] ?? '512'}
+              onChange={(e) => setField(K.BACKUP_IMPORT_MAX_MB, e.target.value)}
+            />
+            <Select
+              label="系统更新通道"
+              value={form[K.UPDATE_CHANNEL] ?? 'stable'}
+              onChange={(e) => setField(K.UPDATE_CHANNEL, e.target.value)}
+              options={[
+                { value: 'stable', label: '稳定版（stable）' },
+                { value: 'prerelease', label: '预发布版（prerelease）' },
+              ]}
+            />
+            <Input
+              label="系统更新本地保留版本数"
+              type="number"
+              min={2}
+              max={20}
+              value={form[K.UPDATE_KEEP_RELEASES] ?? '3'}
+              onChange={(e) => setField(K.UPDATE_KEEP_RELEASES, e.target.value)}
+            />
+            <div className="sm:col-span-2">
+              <Input
+                label="后台预览/跳转前台固定源地址（可选）"
+                placeholder="例如 https://example.com（留空则按站点域名自动拼接）"
+                value={form[K.ADMIN_WEB_ORIGIN] ?? ''}
+                onChange={(e) => setField(K.ADMIN_WEB_ORIGIN, e.target.value)}
+              />
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-[var(--color-muted-foreground)]">
+            以上配置均支持保存后热生效（无需重启容器）；留空时自动回退部署环境变量。
+            配置 IndexNow Key 后，前台所有站点会自动响应 <code>/&lt;KEY&gt;.txt</code> 校验文件，免配 Nginx。
+          </p>
+        </Card>
       </div>
 
       <div>

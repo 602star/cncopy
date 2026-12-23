@@ -18,6 +18,8 @@ const KEEP_ON_EMPTY_KEYS = new Set<string>([
   SETTINGS_KEYS.ALERT_EMAIL_PASS,
   SETTINGS_KEYS.ALERT_BARK_KEY,
   SETTINGS_KEYS.FREE_DIRECT_TURNSTILE_SECRET_KEY,
+  SETTINGS_KEYS.SYNC_GITHUB_TOKEN_PUBLIC,
+  SETTINGS_KEYS.AI_OPENAI_API_KEY,
 ]);
 
 /** 敏感值脱敏返回（密码哈希 / Webhook URL 置空）。 */
@@ -102,6 +104,46 @@ export const PUT = defineApi({
       (!Number.isSafeInteger(Number(pvRetention)) || Number(pvRetention) < 1 || Number(pvRetention) > 365)
     ) {
       return err('validation_failed', 400, { message: '访问分析日志留存天数必须为 1 至 365 天的整数' });
+    }
+    const indexNowKey = entries[SETTINGS_KEYS.SEO_INDEXNOW_KEY];
+    if (indexNowKey !== undefined && indexNowKey.trim() !== '' && !/^[A-Za-z0-9-]{8,128}$/.test(indexNowKey.trim())) {
+      return err('validation_failed', 400, { message: 'IndexNow Key 必须为 8 至 128 位字母、数字或连字符' });
+    }
+    const uploadMaxMb = entries[SETTINGS_KEYS.UPLOAD_MAX_MB];
+    if (
+      uploadMaxMb !== undefined &&
+      (!Number.isSafeInteger(Number(uploadMaxMb)) || Number(uploadMaxMb) < 1 || Number(uploadMaxMb) > 102400)
+    ) {
+      return err('validation_failed', 400, { message: '单文件上传上限必须为 1 至 102400 MB 的整数' });
+    }
+    const backupImportMaxMb = entries[SETTINGS_KEYS.BACKUP_IMPORT_MAX_MB];
+    if (
+      backupImportMaxMb !== undefined &&
+      (!Number.isSafeInteger(Number(backupImportMaxMb)) || Number(backupImportMaxMb) < 1 || Number(backupImportMaxMb) > 20480)
+    ) {
+      return err('validation_failed', 400, { message: '备份导入上限必须为 1 至 20480 MB 的整数' });
+    }
+    const updateChannel = entries[SETTINGS_KEYS.UPDATE_CHANNEL];
+    if (updateChannel !== undefined && !['stable', 'prerelease'].includes(updateChannel)) {
+      return err('validation_failed', 400, { message: '系统更新通道仅支持 stable 或 prerelease' });
+    }
+    const updateKeep = entries[SETTINGS_KEYS.UPDATE_KEEP_RELEASES];
+    if (
+      updateKeep !== undefined &&
+      (!Number.isSafeInteger(Number(updateKeep)) || Number(updateKeep) < 2 || Number(updateKeep) > 20)
+    ) {
+      return err('validation_failed', 400, { message: '更新保留版本数必须为 2 至 20 的整数' });
+    }
+    const adminWebOrigin = entries[SETTINGS_KEYS.ADMIN_WEB_ORIGIN];
+    if (adminWebOrigin !== undefined && adminWebOrigin.trim() !== '') {
+      try {
+        const parsedOrigin = new URL(adminWebOrigin.trim());
+        if (!['http:', 'https:'].includes(parsedOrigin.protocol)) {
+          return err('validation_failed', 400, { message: '前台固定源地址必须以 http:// 或 https:// 开头' });
+        }
+      } catch {
+        return err('validation_failed', 400, { message: '前台固定源地址格式不正确' });
+      }
     }
     const unknown = Object.keys(entries).filter((k) => !ALL_KEYS.has(k));
     if (unknown.length > 0) {
